@@ -39,8 +39,7 @@
       "expo-sqlite",
       "expo-secure-store",
       "expo-background-task",
-      "./plugins/without-push.cjs",
-      "./plugins/with-scene-lifecycle.cjs"
+      "./plugins/without-push.cjs"
     ],
     "scheme": "screentimemd",
     "experiments": {
