@@ -4,8 +4,14 @@
     "slug": "screentime-md",
     "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/icon/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
+      "icon": {
+        "light": "./assets/icon/icon.png",
+        "dark": "./assets/icon/icon-dark.png",
+        "tinted": "./assets/icon/icon-tinted.png"
+      },
       "supportsTablet": true,
       "bundleIdentifier": "tech.isolated.screentime",
       "appleTeamId": "67KC823C9A",
@@ -21,6 +27,11 @@
     },
     "android": {
       "package": "tech.isolated.screentime",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon/adaptive-foreground.png",
+        "monochromeImage": "./assets/icon/adaptive-monochrome.png",
+        "backgroundColor": "#171717"
+      },
       "permissions": ["android.permission.PACKAGE_USAGE_STATS"]
     },
     "plugins": [
