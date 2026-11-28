@@ -1,0 +1,87 @@
+import { Platform } from 'react-native';
+import { canReadOwn, readRange } from './usage.js';
+import { readOtherDevices } from './devices.js';
+import { syncState } from './sync-state.js';
+import { aliases } from './names.js';
+import { prefs } from './prefs.js';
+import { sampleMode } from './env.js';
+import { localDays, localHourSlots } from '../core/days.js';
+import { combineDay } from '../core/combined.js';
+import { aliasRecords, markOwn } from '../core/multi-device.js';
+import { ownModel, whoAmI } from './own.js';
+import { deviceDayFormat } from '../core/sync.js';
+
+/** All devices for a range of days: this phone read live from Screen Time, the others from the
+ * sync folder, combined by `core/combined.js` (each device its own series, duplicates once). */
+
+/** @typedef {{days:import('../core/days.js').Day[],combined:import('../core/combined.js').CombinedDay[],others:import('./devices.js').OtherDevices,ownId:string,ownAvailable:boolean}} CombinedLoad */
+
+/** This phone as a device, before or after its first sync. */
+export function ownDevice() {
+  const s = syncState();
+  return {
+    id: s.deviceId ?? 'this-phone',
+    name: sampleMode
+      ? prefs().ownDeviceName || 'Sample iPhone'
+      : s.deviceName || (Platform.OS === 'ios' ? 'This iPhone' : 'This phone'),
+    platform: /** @type {'ios'|'android'} */ (Platform.OS === 'android' ? 'android' : 'ios'),
+    kind: /** @type {const} */ ('phone'),
+  };
+}
+
+/** @param {string[]} dates ascending, consecutive @param {boolean} [force] @returns {Promise<CombinedLoad>} */
+export async function loadCombined(dates, force = false) {
+  const last = dates.at(-1) ?? '';
+  const days = localDays(last, dates.length);
+  const first = days[0];
+  const final = days.at(-1);
+  const device = ownDevice();
+  if (!first || !final)
+    return { days, combined: [], others: emptyOthers(), ownId: device.id, ownAvailable: false };
+  const end = new Date(Math.min(Date.parse(final.end), Date.now())).toISOString();
+  const names = aliases();
+  // A phone without Screen Time data access still shows the other devices.
+  const ownAvailable = await canReadOwn();
+  const read = ownAvailable
+    ? await readRange(first.start, end, true)
+    : { apps: [], websites: [], warnings: [] };
+  const mine = [...read.apps, ...read.websites];
+  const own = aliasRecords(markOwn(mine, ownModel, whoAmI(mine).name), names);
+  const others = await readOtherDevices(dates, force);
+  const slots = localHourSlots(days);
+  const mode = prefs().duplicates;
+  const combined = days.map((day) =>
+    combineDay(
+      day,
+      slots,
+      [
+        {
+          format: deviceDayFormat,
+          device,
+          date: day.date,
+          timezone: '',
+          updatedAt: new Date().toISOString(),
+          partial: Date.now() < Date.parse(day.end),
+          records: own,
+        },
+        ...others.files
+          .filter((f) => f.date === day.date && f.device.id !== device.id)
+          .map((f) => ({ ...f, records: aliasRecords(f.records, names) })),
+      ],
+      mode,
+    ),
+  );
+  return { days, combined, others, ownId: device.id, ownAvailable };
+}
+
+function emptyOthers() {
+  return {
+    files: [],
+    latest: [],
+    settings: [],
+    invalid: 0,
+    pending: 0,
+    folderError: '',
+    folder: false,
+  };
+}

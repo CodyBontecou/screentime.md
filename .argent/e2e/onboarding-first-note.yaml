@@ -1,0 +1,85 @@
+# Onboarding → free first note → History → paywall → simulated trial → Pro status.
+# Prerequisites: iOS simulator; a fresh install of a Debug build (reinstall the app first — the
+#   test expects onboarding); Metro started with EXPO_PUBLIC_SAMPLE_DATA=1 so data and purchases
+#   are fictional.
+# Side effects (sample database only): onboarding completed, one Markdown note written to
+#   Documents/Sample exports/Screen Time/, the free export used, a simulated Pro trial recorded.
+version: 1
+requires:
+  platform: ios
+steps:
+  - echo: Fresh install. Expect onboarding Welcome
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: onboarding-start }
+      timeout: 60000
+  - await: { idle: true }
+
+  - echo: Welcome → Get started. Expect the data choices
+  - tap: { id: onboarding-start }
+  - await: { visible: { id: include-apps } }
+  - await: { idle: true }
+  - tap: { id: include-categories }
+  - tap: { id: onboarding-continue }
+
+  - echo: Screen Time access (granted in sample mode)
+  - await: { visible: { id: onboarding-allow } }
+  - await: { idle: true }
+  - tap: { id: onboarding-allow }
+  - await: { visible: { text: Screen time access is allowed. } }
+  - await: { visible: { id: onboarding-continue } }
+  - tap: { id: onboarding-continue }
+
+  - echo: Destination. Keep On this iPhone (the system folder picker is not automated)
+  - await: { visible: { id: dest-documents } }
+  - await: { idle: true }
+  - tap: { id: onboarding-continue }
+
+  - echo: Sync with your Mac (optional). Skip; sync is off in sample builds
+  - await: { visible: { id: onboarding-skip-sync } }
+  - await: { idle: true }
+  - tap: { id: onboarding-skip-sync }
+
+  - echo: First note preview. Save it as the free export
+  - await:
+      visible: { id: onboarding-save }
+      timeout: 15000
+  - await: { idle: true }
+  - tap: { id: onboarding-save }
+  - await:
+      visible: { text: 1 file written to On this iPhone }
+      timeout: 15000
+  - tap: { id: onboarding-continue }
+
+  - echo: Trial offer. Decline and land on Today
+  - await:
+      visible: { id: onboarding-skip-trial }
+      timeout: 15000
+  - await: { idle: true }
+  - tap: { id: onboarding-skip-trial }
+  - await:
+      visible: { id: hour-0 }
+      timeout: 15000
+  - await: { idle: true }
+
+  - echo: History shows the first note
+  - tap: { id: tab-history }
+  - await: { visible: { id: history-0 } }
+  - await: { idle: true }
+
+  - echo: Export. JSON is Pro-only, so tapping it opens the paywall
+  - tap: { id: tab-export }
+  - await: { visible: { id: schedule-row } }
+  - await: { idle: true }
+  - tap: { id: format-json }
+  - await:
+      visible: { id: paywall-buy }
+      timeout: 15000
+  - await: { idle: true }
+
+  - echo: Start the simulated trial. Expect Pro status
+  - tap: { id: paywall-buy }
+  - await:
+      visible: { text: Free trial active }
+      timeout: 15000
+  - await: { idle: true }

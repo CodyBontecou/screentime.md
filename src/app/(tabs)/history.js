@@ -1,0 +1,156 @@
+import { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { Badge, Banner, Button, Card, Screen, Title, color, s } from '../../ui/kit.js';
+import { useHistory, useScheduleState, useSettings } from '../../ui/hooks.js';
+import { runExport } from '../../../client/exporter.js';
+import { saveScheduleState, scheduleState } from '../../../client/store.js';
+import { nextOccurrence } from '../../../core/schedule.js';
+import { rangeLabel, whenLabel } from '../../ui/time.js';
+
+const kinds = {
+  manual: 'Manual',
+  scheduled: 'Scheduled',
+  retry: 'Retry',
+  refresh: 'Refresh',
+  first: 'First note',
+};
+const tones = /** @type {const} */ ({
+  done: 'good',
+  partial: 'accent',
+  failed: 'warn',
+  skipped: 'plain',
+});
+const labels = { done: 'Done', partial: 'Partial', failed: 'Failed', skipped: 'Skipped' };
+
+export default function HistoryScreen() {
+  const entries = useHistory();
+  const settings = useSettings();
+  const state = useScheduleState();
+  // undefined = the newest entry is open, so a new export shows its details.
+  const [chosen, setOpen] = useState(/** @type {string|null|undefined} */ (undefined));
+  const open = chosen === undefined ? (entries[0]?.id ?? null) : chosen;
+  const [retrying, setRetrying] = useState(/** @type {string|null} */ (null));
+  const [message, setMessage] = useState('');
+  const failedDays = Object.keys(state.failed).length;
+  const lastRun = entries.find((e) => e.kind !== 'refresh')?.at ?? null;
+
+  /** @param {import('../../../client/store.js').HistoryEntry} entry */
+  const retry = async (entry) => {
+    setRetrying(entry.id);
+    setMessage('');
+    try {
+      await runExport(entry.dates, 'retry');
+      const st = scheduleState();
+      const failed = { ...st.failed };
+      for (const d of entry.dates) delete failed[d];
+      saveScheduleState({ ...st, failed });
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'The retry failed.');
+    } finally {
+      setRetrying(null);
+    }
+  };
+
+  return (
+    <Screen testID="screen-history">
+      <Title>History</Title>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Summary label="Last run" value={lastRun ? whenLabel(lastRun) : '—'} />
+        <Summary
+          label="Next run"
+          value={
+            settings.schedule.enabled
+              ? whenLabel(nextOccurrence(settings.schedule, Date.now()))
+              : 'Off'
+          }
+        />
+        <Summary
+          label="Needs retry"
+          value={failedDays ? `${failedDays} ${failedDays === 1 ? 'day' : 'days'}` : 'None'}
+          tone={failedDays ? color.warn : undefined}
+        />
+      </View>
+      {!!message && <Banner tone="warn">{message}</Banner>}
+      {entries.length ? (
+        <Card padded={false}>
+          {entries.map((e, i) => (
+            <View key={e.id} style={{ borderTopWidth: i ? 1 : 0, borderTopColor: color.faint }}>
+              <Pressable
+                onPress={() => setOpen(open === e.id ? null : e.id)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: open === e.id }}
+                testID={`history-${i}`}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 }}
+              >
+                <Badge tone={tones[e.status]}>{labels[e.status]}</Badge>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={{ fontSize: 15, fontWeight: '500', color: color.ink }}>
+                    {rangeLabel(e.dates)}
+                  </Text>
+                  <Text style={s.small} numberOfLines={1}>
+                    {kinds[e.kind]} ·{' '}
+                    {e.formats.map((f) => (f === 'md' ? 'Markdown' : f.toUpperCase())).join(', ')} →{' '}
+                    {e.destination}
+                  </Text>
+                </View>
+                <Text style={s.small}>
+                  {new Date(e.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                </Text>
+              </Pressable>
+              {open === e.id && (
+                <View style={{ paddingHorizontal: 14, paddingBottom: 12, gap: 8 }}>
+                  <Text style={{ fontSize: 13, lineHeight: 19, color: color.text2 }}>
+                    {e.message}
+                  </Text>
+                  <Text style={s.small}>{whenLabel(e.at)}</Text>
+                  {e.status === 'failed' && (
+                    <View style={{ alignSelf: 'flex-start' }}>
+                      <Button
+                        kind="outline"
+                        label={retrying === e.id ? 'Retrying…' : 'Retry now'}
+                        disabled={retrying !== null}
+                        onPress={() => void retry(e)}
+                      />
+                    </View>
+                  )}
+                </View>
+              )}
+            </View>
+          ))}
+        </Card>
+      ) : (
+        <Card style={{ gap: 6 }}>
+          <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>No exports yet</Text>
+          <Text style={s.small}>
+            Run an export from the Export tab, or turn on scheduled exports.
+          </Text>
+        </Card>
+      )}
+      <Text style={s.small}>
+        History keeps dates, formats and file counts only — never your usage values.
+      </Text>
+    </Screen>
+  );
+}
+
+/** @param {{label:string,value:string,tone?:string|undefined}} props */
+function Summary({ label, value, tone }) {
+  return (
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: '#fff',
+        borderWidth: 1,
+        borderColor: color.line,
+        borderRadius: 12,
+        padding: 10,
+        gap: 2,
+      }}
+    >
+      <Text style={{ fontSize: 11, color: color.muted }}>{label}</Text>
+      <Text style={{ fontSize: 13, fontWeight: '600', color: tone ?? color.ink }} numberOfLines={2}>
+        {value}
+      </Text>
+    </View>
+  );
+}

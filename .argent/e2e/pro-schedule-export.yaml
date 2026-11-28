@@ -1,0 +1,83 @@
+# Pro path: turn on scheduled exports, change the time, export 7 days as Markdown + JSON + CSV,
+# and see it in History.
+# Prerequisites: iOS simulator; Debug build on Metro started with EXPO_PUBLIC_SAMPLE_DATA=1;
+#   onboarding-first-note has just passed (Pro status screen, simulated trial, schedule off);
+#   this follows a fresh install, so iOS always asks for notifications when the schedule turns on.
+# Coordinate exception: the iOS notification prompt is a system alert outside the app's view tree,
+#   so it is found with a raw accessibility wait and its Allow button tapped by position
+#   (frame 0.510,0.565 0.348×0.055 from describe). argent cannot pre-grant iOS notifications.
+# Side effects (sample database only): schedule on at 6:15 AM daily; 21 files written to
+#   Documents/Sample exports/Screen Time/; one History entry.
+version: 1
+requires:
+  platform: ios
+executionPrerequisite: >-
+  screentime.md Debug build with EXPO_PUBLIC_SAMPLE_DATA=1 Metro; onboarding-first-note has just
+  passed, so the Pro status screen shows 'Free trial active' and the schedule is off.
+steps:
+  - echo: On Pro status. Open Scheduled exports and turn it on
+  - await: { visible: { text: Free trial active } }
+  - tap: { text: 'Scheduled exports, Off' }
+  - await: { visible: { id: schedule-toggle } }
+  - await: { idle: true }
+  - tap: { id: schedule-toggle }
+  - await: { visible: { text: Every day at 6:00 } }
+  - await: { idle: true }
+  - echo: Accept the system notification prompt (coordinate exception, see header)
+  - tool: await-ui-element
+    args:
+      condition: visible
+      selector:
+        text: Would Like to Send You Notifications
+      timeoutMs: 10000
+  - tool: gesture-tap
+    args:
+      x: 0.684
+      y: 0.5925
+  - tool: await-ui-element
+    args:
+      condition: hidden
+      selector:
+        text: Would Like to Send You Notifications
+      timeoutMs: 10000
+
+  - await: { idle: true }
+
+  - echo: Move the time 15 minutes later
+  - await: { visible: { id: schedule-later } }
+  - tap: { id: schedule-later }
+  - await: { visible: { text: Every day at 6:15 } }
+
+  - echo: Back to Pro status, which shows the schedule
+  - tap: { text: Back }
+  - await: { visible: { text: 'Scheduled exports, On' } }
+  - await: { idle: true }
+
+  - echo: Back to Export. Choose the last 7 days with JSON and CSV
+  - tap: { text: Back }
+  - await: { visible: { id: schedule-row } }
+  - await: { idle: true }
+  - tap: { id: segment-week }
+  - tap: { id: format-json }
+  - tap: { id: format-csv }
+  # Raw wait kept: the checked state is in the accessibility value, which the runner's tree omits.
+  - tool: await-ui-element
+    args:
+      condition: text
+      selector:
+        identifier: format-csv
+      expectedText: checkbox, checked
+
+  - echo: Run the export. Expect 21 files (7 days × 3 formats)
+  # Scroll to the footer below the button so the button clears the tab bar.
+  - scroll-to: { target: { id: export-footer } }
+  - tap: { id: export-run }
+  - await:
+      visible: { text: 21 files written to On this iPhone }
+      timeout: 20000
+
+  - echo: History lists the manual export
+  - tap: { id: tab-history }
+  - await: { visible: { id: history-1 } }
+  - await: { idle: true }
+  - await: { visible: { text: 'Manual · Markdown, JSON, CSV' } }

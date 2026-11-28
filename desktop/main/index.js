@@ -1,0 +1,723 @@
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeImage,
+  net,
+  Notification,
+  powerMonitor,
+  protocol,
+  shell,
+  Tray,
+} from 'electron';
+import { randomBytes } from 'node:crypto';
+import { appendFile, mkdir, stat } from 'node:fs/promises';
+import { hostname, userInfo } from 'node:os';
+import { dirname, join, normalize, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dateKey, localDays, localHourSlots } from '../shared/core/days.js';
+import { formatMinutes } from '../shared/core/summary.js';
+import { categories } from '../shared/core/categories.js';
+import { goalStatus, parseGoals } from '../shared/core/insights.js';
+import { deviceId } from '../shared/core/sync.js';
+import { nextOccurrence } from '../shared/core/schedule.js';
+import { trialDays } from '../shared/core/plans.js';
+import { settingsChange } from './actions.js';
+import { Bridge, bridgePort } from './bridge.js';
+import { DeviceFiles, withFolder } from './devices.js';
+import { Downloads } from './icloud.js';
+import { Icons } from './icons.js';
+import { mergedAliases, renamed } from './names.js';
+import { goalAlerts, weekOf, weeklyDue, weeklyNotice } from './nudges.js';
+import { Exporter, exportFiles } from './exporter.js';
+import { Purchases } from './purchases.js';
+import { clipToActive, SiteStore } from './sites.js';
+import { defaultDesktopSettings, removeDir, SettingsStore } from './store.js';
+import { Tracker } from './tracker.js';
+import { freshness, overviewView, periodView, sessionsView } from './views.js';
+import { viewOnlyDevices } from '../shared/core/multi-device.js';
+import { icloudChoice, syncFolderName } from './setup.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const appRoot = join(here, '..');
+const rendererRoot = join(appRoot, 'renderer');
+const sharedRoot = join(appRoot, 'shared');
+const helper = app.isPackaged
+  ? join(process.resourcesPath, 'frontmost')
+  : join(appRoot, 'build', 'native', 'frontmost');
+const trayIcon = app.isPackaged
+  ? join(process.resourcesPath, 'trayTemplate.png')
+  : join(appRoot, 'build', 'trayTemplate.png');
+
+app.setName('screentime.md');
+// `--data-dir=<path>` keeps a test run's data out of the real app's folder.
+const dataArg = process.argv.find((a) => a.startsWith('--data-dir='));
+if (dataArg && !process.mas) app.setPath('userData', dataArg.slice('--data-dir='.length));
+/** Test-only switches (ignored in the Mac App Store build): `--icloud-root=<dir>` stands in for
+ * iCloud Drive, `--pick-folder=<dir>` answers folder dialogs, `--notify-log=<file>` writes
+ * notifications to a file instead of showing them. @param {string} name */
+const devArg = (name) =>
+  process.mas
+    ? null
+    : (process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null);
+if (!app.requestSingleInstanceLock()) app.quit();
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
+
+/** "Codys-MacBook-Pro.local" → "Codys MacBook Pro". */
+const computerName = () =>
+  hostname()
+    .replace(/\.local$/, '')
+    .replace(/[-_]+/g, ' ')
+    .trim() || 'Mac';
+
+const dataDir = app.getPath('userData');
+const store = new SettingsStore(
+  dataDir,
+  defaultDesktopSettings(deviceId(computerName(), randomBytes(4).toString('hex')), computerName()),
+);
+/** @type {BrowserWindow|null} */
+let win = null;
+/** @type {Tray|null} */
+let tray = null;
+let quitting = false;
+
+const settings = () => store.value;
+const device = () => ({
+  id: settings().device.id,
+  name: settings().device.name,
+  platform: /** @type {const} */ ('macos'),
+  kind: /** @type {const} */ ('computer'),
+});
+const excludedApps = () => new Set(settings().tracking.excludedApps.map((a) => a.identifier));
+const excludedDomains = () => new Set(settings().tracking.excludedDomains);
+
+const tracker = new Tracker({
+  dir: join(dataDir, 'events'),
+  helper,
+  power: powerMonitor,
+  idleMinutes: () => settings().tracking.idleMinutes,
+  countMedia: () => settings().tracking.countMedia,
+  pausedUntil: () => settings().tracking.pausedUntil,
+});
+const sites = new SiteStore(dataDir);
+const downloads = new Downloads({ helper });
+const icons = new Icons({ helper });
+const files = new DeviceFiles({
+  dir: dataDir,
+  device,
+  folder: () => settings().sync.folder,
+  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  downloads,
+});
+
+/** This Mac's own names, validated (an empty name clears one set on another device). */
+function ownNames() {
+  const n = settings().names;
+  /** @type {Record<string,string>} */
+  const aliases = {};
+  for (const [k, v] of Object.entries(n.aliases ?? {}).slice(0, 500))
+    if (k.length <= 512 && typeof v === 'string') aliases[k] = v.trim().slice(0, 80);
+  /** @type {Record<string,string>} */
+  const times = {};
+  for (const [k, v] of Object.entries(n.times ?? {}))
+    if (k in aliases && typeof v === 'string' && Number.isFinite(Date.parse(v))) times[k] = v;
+  return { aliases, times, updatedAt: typeof n.updatedAt === 'string' ? n.updatedAt : '' };
+}
+
+/** Names from every device, read from the sync folder at most every 15 s. */
+let aliasCache = { at: 0, value: /** @type {Record<string,string>} */ ({}) };
+async function aliases(fresh = false) {
+  if (!fresh && Date.now() - aliasCache.at < 15000) return aliasCache.value;
+  const others = await files.otherSettings().catch(() => []);
+  aliasCache = { at: Date.now(), value: mergedAliases(ownNames(), others) };
+  return aliasCache.value;
+}
+
+/** Write this Mac's settings/<id>.json (only when it holds names and its content changed). */
+async function writeNames() {
+  const own = ownNames();
+  if (own.updatedAt) await files.writeSettings(own.aliases, own.updatedAt, own.times);
+}
+
+/** The iCloud Drive folder (the real one, also inside the sandbox). */
+const icloudRoot = () =>
+  devArg('icloud-root') ??
+  join(userInfo().homedir, 'Library', 'Mobile Documents', 'com~apple~CloudDocs');
+
+/** @type {string|null} */
+let notifyError = null;
+/** Show a notification, or log it with `--notify-log`. @param {string} title @param {string} body */
+function notify(title, body) {
+  const log = devArg('notify-log');
+  if (log) {
+    void appendFile(log, JSON.stringify({ at: new Date().toISOString(), title, body }) + '\n');
+    return;
+  }
+  if (!Notification.isSupported()) {
+    notifyError = "This Mac doesn't support notifications.";
+    return;
+  }
+  const n = new Notification({ title, body });
+  n.on('failed', (_e, error) => (notifyError = `Notification failed: ${error}`));
+  n.on('show', () => (notifyError = null));
+  n.show();
+}
+
+/** Rebuild and write this Mac's file for one day (local copy + sync folder). @param {string} date */
+async function flush(date) {
+  const day = localDays(date, 1)[0];
+  if (!day) return;
+  const appSessions = await tracker.sessions(day, excludedApps());
+  // Site time only counts while this Mac is in use: the tracker knows idle, lock and sleep,
+  // which some browsers (Safari) can't report to their extension.
+  const siteSessions = (await sites.sessions(date, excludedDomains())).map((b) => ({
+    ...b,
+    sessions: clipToActive(b.sessions, appSessions),
+  }));
+  await files.write(date, appSessions, siteSessions, date === dateKey(new Date()));
+  await writeNames().catch((error) => console.error('names', error));
+}
+
+const exporter = new Exporter({
+  settings,
+  update: (change) => store.update(change),
+  read: (date) => files.readStatus(date),
+  aliases: () => aliases(),
+  flush,
+  notify,
+});
+
+const purchases = new Purchases({
+  entitlement: () => settings().entitlement,
+  save: async (e) => {
+    await store.update((s) => void (s.entitlement = e));
+  },
+  changed: () => notifyWindow(),
+});
+
+const bridge = new Bridge({
+  version: app.getVersion(),
+  browsers: () => settings().browsers,
+  excluded: () => settings().tracking.excludedDomains,
+  onPaired: async (b) => {
+    await store.update((s) => void s.browsers.push(b));
+    notifyWindow({ paired: b.name });
+  },
+  onSessions: async (browserId, list) => {
+    const touched = await sites.add(list);
+    await store.update((s) => {
+      const b = s.browsers.find((x) => x.id === browserId);
+      if (b) b.lastSeen = new Date().toISOString();
+    });
+    for (const date of touched) await flush(date);
+    notifyWindow();
+  },
+});
+
+/** Tell the window something changed; it re-reads what it shows. @param {Record<string,unknown>} [detail] */
+function notifyWindow(detail = {}) {
+  win?.webContents.send('st:changed', detail);
+}
+
+let dirty = false;
+let lastDate = dateKey(new Date());
+tracker.on('change', () => (dirty = true));
+tracker.on('error', (error) => console.error('tracker', error));
+
+/** Once a minute: write today's file when something changed, finish yesterday's file at
+ * midnight, run the export schedule, refresh the tray. */
+async function minute() {
+  const today = dateKey(new Date());
+  try {
+    if (today !== lastDate) {
+      await flush(lastDate);
+      lastDate = today;
+      dirty = true;
+    }
+    if (dirty) {
+      dirty = false;
+      await flush(today);
+    }
+    await exporter.tick();
+  } catch (error) {
+    console.error('minute', error);
+  }
+  /** @type {import('../shared/core/combined.js').CombinedDay|null} */
+  let combinedToday = null;
+  try {
+    combinedToday = await exporter.combined(today);
+    await nudges(combinedToday);
+  } catch (error) {
+    console.error('nudges', error);
+  }
+  await refreshTray(combinedToday);
+  notifyWindow();
+}
+
+/** Weekly summary and goal alerts. Nothing is sent while tracking is paused (a weekly summary
+ * waits until tracking resumes). @param {import('../shared/core/combined.js').CombinedDay} today */
+async function nudges(today, now = Date.now()) {
+  const n = settings().nudges;
+  const paused = (settings().tracking.pausedUntil ?? 0) > now;
+  if (paused) return;
+  if (n.weekly) {
+    const week = weeklyDue(now, typeof n.weeklySent === 'string' ? n.weeklySent : null);
+    if (week) {
+      const notice = await weeklyNotice(week, (d) => exporter.combined(d));
+      await store.update((s) => void (s.nudges.weeklySent = week));
+      notify(notice.title, notice.body);
+    }
+  }
+  const sent = Array.isArray(n.goalSent) ? n.goalSent.filter((k) => typeof k === 'string') : [];
+  const due = goalAlerts(today, n.goals, sent);
+  if (due.alerts.length || due.sent.length !== sent.length)
+    await store.update((s) => void (s.nudges.goalSent = due.sent));
+  for (const a of due.alerts) notify(a.title, a.body);
+}
+
+/** Menu bar: today's total across every device, and this Mac's part of it.
+ * @param {import('../shared/core/combined.js').CombinedDay|null} [combined] */
+async function refreshTray(combined) {
+  if (!tray) return;
+  const day = localDays(dateKey(new Date()), 1)[0];
+  if (!day) return;
+  const sessions = await tracker.sessions(day, excludedApps());
+  const minutes = sessions.reduce((s, x) => s + x.durationMs, 0) / 60000;
+  const all = combined ?? (await exporter.combined(day.date).catch(() => null)) ?? null;
+  const total = all ? Math.max(all.combinedMinutes, minutes) : minutes;
+  const others = all ? all.devices.filter((d) => !d.duplicate).length : 1;
+  const status = tracker.status();
+  tray.setTitle(formatMinutes(total), { fontType: 'monospacedDigit' });
+  tray.setToolTip(
+    others > 1
+      ? `screentime.md · ${formatMinutes(total)} today on ${others} devices (${formatMinutes(minutes)} on this Mac)`
+      : `screentime.md · ${formatMinutes(minutes)} on this Mac today`,
+  );
+  const paused = settings().tracking.pausedUntil;
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      ...(others > 1
+        ? [{ label: `All devices today: ${formatMinutes(total)}`, enabled: false }]
+        : []),
+      { label: `This Mac today: ${formatMinutes(minutes)}`, enabled: false },
+      {
+        label: status.paused
+          ? `Paused (${status.reason})`
+          : `Tracking: ${status.front?.name ?? '—'}`,
+        enabled: false,
+      },
+      { type: 'separator' },
+      paused && paused > Date.now()
+        ? { label: 'Resume tracking', click: () => void act({ type: 'pause', minutes: 0 }) }
+        : { label: 'Pause for 1 hour', click: () => void act({ type: 'pause', minutes: 60 }) },
+      { label: 'Open screentime.md', click: () => showWindow() },
+      { type: 'separator' },
+      { label: 'Quit screentime.md', click: () => app.quit() },
+    ]),
+  );
+}
+
+/** @param {unknown} action */
+async function act(action) {
+  const change = settingsChange(action);
+  const before = settings();
+  const next = await store.update(change);
+  if (next.tracking.startAtLogin !== before.tracking.startAtLogin) applyLoginItem();
+  if (next.tracking.pausedUntil !== before.tracking.pausedUntil) await tracker.poll();
+  if (
+    next.tracking.excludedApps.length !== before.tracking.excludedApps.length ||
+    next.tracking.excludedDomains.length !== before.tracking.excludedDomains.length ||
+    next.device.name !== before.device.name
+  )
+    await flush(dateKey(new Date()));
+  await refreshTray();
+  notifyWindow();
+  return stateView();
+}
+
+function applyLoginItem() {
+  if (!app.isPackaged) return;
+  app.setLoginItemSettings({ openAtLogin: settings().tracking.startAtLogin });
+}
+
+function stateView() {
+  const s = settings();
+  const next = nextOccurrence(s.export.schedule, Date.now());
+  const root = icloudRoot();
+  return {
+    device: device(),
+    tracking: { ...s.tracking, status: tracker.status() },
+    sync: {
+      ...s.sync,
+      health: files.health,
+      icloud: !!s.sync.folder && s.sync.folder.path.startsWith(root + sep),
+      downloading: s.sync.folder ? downloads.count(s.sync.folder.path) : 0,
+      downloadError: downloads.error,
+    },
+    nudges: {
+      weekly: s.nudges.weekly,
+      goals: parseGoals(s.nudges.goals),
+      categories,
+      notifyError,
+    },
+    export: {
+      ...s.export,
+      next: next === null ? null : new Date(next).toISOString(),
+      blockedManual: exporter.blocked(false),
+      blockedScheduled: exporter.blocked(true),
+    },
+    browsers: s.browsers.map(({ tokenHash: _t, ...b }) => b),
+    entitlement: s.entitlement,
+    purchases: purchases.view(),
+    trialDays,
+    bridge: { port: bridgePort, error: bridge.error },
+    mas: process.mas === true,
+  };
+}
+
+/** @param {string} title @param {import('./store.js').Folder|null} current
+ * @param {{defaultPath?:string,message?:string,buttonLabel?:string}} [extra] */
+async function pickFolder(title, current, extra = {}) {
+  const stub = devArg('pick-folder');
+  if (stub) return { path: stub, bookmark: null };
+  const result = await dialog.showOpenDialog(/** @type {BrowserWindow} */ (win), {
+    title,
+    defaultPath: extra.defaultPath ?? current?.path,
+    message: extra.message,
+    buttonLabel: extra.buttonLabel,
+    properties: ['openDirectory', 'createDirectory'],
+    securityScopedBookmarks: process.mas === true,
+  });
+  const path = result.filePaths[0];
+  if (result.canceled || !path) return null;
+  return { path, bookmark: result.bookmarks?.[0] ?? null };
+}
+
+/** @param {import('./store.js').Folder} folder */
+async function useSyncFolder(folder) {
+  await store.update((s) => void (s.sync.folder = folder));
+  await files.check();
+  aliasCache.at = 0;
+  await flush(dateKey(new Date()));
+}
+
+/** "Use iCloud Drive": the folder dialog opens in iCloud Drive; confirming iCloud Drive itself
+ * creates "screentime.md sync" there, and picking an existing folder (the one the iPhone
+ * already uses) keeps it. Access comes from the user's choice and its bookmark. */
+async function chooseICloudFolder() {
+  const root = icloudRoot();
+  const suggested = join(root, syncFolderName);
+  let defaultPath = root;
+  // Outside the sandbox we can look first; inside it the dialog itself grants access.
+  if (!process.mas) {
+    if (!(await isDir(root)))
+      throw new Error(
+        "iCloud Drive isn't turned on for this Mac. Turn it on in System Settings, or choose another folder.",
+      );
+    if (await isDir(suggested)) defaultPath = suggested;
+  }
+  const picked = await pickFolder('Use iCloud Drive', settings().sync.folder, {
+    defaultPath,
+    message: `Click “Use this folder” to keep your devices in “${syncFolderName}” in iCloud Drive, or pick the folder your iPhone already uses.`,
+    buttonLabel: 'Use this folder',
+  });
+  if (!picked) return null;
+  const choice = icloudChoice(picked.path, root);
+  const folder = { path: choice.path, bookmark: picked.bookmark };
+  if (choice.create) await withFolder(folder, (path) => mkdir(path, { recursive: true }));
+  await useSyncFolder(folder);
+  return folder;
+}
+
+/** @param {string} path */
+async function isDir(path) {
+  try {
+    return (await stat(path)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function registerIpc() {
+  /** @param {string} channel @param {(...args:any[])=>unknown} fn */
+  const handle = (channel, fn) =>
+    ipcMain.handle(channel, async (event, ...args) => {
+      // Only our own window, loaded from app://, may call in.
+      if (!event.senderFrame?.url.startsWith('app://screentime/')) throw new Error('Not allowed.');
+      return fn(...args);
+    });
+  handle('st:state', () => stateView());
+  handle('st:overview', async (/** @type {unknown} */ date) => {
+    const d =
+      typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : dateKey(new Date());
+    if (d === dateKey(new Date())) await flush(d);
+    const { day, pending } = await exporter.combinedStatus(d);
+    /** @type {Record<string,string>} */
+    const synced = {};
+    for (const x of await files.devices()) synced[x.info.id] = x.updatedAt;
+    const folder = settings().sync.folder;
+    return overviewView(day, settings().device.id, {
+      aliases: await aliases(),
+      synced,
+      downloading: Math.max(pending.length, folder ? downloads.count(folder.path) : 0),
+    });
+  });
+  // Several days ending on `date` (7 or 30), plus the same span just before for the change badge.
+  handle(
+    'st:period',
+    async (
+      /** @type {unknown} */ date,
+      /** @type {unknown} */ count,
+      /** @type {unknown} */ filter,
+    ) => {
+      const today = dateKey(new Date());
+      const d =
+        typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= today
+          ? date
+          : today;
+      const n = count === 30 ? 30 : 7;
+      const f = typeof filter === 'string' && filter.length <= 200 ? filter : 'all';
+      if (d === today) await flush(d);
+      const all = localDays(d, n * 2);
+      const combined = [];
+      for (const day of all) combined.push(await exporter.combined(day.date));
+      const current = all.slice(n);
+      return periodView(combined.slice(n), combined.slice(0, n), localHourSlots(current), f);
+    },
+  );
+  handle('st:icons', (/** @type {unknown} */ identifiers) => icons.get(identifiers));
+  handle('st:sessions', async (/** @type {unknown} */ date) => {
+    const today = dateKey(new Date());
+    const d =
+      typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= today ? date : today;
+    const day = localDays(d, 1)[0];
+    if (!day) return sessionsView([], {});
+    return sessionsView(await tracker.sessions(day, excludedApps()), await aliases());
+  });
+  handle('st:devices', async () =>
+    (await files.devices()).map((x) => ({
+      ...x,
+      health: x.own ? null : freshness(x.updatedAt, Date.now()),
+    })),
+  );
+  // iPhones that read the folder but write no days (no Screen Time data access); their settings
+  // file says what they are.
+  handle('st:viewOnlyPhones', async () => {
+    const ids = (await files.devices()).map((x) => x.info.id);
+    const own = settings().device;
+    return viewOnlyDevices(await files.otherSettings(), ids, { id: own.id, name: own.name });
+  });
+  handle('st:chooseICloudFolder', async () => {
+    await chooseICloudFolder();
+    return stateView();
+  });
+  handle('st:checkSyncFolder', async () => {
+    await files.check();
+    return stateView();
+  });
+  handle('st:rename', async (/** @type {unknown} */ identifier, /** @type {unknown} */ name) => {
+    const next = renamed(identifier, name, ownNames(), Date.now());
+    await store.update((s) => void (s.names = next));
+    aliasCache.at = 0;
+    await writeNames();
+    notifyWindow();
+    return stateView();
+  });
+  handle('st:weeklyPreview', async () => {
+    // The last full week (Monday to Sunday), as the next summary would be built.
+    const n = await weeklyNotice(weekOf(Date.now()), (d) => exporter.combined(d));
+    return { title: n.title, body: n.body };
+  });
+  handle('st:goalProgress', async () => {
+    const c = await exporter.combined(dateKey(new Date()));
+    const goals = parseGoals(settings().nudges.goals);
+    /** @param {string} id @param {string} label @param {number} minutes @param {number} limit */
+    const row = (id, label, minutes, limit) => ({
+      id,
+      label,
+      time: formatMinutes(minutes),
+      limit: formatMinutes(limit),
+      ...goalStatus(minutes, limit),
+    });
+    return [
+      ...(goals.dailyMinutes
+        ? [row('total', 'All screen time', c.combinedMinutes, goals.dailyMinutes)]
+        : []),
+      ...Object.entries(goals.categories).map(([name, limit]) =>
+        row(name, name, c.categories.find((x) => x.name === name)?.minutes ?? 0, limit),
+      ),
+    ];
+  });
+  handle('st:act', (/** @type {unknown} */ action) => act(action));
+  handle('st:chooseSyncFolder', async () => {
+    const folder = await pickFolder('Choose your sync folder', settings().sync.folder);
+    if (folder) await useSyncFolder(folder);
+    return stateView();
+  });
+  handle('st:chooseExportFolder', async () => {
+    const folder = await pickFolder('Choose where notes go', settings().export.folder);
+    if (folder) await store.update((s) => void (s.export.folder = folder));
+    return stateView();
+  });
+  handle('st:pair', () => bridge.startPairing());
+  handle(
+    'st:forgetBrowser',
+    async (/** @type {unknown} */ id, /** @type {unknown} */ deleteData) => {
+      const b = settings().browsers.find((x) => x.id === id);
+      await act({ type: 'forgetBrowser', id });
+      if (b && deleteData === true) {
+        await sites.forget(b.browser);
+        await flush(dateKey(new Date()));
+      }
+      return stateView();
+    },
+  );
+  handle('st:preview', async (/** @type {unknown} */ date) => {
+    const d =
+      typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+        ? date
+        : dateKey(new Date(Date.now() - 864e5));
+    const c = await exporter.combined(d);
+    return exportFiles(c, settings().export, new Date().toISOString()).slice(0, 3);
+  });
+  handle('st:exportNow', async (/** @type {unknown} */ date) => {
+    const d =
+      typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+        ? date
+        : dateKey(new Date(Date.now() - 864e5));
+    const runs = await exporter.run(
+      [{ date: d, partial: d === dateKey(new Date()), reason: 'manual' }],
+      false,
+    );
+    notifyWindow();
+    return runs;
+  });
+  handle('st:buy', (/** @type {unknown} */ plan) => {
+    if (plan !== 'yearly' && plan !== 'weekly' && plan !== 'lifetime')
+      throw new Error('Unknown plan.');
+    return purchases.buy(plan);
+  });
+  handle('st:restore', () => purchases.restore());
+  handle('st:openData', () => shell.openPath(dataDir));
+  handle('st:openExportFolder', async () => {
+    const f = settings().export.folder;
+    if (f) await shell.openPath(f.path);
+  });
+  handle('st:deleteData', async () => {
+    tracker.cache.clear();
+    await removeDir(join(dataDir, 'events'));
+    await removeDir(join(dataDir, 'days'));
+    await removeDir(join(dataDir, 'sites'));
+    await files.forgetOwn();
+    await tracker.record({ kind: 'resume', reason: 'reset', timeMs: Date.now() });
+    if (tracker.front)
+      await tracker.record({
+        kind: 'focus',
+        identifier: tracker.front.identifier,
+        name: tracker.front.name,
+        timeMs: Date.now(),
+      });
+    await flush(dateKey(new Date()));
+    notifyWindow();
+    return stateView();
+  });
+  handle('st:recentApps', async () => {
+    const day = localDays(dateKey(new Date()), 1)[0];
+    if (!day) return [];
+    /** @type {Map<string,string>} */
+    const seen = new Map();
+    for (const s of await tracker.sessions(day, new Set())) seen.set(s.identifier, s.name);
+    return [...seen].map(([identifier, name]) => ({ identifier, name }));
+  });
+  handle('st:openExternal', (/** @type {unknown} */ url) => {
+    if (typeof url === 'string' && /^https:\/\/[a-z0-9.-]+\//.test(url))
+      return shell.openExternal(url);
+    return undefined;
+  });
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1240,
+    height: 860,
+    minWidth: 760,
+    minHeight: 560,
+    title: 'screentime.md',
+    titleBarStyle: 'hiddenInset',
+    backgroundColor: '#fafafa',
+    show: false,
+    webPreferences: {
+      preload: join(appRoot, 'preload', 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
+  });
+  win.once('ready-to-show', () => win?.show());
+  win.on('close', (e) => {
+    // Closing the window keeps tracking in the menu bar.
+    if (!quitting) {
+      e.preventDefault();
+      win?.hide();
+      if (process.platform === 'darwin') app.dock?.hide();
+    }
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  void win.loadURL('app://screentime/index.html');
+}
+
+function showWindow() {
+  if (process.platform === 'darwin') void app.dock?.show();
+  if (!win) createWindow();
+  win?.show();
+  win?.focus();
+}
+
+app.on('second-instance', () => showWindow());
+app.on('activate', () => showWindow());
+app.on('before-quit', () => {
+  quitting = true;
+});
+app.on('will-quit', (e) => {
+  if (tracker.stopped) return;
+  e.preventDefault();
+  void (async () => {
+    bridge.close();
+    await tracker.stop().catch(() => {});
+    await flush(dateKey(new Date())).catch(() => {});
+    app.exit(0);
+  })();
+});
+
+void app.whenReady().then(async () => {
+  // Serve the window and the shared core from app://screentime/ only.
+  protocol.handle('app', (request) => {
+    const url = new URL(request.url);
+    if (url.host !== 'screentime') return new Response('Not found', { status: 404 });
+    const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+    const base = rel.startsWith('shared/') ? appRoot : rendererRoot;
+    const file = normalize(join(base, rel));
+    const allowed = [rendererRoot + sep, sharedRoot + sep].some((root) => file.startsWith(root));
+    if (!allowed) return new Response('Not found', { status: 404 });
+    return net.fetch(pathToFileURL(file).toString());
+  });
+  await store.load();
+  await store.update(() => {}); // persist the device id chosen on first launch
+  await files.check();
+  registerIpc();
+  await tracker.start();
+  await bridge.listen();
+  await purchases.start();
+  applyLoginItem();
+  tray = new Tray(nativeImage.createFromPath(trayIcon));
+  tray.on('click', () => void tray?.popUpContextMenu());
+  createWindow();
+  await minute();
+  setInterval(() => void minute(), 60000);
+});

@@ -1,0 +1,154 @@
+import { useState } from 'react';
+import { ActivityIndicator, Text, View } from 'react-native';
+import { Banner, Card, Screen, Segmented, Title, color, mono, s } from '../../ui/kit.js';
+import { DayBars, Heatmap } from '../../ui/charts.js';
+import { useAliases, useCombined, useDays, usePrefs, useSyncState } from '../../ui/hooks.js';
+import {
+  AppList,
+  CategoryCard,
+  DeviceSwitcher,
+  SyncWarnings,
+  viewOptions,
+} from '../../ui/devices.js';
+import { updatePrefs } from '../../../client/prefs.js';
+import { ownDevice } from '../../../client/combined.js';
+import { sampleMode } from '../../../client/env.js';
+import { combinedView, deviceView, seriesView, weekItems } from '../../../core/multi-device.js';
+import { today } from '../../../client/data.js';
+import { supportedTypes } from '../../../client/usage.js';
+import { unnamed } from '../../../core/names.js';
+import { formatMinutes } from '../../../core/summary.js';
+
+const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+/** @param {string} date */
+const dayName = (date) => {
+  const [y = 1970, m = 1, d = 1] = date.split('-').map(Number);
+  return weekday[new Date(y, m - 1, d).getDay()] ?? '';
+};
+/** @param {string} date */
+const shortDate = (date) => {
+  const [, m = 1, d = 1] = date.split('-').map(Number);
+  return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]} ${d}`;
+};
+
+export default function TrendsScreen() {
+  const last = today();
+  const { status, data, error } = useDays(last, 7);
+  const sync = useSyncState();
+  const p = usePrefs();
+  const names = useAliases();
+  const multi = sampleMode || !!sync.folderId;
+  const combined = useCombined(last, 7, multi);
+  const { value: mode, options } = viewOptions(combined.data, p.view, ownDevice().name);
+  const hasWeb = supportedTypes().includes('websites') || mode !== 'phone';
+  const [kind, setKind] = useState(/** @type {'apps'|'web'} */ ('apps'));
+  const views =
+    mode === 'phone' || !combined.data
+      ? (data?.days ?? []).map((_, i) => {
+          const web = data?.websites[i]?.series[0];
+          return seriesView(kind === 'web' ? web : data?.apps[i]?.series[0], web);
+        })
+      : combined.data.combined.map((c) => (mode === 'all' ? combinedView(c) : deviceView(c, mode)));
+  const days = mode === 'phone' ? (data?.days ?? []) : (combined.data?.days ?? []);
+  const totals = days.map((d, i) => {
+    const v = views[i];
+    const m =
+      kind === 'web' && mode !== 'phone'
+        ? v?.sites.reduce((a, x) => a + x.minutes, 0) || null
+        : v?.minutes;
+    return { label: dayName(d.date), minutes: m ?? null };
+  });
+  // Today is still in progress, so the average uses complete days only.
+  const known = totals.slice(0, -1).filter((t) => t.minutes !== null);
+  const avg = known.length ? known.reduce((a, t) => a + (t.minutes ?? 0), 0) / known.length : null;
+  const ranked = weekItems(views, kind === 'web' ? 'sites' : 'apps');
+  const top = ranked.slice(0, 5);
+  // Beyond the top five: apps Screen Time reports only by bundle ID, and apps already named, so
+  // they can be named, renamed or have their name removed here too.
+  const nameless =
+    kind === 'apps'
+      ? ranked
+          .slice(5)
+          .filter((a) => !!a.identifier && (unnamed(a.identifier, a.name) || !!names[a.identifier]))
+          .slice(0, 8)
+      : [];
+  const categories = weekItems(views, 'categories');
+  const ready = mode === 'phone' ? !!data : !!combined.data;
+  const first = data?.days[0];
+  return (
+    <Screen testID="screen-trends">
+      <Title kicker={first ? `${shortDate(first.date)} – ${shortDate(last)}` : ''}>Trends</Title>
+      {hasWeb && (
+        <Segmented
+          label="Record type"
+          value={kind}
+          onChange={setKind}
+          options={[
+            { value: 'apps', label: 'Apps' },
+            { value: 'web', label: 'Websites' },
+          ]}
+        />
+      )}
+      {options.length > 0 && (
+        <DeviceSwitcher value={mode} options={options} onChange={(v) => updatePrefs({ view: v })} />
+      )}
+      {multi && <SyncWarnings data={combined.data} lastError={sync.lastError} />}
+      {status === 'error' && (
+        <Banner tone={options.length ? 'info' : 'warn'}>
+          {options.length ? `${error} Showing your other devices.` : error}
+        </Banner>
+      )}
+      {status === 'loading' && !data && <ActivityIndicator style={{ marginTop: 40 }} />}
+      {ready && (
+        <>
+          <Card style={{ gap: 12 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
+                {mode === 'all' ? 'Combined daily total' : 'Daily total'}
+              </Text>
+              <Text style={s.small}>
+                avg of complete days{' '}
+                <Text style={[mono, { color: color.ink }]}>{formatMinutes(avg)}</Text>
+              </Text>
+            </View>
+            <DayBars values={totals} />
+          </Card>
+          <Card style={{ gap: 10 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
+                When you look
+              </Text>
+              <Text style={s.small}>minutes per hour</Text>
+            </View>
+            <Heatmap
+              rows={days.map((d, i) => ({
+                label: dayName(d.date).slice(0, 1),
+                hours: Array.from(
+                  { length: 24 },
+                  (_, h) => views[i]?.hours.find((x) => x.hour === h)?.minutes ?? null,
+                ),
+              }))}
+            />
+            <Text style={s.small}>Grey cells have no records — unknown, not zero.</Text>
+          </Card>
+          <AppList
+            title={kind === 'web' ? 'Top websites this week' : 'Top apps this week'}
+            items={kind === 'web' ? top.map((t) => ({ ...t, identifier: null })) : top}
+            aliases={names}
+            showBars={false}
+          />
+          {nameless.length > 0 && (
+            <AppList title="Name your apps" items={nameless} aliases={names} showBars={false} />
+          )}
+          {kind === 'apps' && (
+            <CategoryCard
+              title={mode === 'all' ? 'Categories this week, all devices' : 'Categories this week'}
+              categories={categories}
+              testID="trends-categories"
+            />
+          )}
+        </>
+      )}
+    </Screen>
+  );
+}

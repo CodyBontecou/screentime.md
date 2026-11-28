@@ -1,0 +1,20 @@
+{
+  "name": "screentime-md-extension",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "screentime.md browser extension: domain-only site time sent to the desktop app on this computer.",
+  "scripts": {
+    "build": "node scripts/build.js",
+    "build:safari": "node scripts/build-safari.js",
+    "format": "prettier --write --cache .",
+    "test": "node scripts/test.js",
+    "check": "node scripts/check.js"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.8",
+    "@types/node": "^22.20.7",
+    "prettier": "^3.10.1",
+    "typescript": "~6.0.3"
+  }
+}

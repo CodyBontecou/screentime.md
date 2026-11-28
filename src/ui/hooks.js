@@ -1,0 +1,152 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
+import {
+  entitlement,
+  exportsUsed,
+  history,
+  scheduleState,
+  settings,
+  subscribe,
+} from '../../client/store.js';
+import { loadDays } from '../../client/data.js';
+import { loadCombined } from '../../client/combined.js';
+import { prefs } from '../../client/prefs.js';
+import { syncState } from '../../client/sync-state.js';
+import { aliases } from '../../client/names.js';
+import { addDays } from '../../client/data.js';
+
+let version = 0;
+subscribe(() => {
+  version++;
+});
+const getVersion = () => version;
+/** Re-render when any stored state changes. */
+function useStore() {
+  return useSyncExternalStore(subscribe, getVersion);
+}
+export function useSettings() {
+  useStore();
+  return settings();
+}
+export function useEntitlement() {
+  useStore();
+  return entitlement();
+}
+export function useHistory() {
+  useStore();
+  return history();
+}
+export function useScheduleState() {
+  useStore();
+  return scheduleState();
+}
+export function usePrefs() {
+  useStore();
+  return prefs();
+}
+export function useSyncState() {
+  useStore();
+  return syncState();
+}
+export function useAliases() {
+  useStore();
+  return aliases();
+}
+export function useExportsUsed() {
+  useStore();
+  return exportsUsed();
+}
+
+/** Load days from Screen Time; reloads on foreground. @param {string} last @param {number} count */
+export function useDays(last, count) {
+  const s = useSettings();
+  // Which iPhone this is decides the "This iPhone" series; reload when it is chosen.
+  const own = usePrefs().ownDeviceName;
+  const nameKey = JSON.stringify(useAliases());
+  const [state, setState] = useState(
+    /** @type {{status:'loading'|'ready'|'error',data:import('../../client/data.js').Loaded|null,error:string}} */ ({
+      status: 'loading',
+      data: null,
+      error: '',
+    }),
+  );
+  const alive = useRef(true);
+  const load = useCallback(
+    async (force = false) => {
+      setState((p) => ({ ...p, status: p.data ? p.status : 'loading' }));
+      try {
+        const data = await loadDays(last, count, force);
+        if (alive.current) setState({ status: 'ready', data, error: '' });
+      } catch (error) {
+        if (alive.current)
+          setState((p) => ({
+            status: 'error',
+            data: p.data,
+            error: error instanceof Error ? error.message : 'Screen time could not be read.',
+          }));
+      }
+    },
+    [last, count],
+  );
+  useEffect(() => {
+    alive.current = true;
+    void load();
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void load(true);
+    });
+    return () => {
+      alive.current = false;
+      sub.remove();
+    };
+  }, [load, s.devices, nameKey, own]);
+  return { ...state, reload: () => load(true) };
+}
+
+/** All devices for `count` days ending on `last` (this phone live, others from the sync folder).
+ * Does nothing when `enabled` is false. @param {string} last @param {number} count @param {boolean} enabled */
+export function useCombined(last, count, enabled) {
+  const p = usePrefs();
+  const names = useAliases();
+  const [state, setState] = useState(
+    /** @type {{status:'idle'|'loading'|'ready'|'error',data:import('../../client/combined.js').CombinedLoad|null,error:string}} */ ({
+      status: enabled ? 'loading' : 'idle',
+      data: null,
+      error: '',
+    }),
+  );
+  const alive = useRef(true);
+  const nameKey = JSON.stringify(names);
+  const load = useCallback(
+    async (force = false) => {
+      if (!enabled) return;
+      setState((x) => ({ ...x, status: x.data ? x.status : 'loading' }));
+      try {
+        const dates = Array.from({ length: count }, (_, i) => addDays(last, -(count - 1 - i)));
+        const data = await loadCombined(dates, force);
+        if (alive.current) setState({ status: 'ready', data, error: '' });
+      } catch (error) {
+        if (alive.current)
+          setState((x) => ({
+            status: 'error',
+            data: x.data,
+            error: error instanceof Error ? error.message : 'Devices could not be read.',
+          }));
+      }
+    },
+    // Names, the duplicate rule and which iPhone this is are read inside loadCombined; reload
+    // when they change.
+    [last, count, enabled, p.duplicates, nameKey, p.ownDeviceName],
+  );
+  useEffect(() => {
+    alive.current = true;
+    void load();
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void load(true);
+    });
+    return () => {
+      alive.current = false;
+      sub.remove();
+    };
+  }, [load]);
+  return { ...state, reload: () => load(true) };
+}

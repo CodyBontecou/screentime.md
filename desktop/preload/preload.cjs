@@ -1,0 +1,44 @@
+// The window's only bridge to the app. Each call maps to one validated handler in main.
+const { contextBridge, ipcRenderer } = require('electron');
+
+/** @param {string} channel */
+const call =
+  (channel) =>
+  (/** @type {unknown[]} */ ...args) =>
+    ipcRenderer.invoke(channel, ...args);
+
+contextBridge.exposeInMainWorld('screentime', {
+  state: call('st:state'),
+  overview: call('st:overview'),
+  period: call('st:period'),
+  sessions: call('st:sessions'),
+  icons: call('st:icons'),
+  devices: call('st:devices'),
+  viewOnlyPhones: call('st:viewOnlyPhones'),
+  act: call('st:act'),
+  chooseSyncFolder: call('st:chooseSyncFolder'),
+  chooseICloudFolder: call('st:chooseICloudFolder'),
+  checkSyncFolder: call('st:checkSyncFolder'),
+  rename: call('st:rename'),
+  weeklyPreview: call('st:weeklyPreview'),
+  goalProgress: call('st:goalProgress'),
+  chooseExportFolder: call('st:chooseExportFolder'),
+  pair: call('st:pair'),
+  forgetBrowser: call('st:forgetBrowser'),
+  preview: call('st:preview'),
+  exportNow: call('st:exportNow'),
+  buy: call('st:buy'),
+  restore: call('st:restore'),
+  openData: call('st:openData'),
+  openExportFolder: call('st:openExportFolder'),
+  deleteData: call('st:deleteData'),
+  recentApps: call('st:recentApps'),
+  openExternal: call('st:openExternal'),
+  /** @param {(detail:unknown)=>void} listener */
+  onChanged: (listener) => {
+    /** @param {unknown} _e @param {unknown} detail */
+    const wrapped = (_e, detail) => listener(detail);
+    ipcRenderer.on('st:changed', wrapped);
+    return () => ipcRenderer.removeListener('st:changed', wrapped);
+  },
+});

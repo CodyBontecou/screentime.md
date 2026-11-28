@@ -1,0 +1,34 @@
+# Guided sync setup: "Use iCloud Drive" on a fresh Mac creates "screentime.md sync" in
+# iCloud Drive and shows "Waiting for your iPhone…" while no phone has synced.
+#
+# Prerequisites: run `node .argent/e2e/seed-sync-qa.mjs <qa root>` from desktop/ before EVERY
+# run (it resets <qa root>/data-a and the empty stand-in iCloud Drive <qa root>/icloud-empty).
+# The launch args below use the QA root /private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-qa;
+# change them together with the seed argument when running elsewhere.
+# --icloud-root and --pick-folder are test-only switches (ignored in the MAS build) that stand
+# in for iCloud Drive and answer the folder dialog with "Use this folder" on iCloud Drive itself.
+#
+# Side effects: creates "<qa root>/icloud-empty/screentime.md sync" and this test Mac's day file
+# in it; real app tracking (front app only) is recorded into <qa root>/data-a. Adds a menu bar
+# item while running. Never touches the real iCloud Drive or the real app's data.
+version: 2
+requires:
+  platform: chromium
+steps:
+  - launch:
+      chromium:
+        path: ../..
+        args:
+          - --data-dir=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-qa/data-a
+          - --dev-pro
+          - --icloud-root=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-qa/icloud-empty
+          - --pick-folder=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-qa/icloud-empty
+  - await: { visible: { id: nav-devices }, timeout: 15000 }
+  - await: { idle: true }
+  - tap: { id: nav-devices }
+  - await: { visible: { id: use-icloud }, timeout: 10000 }
+  - await: { idle: true }
+  - tap: { id: use-icloud }
+  - await: { visible: { id: waiting-phone }, timeout: 10000 }
+  - assert:
+      { text: { in: { id: sync-folder-path }, contains: 'iCloud Drive › screentime.md sync' } }

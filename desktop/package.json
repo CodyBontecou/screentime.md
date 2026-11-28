@@ -1,0 +1,27 @@
+{
+  "name": "screentime-md-desktop",
+  "productName": "screentime.md",
+  "version": "1.0.0",
+  "description": "screentime.md for macOS: tracks the app in front, joins your other devices through a sync folder.",
+  "private": true,
+  "type": "module",
+  "main": "main/index.js",
+  "author": "Cody Bontecou",
+  "license": "UNLICENSED",
+  "scripts": {
+    "prepare-shared": "node scripts/prepare.js",
+    "start": "node scripts/prepare.js && electron .",
+    "test": "node scripts/prepare.js && node scripts/test.js",
+    "format": "prettier --write --cache .",
+    "check": "node scripts/prepare.js && node scripts/check.js",
+    "dist:dev": "node scripts/prepare.js && electron-builder --mac dir --arm64 --config electron-builder.yml -c.mac.identity=null",
+    "dist:mas": "node scripts/prepare.js && electron-builder --mac mas --config electron-builder.yml"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "electron": "45.3.1",
+    "electron-builder": "26.18.1",
+    "prettier": "^3.9.9",
+    "typescript": "~6.0.3"
+  }
+}

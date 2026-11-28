@@ -1,0 +1,112 @@
+# All devices on the phone (sample data): device switcher, the fictional Mac from the sample sync
+# folder, Name this app round trip (set, seen on Today and Trends, removed), weekly categories,
+# the Sync screen's device list with sync health, and a combined export.
+#
+# Prerequisites: iOS simulator; Debug build of tech.isolated.screentime with Metro started as
+#   EXPO_PUBLIC_SAMPLE_DATA=1 (SCREENTIME_WIDGET=1 when the build includes the widget);
+#   onboarding done (run onboarding-first-note first, or pro-schedule-export after it). The Pro
+#   trial from onboarding-first-note makes JSON/CSV available; the export expects Markdown, JSON
+#   and CSV on (pro-schedule-export leaves them on) and the On this iPhone destination.
+# Side effects (sample database only): the device view preference ends on "Sample iPhone"; the
+#   name for com.example.tally is set and then removed; Export scope set to All devices for one
+#   export and back to This iPhone; 3 combined files for yesterday written to
+#   Documents/Sample exports/Screen Time/ (replacing that day's files); one History entry.
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Restart screentime.md (sample data, onboarded). Expect Today with the device switcher
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: view-all }
+      timeout: 30000
+  - await: { idle: true }
+
+  - echo: Choose All devices. Expect combined time with the sample Mac listed
+  - tap: { id: view-all }
+  - await: { visible: { id: device-sample-macbook-0001 } }
+
+  - echo: Switch to the sample Mac alone
+  - tap: { id: view-sample-macbook-0001 }
+  - await: { visible: { text: Sample Editor } }
+  # Raw wait kept: the checked state is in the accessibility value, which the runner's tree omits.
+  - tool: await-ui-element
+    args:
+      condition: text
+      selector:
+        identifier: view-sample-macbook-0001
+      expectedText: radio button, checked
+
+  - echo: Switch to the sample iPhone. Expect the unnamed app with Name this app
+  - tap: { id: view-phone }
+  - tool: await-ui-element
+    args:
+      condition: text
+      selector:
+        identifier: view-phone
+      expectedText: radio button, checked
+  - scroll-to: { target: { id: name-com.example.tally } }
+  - assert:
+      text: { in: { id: name-com.example.tally }, contains: 'com.example.tally, Name this app' }
+
+  - echo: Name it Tally. Expect the new name on Today
+  - tap: { id: name-com.example.tally }
+  - await: { visible: { id: name-app-input } }
+  - await: { idle: true }
+  # The field is focused on open (autoFocus); typed as recorded.
+  - tool: keyboard
+    args:
+      text: Tally
+  - tap: { id: name-app-save }
+  - await:
+      text: { in: { id: name-com.example.tally }, contains: 'Tally, Utilities' }
+
+  - echo: Open Trends. Expect the name in the week's top apps and weekly categories
+  - tap: { id: tab-trends }
+  - await: { visible: { text: Top apps this week } }
+  - await: { idle: true }
+  - scroll-to: { target: { text: Categories this week } }
+  - assert:
+      text: { in: { id: name-com.example.tally }, contains: 'Tally, Utilities' }
+
+  - echo: Remove the name again (keeps the sample state repeatable). Expect the bundle ID back
+  - tap: { id: name-com.example.tally }
+  - await: { visible: { id: name-app-clear } }
+  - await: { idle: true }
+  - tap: { id: name-app-clear }
+  - await:
+      text: { in: { id: name-com.example.tally }, contains: 'com.example.tally, Name this app' }
+
+  - echo: Open Export, then Sync. Expect the sample Mac listed as up to date
+  - tap: { id: tab-export }
+  - await: { visible: { id: sync-row } }
+  - await: { idle: true }
+  - tap: { id: sync-row }
+  - await: { visible: { text: Mac · synced } }
+  - await: { visible: { text: Up to date } }
+  - await: { idle: true }
+  - scroll-to: { target: { id: sync-done } }
+  - tap: { id: sync-done }
+  - await: { visible: { id: segment-all } }
+  - await: { idle: true }
+
+  - echo: Export All devices. Expect the combined note preview and 3 combined files
+  - tap: { id: segment-all }
+  - scroll-to: { target: { id: export-footer } }
+  - await: { visible: { text: combined_device_minutes } }
+  - tap: { id: export-run }
+  - await:
+      visible: { text: 3 files for all devices written to On this iPhone }
+      timeout: 20000
+
+  - echo: Back to This iPhone exports
+  - scroll-to: { target: { id: segment-phone }, direction: up }
+  - await: { idle: true }
+  - tap: { id: segment-phone }
+  - tool: await-ui-element
+    args:
+      condition: text
+      selector:
+        identifier: segment-phone
+      expectedText: radio button, checked

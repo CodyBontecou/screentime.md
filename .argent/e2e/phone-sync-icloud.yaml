@@ -1,0 +1,70 @@
+# Phone → computer sync through iCloud Drive, on the owner's physical iPhone.
+#
+# Prerequisites:
+#   - A device build of tech.isolated.screentime (not sample mode) with Screen Time access granted.
+#   - A folder named "screentime.md sync" at the top of iCloud Drive, already synced to the phone.
+#   - Run with: argent e2e run phone-sync-icloud --platform ios --device <your iPhone udid>
+# Side effects:
+#   - Sets the app's sync folder and writes this phone's Screen Time as
+#     screentime.md/devices/<id>/<date>.json inside that folder (real usage data, in your iCloud):
+#     up to 28 days of history the first time, else the last 7 days.
+# Coordinate exceptions (system document picker, not app code, so no ids can be added):
+#   - The search result folder tile and the picker's Open button: while the keyboard is up, and
+#     inside an empty folder, the picker's accessibility tree is unreadable, so these are points.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Restart screentime.md on the iPhone. Expect Today with real Screen Time data
+  - launch: tech.isolated.screentime
+  - await: { visible: { id: screen-today }, timeout: 15000 }
+  - await: { idle: true }
+  - echo: Open Export. Expect the Sync with your computer row
+  - tap:
+      id: tab-export
+  - await:
+      visible:
+        id: sync-row
+  - await: { idle: true }
+  - echo: Open Sync with your computer. Expect the sync screen
+  - tap:
+      id: sync-row
+  - await:
+      visible:
+        id: sync-choose
+  - await: { idle: true }
+  - echo: Tap Choose sync folder (or Change folder). Expect the system folder picker
+  - tap:
+      id: sync-choose
+  - await:
+      visible:
+        id: DOCPicker.actionButton
+  - echo: Picker Browse tab twice reaches the locations list, then iCloud Drive
+  - tap:
+      id: folder.fill
+  - tap:
+      id: folder.fill
+  - tap:
+      id: DOC.sidebar.item.iCloud Drive
+  - echo: Search iCloud Drive for the sync folder
+  - tap: { role: TextField, text: Search }
+  - tool: keyboard
+    args:
+      text: screentime.md sync
+  # The coordinate taps below send blind, so give the search and the folder time to load first.
+  - wait: 2000
+  # Coordinate: first search result tile; the tree is unreadable while the keyboard is up.
+  - tap:
+      x: 0.175
+      y: 0.32
+  - echo: Inside the sync folder. Tap Open. Expect the first sync to finish
+  - wait: 2000
+  # Coordinate: the picker's Open button; the tree is empty inside an empty/new folder.
+  - tap:
+      x: 0.867
+      y: 0.114
+  - await: { visible: { id: sync-now }, timeout: 30000 }
+  - echo: The first sync also writes up to 28 days of history, one day at a time. Wait for its result
+  - await: { visible: { id: sync-message }, timeout: 240000 }
+  - await: { idle: true }
+  - assert: { text: { in: { id: sync-last }, equals: Just now } }

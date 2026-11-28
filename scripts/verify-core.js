@@ -1,0 +1,755 @@
+import assert from 'node:assert/strict';
+import { usageSessions } from '../core/usage-sessions.js';
+import { record } from '../core/record.js';
+import { usageRecordGroups } from '../core/usage-groups.js';
+import { attentionHours } from '../core/attention.js';
+import { localDays, localHourSlots } from '../core/days.js';
+import { screenTimeAppName } from '../core/screen-time-app-name.js';
+import { daySummary, formatMinutes } from '../core/summary.js';
+import { csv, dateTitle, exportFile, json, markdown } from '../core/format.js';
+import { dueWork, emptyScheduleState, nextOccurrence, occurrenceDays } from '../core/schedule.js';
+import { defaultSettings, parseSettings, safeSubfolder, validEndpoint } from '../core/settings.js';
+import { freeEntitlement, planFor, proRequired, productIds } from '../core/plans.js';
+import { sampleRecords } from '../core/sample.js';
+
+// Session reconstruction from Android activity events.
+/** @param {import('../core/usage-sessions.js').UsageEvent['kind']} kind @param {number} timeMs @param {string} [identifier] @param {string} [activity] */
+function event(kind, timeMs, identifier = 'reader', activity = '1') {
+  return { kind, timeMs, identifier, activity };
+}
+const events = [
+  event('resume', 5),
+  event('resume', 6),
+  event('pause', 25),
+  event('resume', 30),
+  event('resume', 35, 'reader', '2'),
+  event('pause', 40),
+  event('resume', 42, 'chat'),
+  event('pause', 50, 'reader', '2'),
+  event('screen-off', 60),
+  event('pause', 65, 'unknown'),
+  event('resume', 70),
+  event('shutdown', 80),
+  event('resume', 85),
+  event('startup', 90),
+  event('resume', 95),
+];
+const sessions = usageSessions(events, 10, 100);
+assert.deepEqual(
+  sessions.map((row) => [row.identifier, row.startMs, row.endMs, row.endReason]),
+  [
+    ['reader', 10, 25, 'pause'],
+    ['reader', 30, 50, 'pause'],
+    ['chat', 42, 60, 'screen-off'],
+    ['reader', 70, 80, 'shutdown'],
+    ['reader', 95, 100, 'query-boundary'],
+  ],
+);
+assert.equal(sessions[0]?.startClipped, true);
+assert.equal(sessions[0]?.observedStartMs, 5);
+assert.equal(sessions[1]?.durationMs, 20, 'Multiple activities do not inflate time');
+assert.deepEqual(usageSessions([event('pause', 20)], 10, 30), [], 'Unknown starts are omitted');
+assert.deepEqual(usageSessions([event('resume', 10), event('pause', 10)], 10, 30), []);
+assert.deepEqual(usageSessions(events, 100, 100), []);
+assert.deepEqual(
+  usageSessions([...events].reverse(), 10, 100),
+  sessions,
+  'Input order is irrelevant',
+);
+
+// Record envelope.
+const r = record('applications', 'native-usage', { startMs: 0, endMs: 3600000, durationMs: 1 });
+assert.equal(r.start, '1970-01-01T00:00:00.000Z');
+assert.equal(r.end, '1970-01-01T01:00:00.000Z');
+assert.equal(record('applications', 'x', {}).start, null);
+
+// App names: OS label wins, fallback table only for bare identifiers, websites never guessed.
+assert.equal(screenTimeAppName('com.burbn.instagram', 'Instagram!', 'applications'), 'Instagram!');
+assert.equal(screenTimeAppName('com.burbn.instagram', '', 'applications'), 'Instagram');
+assert.equal(screenTimeAppName('com.burbn.instagram', '', 'websites'), 'com.burbn.instagram');
+
+// Grouping and hourly attention.
+const days = localDays('2026-03-02', 1);
+const slots = localHourSlots(days);
+assert.equal(slots.length, 24);
+const day = days[0];
+assert.ok(day);
+const base = Date.parse(day.start);
+const hour = 3600000;
+/** @param {string} id @param {number} h @param {number} minutes @param {Record<string,unknown>} [extra] */
+const usage = (id, h, minutes, extra = {}) =>
+  record('applications', 'native-usage', {
+    identifier: id,
+    displayName: id,
+    startMs: base + h * hour,
+    endMs: base + (h + 1) * hour,
+    durationMs: minutes * 60000,
+    granularity: 'hourly-aggregate',
+    deviceName: 'Phone',
+    ...extra,
+  });
+const rows = [
+  usage('a', 9, 30),
+  usage('b', 9, 10),
+  usage('a', 9, 30), // duplicate
+  usage('c', 10, 5),
+  usage('c', 10, 7), // conflicting snapshot of the same interval
+  record('applications', 'native-usage', {
+    identifier: 'd',
+    startMs: base + 9.5 * hour,
+    endMs: base + 10.5 * hour,
+    durationMs: 60000,
+    granularity: 'hourly-aggregate',
+    deviceName: 'Phone',
+  }), // crosses an hour
+  usage('e', 9, 120), // duration longer than interval: invalid
+  usage('f', 11, 4, { deviceName: 'iPad' }), // separate series
+];
+const { counts, groups } = usageRecordGroups(days, rows);
+assert.equal(counts.duplicates, 1);
+assert.equal(counts.invalid, 1);
+assert.equal(groups.size, 2);
+const attention = attentionHours(days, rows, slots);
+assert.equal(attention.series?.device, 'Phone', 'The largest series is chosen, never summed');
+assert.equal(attention.otherSeries, 1);
+assert.equal(attention.unallocated, 1, 'Hour-crossing records are not prorated');
+assert.deepEqual(attention.cell(day.date, 9), {
+  minutes: 40,
+  apps: [
+    { name: 'a', minutes: 30 },
+    { name: 'b', minutes: 10 },
+  ],
+});
+assert.deepEqual(attention.cell(day.date, 10), { minutes: null, apps: [] }, 'Conflicts dropped');
+assert.deepEqual(attention.cell(day.date, 11), { minutes: null, apps: [] }, 'Missing is unknown');
+
+// Day summaries: one series kept, hour-crossing records counted in total only.
+const summary = daySummary(day, slots, rows, 'main');
+const s0 = summary.series[0];
+assert.ok(s0);
+assert.equal(s0.device, 'Phone');
+assert.equal(summary.otherSeries, 1, 'The iPad series is left out, not added');
+assert.equal(s0.minutes, 41, 'a 30 + b 10 + d 1; duplicates, conflicts and invalid rows dropped');
+assert.equal(s0.unallocated, 1);
+assert.equal(s0.hours.find((h) => h.hour === 9)?.minutes, 40);
+assert.equal(s0.hours.find((h) => h.hour === 3)?.minutes, null, 'No records means unknown');
+assert.equal(s0.unknownHours.length, 23);
+assert.equal(daySummary(day, slots, rows, 'each').series.length, 2);
+assert.equal(daySummary(day, slots, [], 'main').series.length, 0);
+assert.equal(formatMinutes(252), '4h 12m');
+assert.equal(formatMinutes(38), '38m');
+assert.equal(formatMinutes(null), '—');
+
+// Pickups add up per app and per day; missing stays null.
+const withPickups = [
+  usage('a', 9, 10, { pickups: 2, notifications: 1 }),
+  usage('a', 10, 5, { pickups: 3 }),
+];
+const ps = daySummary(day, slots, withPickups, 'main').series[0];
+assert.equal(ps?.pickups, 5);
+assert.equal(ps?.notifications, 1);
+assert.equal(daySummary(day, slots, [usage('z', 9, 5)], 'main').series[0]?.pickups, null);
+
+// Formats.
+assert.equal(dateTitle('2026-11-26'), 'Thursday, Nov 26');
+const note = {
+  date: day.date,
+  apps: summary,
+  websites: null,
+  include: { apps: true, websites: false, pickups: true, categories: false },
+  partial: false,
+  generatedAt: '2026-03-03T06:00:00.000Z',
+  platform: 'ios',
+};
+const md = markdown(note);
+assert.match(md, /^---\ndate: 2026-03-02\nscreen_time_minutes: 41\n/);
+assert.match(md, /unknown_hours: \[0, 1, 2/);
+assert.match(md, /\| 9a \| 40 \| a 30, b 10 \|/);
+assert.match(md, /1 other device\(s\)/);
+assert.doesNotMatch(md, /partial: true/);
+const parsed = JSON.parse(json(note));
+assert.equal(parsed.schema, 'screentime.md/day.v1');
+assert.equal(parsed.apps[0].hours.find((/** @type {any} */ h) => h.hour === 3).minutes, null);
+assert.equal(parsed.websites, undefined);
+const table = csv(note).trim().split('\n');
+assert.equal(table[0], 'date,kind,device,hour,identifier,name,category,minutes');
+assert.equal(table.length, 3, 'header + a@9 + b@9; the hour-crossing record has no hour row');
+assert.equal(exportFile(note, 'md').name, '2026-03-02.md');
+assert.match(markdown({ ...note, apps: null }), /No screen-time records/);
+assert.match(
+  csv({ ...note, apps: daySummary(day, slots, [usage('x,"y', 9, 5)], 'main') }),
+  /"x,""y"/,
+);
+
+// Schedule: yesterday at the set time, no backfill before enabling, catch-up, retry, refresh.
+const sched = { ...defaultSettings().schedule, enabled: true };
+const at = (/** @type {number} */ d, /** @type {number} */ h, m = 0) =>
+  new Date(2026, 2, d, h, m).getTime();
+const st = { ...emptyScheduleState(), enabledAt: at(2, 12), handledThrough: at(2, 12) };
+assert.deepEqual(dueWork(sched, st, at(3, 5)).days, [], 'Before 6:00 nothing is due');
+assert.deepEqual(
+  dueWork(sched, st, at(3, 6, 1)).days.map((d) => d.date),
+  ['2026-03-02'],
+);
+assert.deepEqual(dueWork(sched, { ...st, handledThrough: at(3, 6) }, at(3, 23)).days, []);
+assert.deepEqual(
+  dueWork(sched, st, at(6, 7)).days.map((d) => d.date),
+  ['2026-03-02', '2026-03-03', '2026-03-04', '2026-03-05'],
+  'Missed runs catch up',
+);
+assert.equal(dueWork(sched, st, at(6, 7)).through, at(6, 6));
+assert.deepEqual(dueWork({ ...sched, enabled: false }, st, at(6, 7)).days, []);
+const retry = dueWork(
+  sched,
+  { ...st, handledThrough: at(3, 6), failed: { '2026-02-27': 'x' } },
+  at(3, 9),
+);
+assert.deepEqual(retry.days, [{ date: '2026-02-27', partial: false, reason: 'retry' }]);
+const refresh = dueWork(
+  { ...sched, refreshToday: true },
+  { ...st, handledThrough: at(3, 6), lastRefreshAt: at(3, 8) },
+  at(3, 10, 30),
+);
+assert.deepEqual(refresh.days, [{ date: '2026-03-03', partial: true, reason: 'refresh' }]);
+assert.deepEqual(
+  dueWork(
+    { ...sched, refreshToday: true },
+    { ...st, handledThrough: at(3, 6), lastRefreshAt: at(3, 9) },
+    at(3, 10),
+  ).days,
+  [],
+);
+const weekly = { ...sched, repeat: /** @type {'weekly'} */ ('weekly'), weekday: 1 };
+assert.deepEqual(occurrenceDays(weekly, at(9, 6)), [
+  '2026-03-02',
+  '2026-03-03',
+  '2026-03-04',
+  '2026-03-05',
+  '2026-03-06',
+  '2026-03-07',
+  '2026-03-08',
+]);
+assert.equal(dueWork(weekly, st, at(8, 23)).days.length, 0, 'Weekly waits for Monday');
+assert.equal(dueWork(weekly, st, at(9, 6)).days.length, 7);
+assert.equal(nextOccurrence(sched, at(3, 7)), at(4, 6));
+assert.equal(nextOccurrence(weekly, at(3, 7)), at(9, 6));
+assert.equal(nextOccurrence({ ...sched, enabled: false }, at(3, 7)), null);
+
+// Settings parsing and validation.
+assert.deepEqual(parseSettings(null), defaultSettings());
+assert.equal(parseSettings({ devices: 'every', conflict: 'merge' }).devices, 'main');
+assert.equal(parseSettings({ schedule: { minuteOfDay: 9999 } }).schedule.minuteOfDay, 360);
+assert.equal(
+  parseSettings({ destination: { subfolder: '../../etc' } }).destination.subfolder,
+  'etc',
+);
+assert.equal(safeSubfolder('Screen Time'), 'Screen Time');
+assert.ok(validEndpoint('https://example.com/ingest'));
+assert.ok(validEndpoint('http://192.168.1.4:8080/x'));
+assert.ok(!validEndpoint('http://example.com/x'));
+assert.ok(!validEndpoint('ftp://example.com'));
+
+// Plans: free tier gets one Markdown export to a folder.
+const free = freeEntitlement();
+assert.deepEqual(proRequired(free, 0, { formats: ['md'], destination: 'documents' }), []);
+assert.deepEqual(proRequired(free, 1, { formats: ['md'], destination: 'documents' }), [
+  'More than one export',
+]);
+assert.deepEqual(
+  proRequired(free, 0, { scheduled: true, formats: ['json'], destination: 'endpoint' }),
+  ['Scheduled exports', 'JSON and CSV', 'Your own endpoint'],
+);
+assert.deepEqual(
+  proRequired({ ...free, pro: true }, 9, {
+    scheduled: true,
+    formats: ['csv'],
+    destination: 'endpoint',
+  }),
+  [],
+);
+assert.equal(planFor(productIds.yearly), 'yearly');
+assert.equal(planFor('other'), null);
+
+// Sample data is fictional, hourly and never in the future.
+const sample = sampleRecords('applications', base, base + 24 * hour, base + 12 * hour);
+assert.ok(sample.length > 0);
+assert.ok(sample.every((r) => /** @type {any} */ (r.native).fictional === true));
+assert.ok(sample.every((r) => Date.parse(r.start ?? '') < base + 13 * hour));
+assert.equal(daySummary(day, slots, sample, 'main').series[0]?.device, 'Sample iPhone');
+
+// Found on a real iPhone: sub-minute apps, overlapping apps in one hour, unnamed bundle IDs.
+const tiny = daySummary(
+  day,
+  slots,
+  [usage('a', 9, 0.2), usage('b', 9, 61 / 2), usage('c', 9, 61 / 2)],
+  'main',
+);
+const tinyNote = markdown({ ...note, apps: tiny });
+assert.match(tinyNote, /\| a \| <1 \|/, 'Sub-minute time reads <1, not 0');
+assert.match(tinyNote, /more than 60 minutes/, 'An hour over 60 minutes is explained');
+assert.doesNotMatch(md, /more than 60 minutes/);
+assert.equal(screenTimeAppName('com.apple.iBooks', '', 'applications'), 'Books');
+assert.equal(
+  screenTimeAppName('tech.isolated.screentime', undefined, 'applications'),
+  'screentime.md',
+);
+
+console.log('core: ok');
+
+// Shared names, categories and insights (phone and computer).
+{
+  const { siteName, isAdDomain, displayName, unnamed, parseAliases } =
+    await import('../core/names.js');
+  const { categoryFor } = await import('../core/categories.js');
+  const { syncHealth, weekSummary, weekText, parseGoals, goalStatus, dueGoalAlerts } =
+    await import('../core/insights.js');
+  assert.equal(siteName('WWW.Example.com.'), 'example.com');
+  assert.equal(siteName('m.youtube.com'), 'youtube.com');
+  assert.equal(siteName('news.ycombinator.com'), 'news.ycombinator.com');
+  assert.equal(siteName('www.co'), 'www.co');
+  assert.ok(isAdDomain('googleads.g.doubleclick.net'));
+  assert.ok(isAdDomain('imasdk.googleapis.com'));
+  assert.ok(!isAdDomain('googleapis.com'));
+  assert.ok(!isAdDomain('github.com'));
+  assert.equal(
+    displayName('com.thumble.ios', 'com.thumble.ios', { 'com.thumble.ios': ' Thumble ' }),
+    'Thumble',
+  );
+  assert.equal(displayName('a.b.c', 'Name', {}), 'Name');
+  assert.ok(unnamed('com.thumble.ios', 'com.thumble.ios'));
+  assert.ok(!unnamed('com.thumble.ios', 'Thumble'));
+  assert.ok(!unnamed('Safari', 'Safari'));
+  assert.deepEqual(parseAliases({ a: ' x ', b: '', c: 3 }), { a: 'x' });
+  assert.equal(
+    categoryFor({ identifier: 'x', name: 'x', category: 'social', type: 'applications' }),
+    'Social',
+  );
+  assert.equal(
+    categoryFor({ identifier: 'com.apple.dt.Xcode', name: 'Xcode', type: 'sessions' }),
+    'Productivity & Finance',
+  );
+  assert.equal(
+    categoryFor({ identifier: 'unknown.id', name: 'Slack', type: 'sessions' }),
+    'Social',
+  );
+  assert.equal(
+    categoryFor({ identifier: 'old.reddit.com', name: 'old.reddit.com', type: 'websites' }),
+    'Social',
+  );
+  assert.equal(
+    categoryFor({ identifier: 'nowhere.example', name: 'x', type: 'websites' }),
+    'Other',
+  );
+  assert.equal(
+    categoryFor({ identifier: 'x', name: 'x', category: 'Réseaux sociaux', type: 'applications' }),
+    'Réseaux sociaux',
+  );
+  const now = Date.parse('2026-11-27T12:00:00Z');
+  assert.equal(syncHealth('2026-11-27T11:55:00Z', now).label, 'synced 5 min ago');
+  assert.equal(syncHealth('2026-11-26T06:00:00Z', now).state, 'stale');
+  assert.equal(syncHealth('2026-11-23T12:00:00Z', now).label, 'last synced 4 days ago');
+  assert.equal(syncHealth(null, now).state, 'never');
+  const day = (/** @type {string} */ date, /** @type {number} */ minutes) => ({
+    date,
+    minutes,
+    categories: [
+      { name: 'Social', minutes: minutes / 2 },
+      { name: 'Other', minutes: minutes / 2 + 1 },
+    ],
+    apps: [{ name: 'Slack', minutes: minutes / 2 }],
+  });
+  const w = weekSummary([day('a', 120), day('b', 0), day('c', 240)], [day('p', 120)]);
+  assert.deepEqual(
+    [w.days, w.totalMinutes, w.dailyAverage, w.changePct, w.topCategory?.name, w.busiest?.date],
+    [2, 360, 180, 50, 'Social', 'c'],
+  );
+  assert.match(
+    weekText(w, 'all devices').body,
+    /^3h 00m a day on all devices, 50% more than last week\./,
+  );
+  assert.match(weekText(weekSummary([], []), 'this iPhone').body, /No screen time/);
+  const goals = parseGoals({ dailyMinutes: 180, categories: { Social: 60, Bad: 2 } });
+  assert.deepEqual(goals, { dailyMinutes: 180, categories: { Social: 60 } });
+  assert.deepEqual(goalStatus(150, 180), { pct: 83, state: 'near' });
+  const alerts = dueGoalAlerts({
+    date: '2026-11-27',
+    minutes: 150,
+    categories: [{ name: 'Social', minutes: 70 }],
+    goals,
+    sent: [],
+    scope: 'all devices',
+  });
+  assert.deepEqual(
+    alerts.map((a) => a.key),
+    ['2026-11-27:total:near', '2026-11-27:cat:Social:over'],
+  );
+  assert.equal(
+    dueGoalAlerts({
+      date: '2026-11-27',
+      minutes: 150,
+      categories: [],
+      goals,
+      sent: alerts.map((a) => a.key),
+      scope: 'x',
+    }).length,
+    0,
+  );
+}
+
+// Website rows: one name per site, ad hosts dropped, categories filled for every device.
+{
+  const { usageRecordGroups } = await import('../core/usage-groups.js');
+  const r = (/** @type {string} */ id, /** @type {string} */ type) =>
+    record(/** @type {any} */ (type), 'test', {
+      identifier: id,
+      startMs: Date.parse('2026-11-27T10:00:00Z'),
+      endMs: Date.parse('2026-11-27T11:00:00Z'),
+      durationMs: 60000,
+      granularity: 'hourly-aggregate',
+      deviceName: 'Phone',
+    });
+  const { groups, counts } = usageRecordGroups(undefined, [
+    r('www.Reddit.com', 'websites'),
+    r('adx.g.doubleclick.net', 'websites'),
+    r('com.tinyspeck.slackmacgap', 'sessions'),
+  ]);
+  const rows = [...groups.values()].flatMap((g) => g.rows);
+  assert.deepEqual(
+    rows.map((x) => [x.identifier, x.category]),
+    [
+      ['reddit.com', 'Social'],
+      ['com.tinyspeck.slackmacgap', 'Social'],
+    ],
+  );
+  assert.equal(counts.ads, 1);
+}
+console.log('core: names, categories, insights ok');
+
+{
+  const s = await import('../core/sync.js');
+  const a = s.parseDeviceSettings(
+    s.serializeDeviceSettings('mac-1', { x: 'Old', y: 'Why' }, new Date('2026-11-26T00:00:00Z')),
+  );
+  const b = s.parseDeviceSettings(
+    s.serializeDeviceSettings('phone-1', { x: 'New', y: '' }, new Date('2026-11-27T00:00:00Z')),
+  );
+  assert.ok(a && b);
+  assert.deepEqual(s.mergeAliases([b, a]), { x: 'New' });
+  assert.equal(s.parseDeviceSettings('{"format":"nope"}'), null);
+  assert.equal(s.deviceSettingsPath('mac-1'), 'settings/mac-1.json');
+  console.log('core: device settings ok');
+}
+
+// Phone multi-device views: names on records, one view shape, backfill and nudge timing.
+{
+  const m = await import('../core/multi-device.js');
+  const { combineDay } = await import('../core/combined.js');
+  const { sampleComputerDay } = await import('../core/sample.js');
+  const [day] = localDays('2026-11-26', 1);
+  assert.ok(day);
+  const slots = localHourSlots([day]);
+  const at = (/** @type {number} */ h) => new Date(2026, 10, 26, h).getTime();
+  const phoneRec = (/** @type {string} */ id, /** @type {number} */ h, /** @type {number} */ min) =>
+    record('applications', 'native-usage', {
+      identifier: id,
+      displayName: id,
+      startMs: at(h),
+      endMs: at(h + 1),
+      durationMs: min * 60000,
+      granularity: 'hourly-aggregate',
+      deviceName: 'Phone',
+      deviceModel: 'iphone',
+    });
+  const raw = [phoneRec('com.thing.app', 9, 30), phoneRec('com.apple.MobileSMS', 10, 20)];
+  const named = m.aliasRecords(raw, { 'com.thing.app': 'Thing' });
+  assert.equal(/** @type {any} */ (named[0]?.native).displayName, 'Thing');
+  assert.equal(named[1], raw[1], 'Records without a name are untouched');
+  assert.equal(m.aliasRecords(raw, {}), raw);
+  const own = m.markOwn(raw, 'iphone');
+  assert.ok(own.every((r) => /** @type {any} */ (r.native).ownDevice === true));
+  assert.equal(/** @type {any} */ (m.markOwn(raw, 'ipad')[0]?.native).ownDevice, undefined);
+
+  const phone = {
+    format: /** @type {const} */ ('screentime.md.device-day.v1'),
+    device: /** @type {const} */ ({ id: 'phone-1', name: 'Phone', platform: 'ios', kind: 'phone' }),
+    date: day.date,
+    timezone: '',
+    updatedAt: '2026-11-26T23:00:00.000Z',
+    partial: false,
+    records: own,
+  };
+  const mac = sampleComputerDay(day, Date.parse(day.end) + 1);
+  const c = combineDay(day, slots, [phone, mac], 'computer');
+  const all = m.combinedView(c);
+  assert.equal(all.minutes, c.combinedMinutes);
+  assert.equal(all.devices.length, 2);
+  const macMinutes = c.devices.find((d) => d.key === mac.device.id)?.minutes ?? 0;
+  assert.ok(macMinutes > 200, 'The sample Mac has exact sessions');
+  assert.equal(
+    Math.round((all.hours.reduce((s, h) => s + (h.minutes ?? 0), 0) / 10) * 10),
+    Math.round((all.minutes ?? 0) / 10) * 10,
+    'Hours add up to the combined total',
+  );
+  assert.equal(all.hours.find((h) => h.hour === 3)?.minutes, null, 'Unknown hours stay unknown');
+  const one = m.deviceView(c, mac.device.id);
+  assert.equal(one.minutes, macMinutes);
+  assert.ok(one.categories.length > 0);
+  assert.equal(m.seriesView(null, null).minutes, null);
+  const week = m.weekItems([all, all], 'categories');
+  assert.equal(week[0]?.minutes, Math.round((all.categories[0]?.minutes ?? 0) * 20) / 10);
+  const total = m.dayTotal(day.date, all);
+  assert.equal(total.minutes, all.minutes);
+
+  const seen = m.seenDevices(
+    [mac, { ...mac, date: '2026-11-25', updatedAt: '2026-11-25T10:00:00Z' }, phone],
+    'phone-1',
+  );
+  assert.deepEqual(
+    seen.map((x) => [x.device.id, x.days, x.latestDate]),
+    [[mac.device.id, 2, day.date]],
+  );
+
+  assert.deepEqual(m.backfillDates('2026-03-02', 3), ['2026-03-02', '2026-03-01', '2026-02-28']);
+  assert.equal(m.backfillDone([3, 0, 0], 3), false);
+  assert.equal(m.backfillDone([3, 5, 0, 0, 0], 3), true);
+  assert.equal(m.backfillDone([0, 0], 3), false);
+
+  // Wed 2026-11-25 → the week's key is Monday 2026-11-23; before 9:00 on Monday it is not due.
+  assert.equal(m.weeklyDue(new Date(2026, 10, 25, 12), ''), '2026-11-23');
+  assert.equal(m.weeklyDue(new Date(2026, 10, 25, 12), '2026-11-23'), null);
+  assert.equal(m.weeklyDue(new Date(2026, 10, 23, 8), '2026-11-16'), null);
+  assert.equal(m.weeklyDue(new Date(2026, 10, 23, 9), '2026-11-16'), '2026-11-23');
+  assert.deepEqual(m.pruneSent(['2026-11-20:total:near', '2026-11-26:total:over'], '2026-11-27'), [
+    '2026-11-26:total:over',
+  ]);
+  assert.deepEqual(
+    m.widgetProps({
+      minutes: 125,
+      categories: [
+        { name: 'Other', minutes: 90 },
+        { name: 'Social', minutes: 35 },
+      ],
+      scope: 'all devices',
+      now: new Date(2026, 10, 27, 8, 5),
+    }),
+    { total: '2h 05m', topCategory: 'Social 35m', scope: 'all devices', updated: '08:05' },
+  );
+  console.log('core: multi-device views ok');
+}
+
+{
+  const s = await import('../core/sync.js');
+  // An older device writing later doesn't bring back a name changed elsewhere.
+  const mac = s.parseDeviceSettings(
+    s.serializeDeviceSettings('mac-1', { x: 'Old', z: 'Zed' }, new Date('2026-11-28T00:00:00Z'), {
+      x: '2026-11-25T00:00:00Z',
+      z: '2026-11-25T00:00:00Z',
+    }),
+  );
+  const phone = s.parseDeviceSettings(
+    s.serializeDeviceSettings('phone-1', { x: 'New', z: '' }, new Date('2026-11-26T00:00:00Z'), {
+      x: '2026-11-26T00:00:00Z',
+      z: '2026-11-26T00:00:00Z',
+    }),
+  );
+  assert.ok(mac && phone);
+  assert.deepEqual(s.mergeAliases([mac, phone]), { x: 'New' });
+  console.log('core: per-name alias times ok');
+}
+
+{
+  const { weekItems } = await import('../core/multi-device.js');
+  const v = (/** @type {number} */ a, /** @type {number} */ b) =>
+    /** @type {any} */ ({
+      apps: [
+        {
+          key: 'Voxboard',
+          identifier: 'x',
+          name: 'Voxboard',
+          minutes: a + b,
+          detail: '',
+          perDevice: [
+            { label: 'iPhone', minutes: a },
+            { label: 'Mac', minutes: b },
+          ],
+        },
+      ],
+    });
+  const [w] = weekItems([v(60, 0), v(30, 45)], 'apps');
+  assert.equal(w?.minutes, 135);
+  assert.equal(w?.detail, 'iPhone 1h 30m · Mac 45m');
+  console.log('core: week per-device chips ok');
+}
+
+{
+  const { sampleRecords } = await import('../core/sample.js');
+  const { resolveOwn, markOwn } = await import('../core/multi-device.js');
+  const day = Date.parse('2026-11-27T00:00:00');
+  const one = sampleRecords('applications', day, day + 86400000, day + 86400000);
+  const two = sampleRecords('applications', day, day + 86400000, day + 86400000, {
+    twoPhones: true,
+  });
+  assert.equal(
+    markOwn(one, 'iphone').every((r) => /** @type {any} */ (r.native).ownDevice),
+    true,
+    'single fictional phone is always this phone',
+  );
+  const who = resolveOwn(two, 'iphone', '');
+  assert.deepEqual(who.candidates, ['Sample iPhone', 'Sample iPhone mini']);
+  assert.equal(who.ambiguous, true);
+  const picked = markOwn(two, 'iphone', 'Sample iPhone mini').map((r) => {
+    const n = /** @type {Record<string,unknown>} */ (r.native);
+    return [n.deviceName, n.ownDevice === true];
+  });
+  assert.ok(picked.every(([name, own]) => own === (name === 'Sample iPhone mini')));
+  console.log('core: sample two iPhones ok');
+}
+
+// Week/Month summaries and session insights.
+{
+  const { periodChange, periodSummary, sessionInsights } = await import('../core/period.js');
+  const days = localDays('2026-11-25', 3);
+  const slots = localHourSlots(days);
+  const start = Date.parse(/** @type {string} */ (days[0]?.start));
+  const H = 3600000;
+  /** @param {string} key @param {string} kind @param {Partial<import('../core/combined.js').DeviceView>} rest @returns {import('../core/combined.js').DeviceView} */
+  const dev = (key, kind, rest) => ({
+    key,
+    label: key,
+    device: /** @type {any} */ ({ id: key, name: key, kind, platform: 'macos', model: '' }),
+    via: null,
+    duplicate: false,
+    minutes: 0,
+    granularity: 'foreground-session',
+    apps: null,
+    sites: null,
+    sessions: [],
+    siteSessions: [],
+    updatedAt: '',
+    partial: false,
+    ...rest,
+  });
+  /** @param {string} date @param {import('../core/combined.js').DeviceView[]} devices @returns {import('../core/combined.js').CombinedDay} */
+  const cday = (date, devices) => ({
+    date,
+    devices,
+    combinedMinutes: devices.reduce((a, d) => a + d.minutes, 0),
+    apps: [],
+    sites: [],
+    categories: [],
+    duplicates: [],
+    partial: false,
+  });
+  /** @param {number} minutes @param {{hour:number,minutes:number|null}[]} hours */
+  const series = (minutes, hours, name = 'Mail') =>
+    /** @type {any} */ ({
+      minutes,
+      apps: [{ identifier: name, name, category: '', minutes }],
+      hours: hours.map((h) => ({ ...h, apps: [] })),
+    });
+  // Day 1: a Mac session 9:30–10:30 (split 30/30) and a phone hour; day 2: no files; day 3: phone only.
+  const mac = dev('mac', 'computer', {
+    minutes: 60,
+    sessions: [{ startMs: start + 9.5 * H, endMs: start + 10.5 * H }],
+    apps: series(60, []),
+  });
+  const phone = dev('phone', 'phone', {
+    minutes: 20,
+    granularity: 'hourly-aggregate',
+    apps: series(
+      20,
+      [
+        { hour: 9, minutes: 20 },
+        { hour: 10, minutes: null },
+      ],
+      'mail',
+    ),
+  });
+  const phone3 = dev('phone', 'phone', {
+    minutes: 40,
+    granularity: 'hourly-aggregate',
+    apps: series(40, [{ hour: 9, minutes: 40 }], 'Chat'),
+  });
+  const list = [
+    cday(days[0]?.date ?? '', [mac, phone]),
+    cday(days[1]?.date ?? '', []),
+    cday(days[2]?.date ?? '', [phone3]),
+  ];
+  const p = periodSummary(list, slots, 'all');
+  assert.deepEqual(
+    p.days.map((d) => [d.minutes, d.known]),
+    [
+      [80, true],
+      [0, false],
+      [40, true],
+    ],
+  );
+  assert.equal(p.totalMinutes, 120);
+  assert.equal(p.averageMinutes, 60, 'unknown days are left out of the average');
+  assert.equal(p.peakHour, 9);
+  assert.equal(p.peakHourMinutes, 30 + 20 + 40);
+  assert.deepEqual(
+    p.apps.map((a) => [a.name, a.minutes]),
+    [
+      ['Mail', 80],
+      ['Chat', 40],
+    ],
+    'apps merge by name across devices',
+  );
+  const w0 = new Date(start).getDay(),
+    w1 = new Date(start + 36 * H).getDay();
+  assert.equal(p.heatmap[w0]?.[9], 50);
+  assert.equal(p.heatmap[w0]?.[10], 30, "the phone's unknown hour adds nothing");
+  assert.equal(p.heatmap[w0]?.[11], 0, 'a Mac hour with no session is zero');
+  assert.equal(p.heatmap[w1]?.[9], null, 'a day without files is unknown');
+  const onlyPhone = periodSummary(list, slots, 'phone');
+  assert.equal(onlyPhone.totalMinutes, 60);
+  assert.equal(onlyPhone.heatmap[w0]?.[11], null, "the phone's missing hours stay unknown");
+  assert.equal(p.weekdays[w0], 80);
+  assert.equal(p.weekdays[w1], null, 'a weekday with no known day is unknown');
+  assert.equal(periodChange(120, 80), 0.5);
+  assert.equal(periodChange(120, 0), null);
+
+  const M = 60000;
+  /** @param {string} id @param {number} s @param {number} e */
+  const fs = (id, s, e, reason = 'focus') => ({
+    identifier: id,
+    name: id.toUpperCase(),
+    startMs: start + s * M,
+    endMs: start + e * M,
+    durationMs: (e - s) * M,
+    endReason: reason,
+    granularity: 'foreground-session',
+  });
+  const i = sessionInsights([
+    fs('code', 600, 630),
+    fs('chat', 630, 632),
+    fs('code', 632, 660, 'idle'),
+    fs('code', 670, 680), // same app after a break: neither a switch nor a transition
+    fs('chat', 690, 691), // after a 10 min gap: a break, not a switch
+    { ...fs('excluded', 691, 700), name: '' },
+  ]);
+  assert.equal(i.count, 5, 'excluded sessions are left out');
+  assert.equal(i.switches, 2);
+  assert.deepEqual(i.transitions, [
+    { from: 'CHAT', to: 'CODE', fromId: 'chat', toId: 'code', count: 1 },
+    { from: 'CODE', to: 'CHAT', fromId: 'code', toId: 'chat', count: 1 },
+  ]);
+  assert.equal(i.longest?.identifier, 'code');
+  assert.equal(i.longest?.durationMs, 30 * M);
+  assert.equal(i.peakSwitchHour, 10);
+  assert.equal(i.apps, 2);
+  assert.deepEqual(
+    i.byApp.map((a) => [a.identifier, a.count, a.totalMs / M, a.longestMs / M]),
+    [
+      ['code', 3, 68, 30],
+      ['chat', 2, 3, 2],
+    ],
+  );
+  assert.deepEqual(
+    i.lengths.map((b) => b.count),
+    [0, 2, 1, 1, 1, 0],
+    '1 and 2 min → 1–5; 10 → 5–15; 28 → 15–30; 30 starts 30–60',
+  );
+  console.log('core: period summary and session insights ok');
+}

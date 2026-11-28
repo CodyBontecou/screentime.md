@@ -1,0 +1,28 @@
+# Owner's machine only. An iPhone without Screen Time data access (the 13 Pro Max) writes no day
+# files, only settings/<id>.json with `about` (name, model, viewOnly). The Mac lists it once under
+# Sync folder as "View only", even though an older install of it left a second settings file
+# without `about` in the folder.
+#
+# Prerequisites: the data dir below points at the real "screentime.md sync" folder and is
+# registered there as this Mac; the 13 Pro Max has synced with a build that writes `about`.
+# Side effects: like the running app, this Mac rewrites only its own day file in the real folder.
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: chromium
+steps:
+  - launch:
+      chromium:
+        path: ../..
+        args:
+          - --data-dir=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-real/data
+          - --dev-pro
+          - --notify-log=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-real/notify.log
+  - echo: Devices & sync lists the view-only iPhone from its settings file
+  - await: { visible: { id: nav-devices }, timeout: 20000 }
+  - await: { idle: true }
+  - tap: { id: nav-devices }
+  - await: { visible: { id: sync-card }, timeout: 15000 }
+  - await: { idle: true }
+  - await: { visible: { text: iPhone 13 Pro Max }, timeout: 15000 }
+  - await: { visible: { text: 'Reads only: no Screen Time data access' } }

@@ -1,0 +1,177 @@
+import { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Banner, Button, Card, Row, Screen, Title, color, mono, s } from '../ui/kit.js';
+import { useEntitlement, useHistory, useSettings } from '../ui/hooks.js';
+import { manageSubscriptions, restore } from '../../client/purchases.js';
+import { trialDays } from '../../core/plans.js';
+import { clock, whenLabel } from '../ui/time.js';
+
+export default function ProScreen() {
+  const ent = useEntitlement();
+  const settings = useSettings();
+  const entries = useHistory();
+  const [message, setMessage] = useState('');
+  const now = Date.now();
+  const inTrial = ent.pro && ent.trialEndsAt !== null && ent.trialEndsAt > now;
+  const trialDay =
+    inTrial && ent.trialEndsAt
+      ? Math.min(trialDays, trialDays - Math.ceil((ent.trialEndsAt - now) / 86400000) + 1)
+      : 0;
+  const date = (/** @type {number|null} */ ms) =>
+    ms
+      ? new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
+      : '';
+  const headline = !ent.pro
+    ? 'Not active'
+    : inTrial
+      ? 'Free trial active'
+      : ent.plan === 'lifetime'
+        ? 'Pro · Lifetime'
+        : `Pro · ${ent.plan === 'weekly' ? 'Weekly' : 'Yearly'}`;
+  const detail = !ent.pro
+    ? 'Restore if you bought Pro on another device.'
+    : inTrial
+      ? `Cancel before ${date(ent.trialEndsAt)} and you won't be charged.`
+      : ent.plan === 'lifetime'
+        ? 'Yours for good. No renewals.'
+        : ent.expiresAt
+          ? `Renews or ends ${date(ent.expiresAt)}.`
+          : 'Active.';
+  const last = entries.find((e) => e.kind !== 'refresh');
+  const perks = [
+    [
+      'Scheduled exports',
+      settings.schedule.enabled
+        ? `On · ${settings.schedule.repeat} at ${clock(settings.schedule.minuteOfDay)}`
+        : 'Off',
+      '/schedule',
+    ],
+    [
+      'Formats',
+      Object.entries(settings.formats)
+        .filter(([, on]) => on)
+        .map(([f]) => (f === 'md' ? 'Markdown' : f.toUpperCase()))
+        .join(', ') || 'None',
+      '/export',
+    ],
+    ['Refresh today', settings.schedule.refreshToday ? 'About every 2 hours' : 'Off', '/schedule'],
+    ['Export history', last ? `Last run ${whenLabel(last.at)}` : 'No exports yet', '/history'],
+  ];
+  return (
+    <Screen testID="screen-pro" edges={['top', 'bottom']}>
+      <Pressable
+        onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+        accessibilityRole="button"
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 4,
+          minHeight: 36,
+          alignSelf: 'flex-start',
+        }}
+      >
+        <Ionicons name="chevron-back" size={18} color={color.accent} />
+        <Text style={{ color: color.accent, fontSize: 15, fontWeight: '500' }}>Back</Text>
+      </Pressable>
+      <Title>screentime.md Pro</Title>
+      <View
+        style={{
+          backgroundColor: ent.pro ? color.goodSoft : color.faint,
+          borderRadius: 16,
+          padding: 16,
+          flexDirection: 'row',
+          gap: 12,
+        }}
+      >
+        <View
+          style={{
+            width: 36,
+            height: 36,
+            borderRadius: 10,
+            backgroundColor: ent.pro ? color.good : color.muted,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Ionicons name={ent.pro ? 'checkmark' : 'lock-closed-outline'} size={18} color="#fff" />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text
+            style={{ fontSize: 16, fontWeight: '600', color: ent.pro ? color.goodInk : color.ink }}
+            testID="pro-headline"
+          >
+            {headline}
+          </Text>
+          <Text
+            style={{ fontSize: 13, lineHeight: 19, color: ent.pro ? color.goodInk : color.text2 }}
+          >
+            {detail}
+          </Text>
+        </View>
+      </View>
+      {inTrial && (
+        <Card style={{ gap: 10 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <Text style={{ fontSize: 13, fontWeight: '600', color: color.ink }}>Trial</Text>
+            <Text style={[mono, { fontSize: 13, color: color.text2 }]}>
+              day {trialDay} of {trialDays}
+            </Text>
+          </View>
+          <View
+            style={{ height: 6, backgroundColor: color.faint, borderRadius: 3, overflow: 'hidden' }}
+          >
+            <View
+              style={{
+                height: 6,
+                width: `${(trialDay / trialDays) * 100}%`,
+                backgroundColor: color.accent,
+                borderRadius: 3,
+              }}
+            />
+          </View>
+          <Text style={s.small}>We'll remind you 2 days before it ends.</Text>
+        </Card>
+      )}
+      {ent.pro && (
+        <Card padded={false}>
+          {perks.map(([title, hint, href], i) => (
+            <Row
+              key={title}
+              first={!i}
+              title={title ?? ''}
+              hint={hint ?? ''}
+              onPress={() => router.push(/** @type {any} */ (href))}
+            />
+          ))}
+        </Card>
+      )}
+      {!!message && <Banner>{message}</Banner>}
+      {!ent.pro && <Button label="See plans" onPress={() => router.replace('/paywall')} />}
+      {ent.pro && ent.plan !== 'lifetime' && (
+        <Button
+          kind="outline"
+          label="Manage subscription"
+          onPress={() =>
+            void manageSubscriptions().catch((e) => setMessage(String(e?.message ?? e)))
+          }
+        />
+      )}
+      {ent.pro && ent.plan === 'yearly' && (
+        <Button kind="quiet" label="Switch to Lifetime" onPress={() => router.push('/paywall')} />
+      )}
+      <Button
+        kind="quiet"
+        label="Restore purchases"
+        onPress={() =>
+          void restore()
+            .then((e) =>
+              setMessage(e.pro ? 'Pro is active.' : 'No purchase was found for this Apple ID.'),
+            )
+            .catch((e) => setMessage(String(e?.message ?? e)))
+        }
+      />
+    </Screen>
+  );
+}

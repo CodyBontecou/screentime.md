@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "screentime.md",
+    "slug": "screentime-md",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "tech.isolated.screentime",
+      "appleTeamId": "67KC823C9A",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIFileSharingEnabled": true,
+        "LSSupportsOpeningDocumentsInPlace": true
+      },
+      "entitlements": {
+        "com.apple.developer.family-controls": true,
+        "com.apple.developer.family-controls.app-and-website-usage": true
+      }
+    },
+    "android": {
+      "package": "tech.isolated.screentime",
+      "permissions": ["android.permission.PACKAGE_USAGE_STATS"]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-secure-store",
+      "expo-background-task",
+      "./plugins/without-push.cjs",
+      "./plugins/with-scene-lifecycle.cjs"
+    ],
+    "scheme": "screentimemd",
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

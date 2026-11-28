@@ -1,0 +1,228 @@
+import { Platform } from 'react-native';
+import { freeEntitlement, planFor, productIds, subscriptionIds, trialDays } from '../core/plans.js';
+import { entitlement, saveEntitlement } from './store.js';
+import { getJSON, setJSON } from './db.js';
+import { sampleMode } from './env.js';
+import { scheduleTrialReminder } from './notify.js';
+
+/** @typedef {import('../core/plans.js').PlanId} PlanId */
+/** @typedef {{id:PlanId,price:string,trial:boolean,offerToken:string|null,available:boolean}} Offer */
+
+/** All payments go through StoreKit or Google Play. Entitlement is checked on the phone; there
+ * is no account or server. */
+async function iap() {
+  if (Platform.OS !== 'ios' && Platform.OS !== 'android')
+    throw new Error('Purchases need the iOS or Android app.');
+  return import('expo-iap');
+}
+
+/** @type {Promise<void>|null} */
+let connection = null;
+/** @type {null|{productId:string,resolve:()=>void,reject:(e:Error)=>void}} */
+let pending = null;
+
+async function connect() {
+  const store = await iap();
+  connection ??= (async () => {
+    store.purchaseUpdatedListener((purchase) => {
+      void (async () => {
+        await store.finishTransaction({ purchase, isConsumable: false });
+        await refreshEntitlement();
+        if (pending && pending.productId === purchase.productId) {
+          pending.resolve();
+          pending = null;
+        }
+      })().catch((error) => {
+        pending?.reject(
+          error instanceof Error ? error : new Error('The purchase could not be completed.'),
+        );
+        pending = null;
+      });
+    });
+    store.purchaseErrorListener((error) => {
+      if (!pending) return;
+      pending.reject(
+        new Error(
+          error.code === 'user-cancelled' ? 'cancelled' : error.message || 'The purchase failed.',
+        ),
+      );
+      pending = null;
+    });
+    if (!(await store.initConnection()))
+      throw new Error('The App Store is not reachable right now.');
+  })().catch((error) => {
+    connection = null;
+    throw error;
+  });
+  await connection;
+  return store;
+}
+
+/** Prices and trial eligibility from the store, for the paywall.
+ * @returns {Promise<Record<PlanId,Offer>>} */
+export async function loadOffers() {
+  if (sampleMode)
+    return {
+      yearly: {
+        id: 'yearly',
+        price: 'Sample price',
+        trial: true,
+        offerToken: null,
+        available: true,
+      },
+      weekly: {
+        id: 'weekly',
+        price: 'Sample price',
+        trial: true,
+        offerToken: null,
+        available: true,
+      },
+      lifetime: {
+        id: 'lifetime',
+        price: 'Sample price',
+        trial: false,
+        offerToken: null,
+        available: true,
+      },
+    };
+  const store = await connect();
+  const subs = /** @type {any[]} */ (
+    (await store.fetchProducts({ skus: subscriptionIds, type: 'subs' })) ?? []
+  );
+  const items = /** @type {any[]} */ (
+    (await store.fetchProducts({ skus: [productIds.lifetime], type: 'in-app' })) ?? []
+  );
+  /** @param {PlanId} id @returns {Promise<Offer>} */
+  const offer = async (id) => {
+    const product = [...subs, ...items].find((p) => p.id === productIds[id]);
+    if (!product) return { id, price: '', trial: false, offerToken: null, available: false };
+    let trial = false;
+    /** @type {string|null} */
+    let offerToken = null;
+    if (id !== 'lifetime') {
+      if (Platform.OS === 'ios') {
+        trial =
+          product.introductoryPricePaymentModeIOS === 'free-trial' &&
+          !!product.subscriptionGroupIdIOS &&
+          (await store
+            .isEligibleForIntroOfferIOS(product.subscriptionGroupIdIOS)
+            .catch(() => false));
+      } else {
+        const offers = /** @type {any[]} */ (product.subscriptionOffers ?? []);
+        const free = offers.find((o) => o.paymentMode === 'free-trial' && o.offerTokenAndroid);
+        trial = !!free;
+        offerToken = (free ?? offers.find((o) => o.offerTokenAndroid))?.offerTokenAndroid ?? null;
+      }
+    }
+    return { id, price: product.displayPrice ?? '', trial, offerToken, available: true };
+  };
+  return {
+    yearly: await offer('yearly'),
+    weekly: await offer('weekly'),
+    lifetime: await offer('lifetime'),
+  };
+}
+
+/** Buy a plan. Resolves once the store confirms and Pro is active; rejects with message
+ * 'cancelled' when the person backs out.
+ * @param {Offer} offer */
+export async function buy(offer) {
+  if (sampleMode) {
+    const now = Date.now();
+    saveEntitlement({
+      pro: true,
+      plan: offer.id,
+      expiresAt: offer.id === 'lifetime' ? null : now + 365 * 86400000,
+      trialEndsAt: offer.trial ? now + trialDays * 86400000 : null,
+      checkedAt: now,
+    });
+    return;
+  }
+  const store = await connect();
+  const productId = productIds[offer.id];
+  if (offer.trial) setJSON('trial-started', { productId, at: Date.now() });
+  const done = new Promise((resolve, reject) => {
+    pending = { productId, resolve: () => resolve(undefined), reject };
+  });
+  if (offer.id === 'lifetime')
+    await store.requestPurchase({
+      type: 'in-app',
+      request: { apple: { sku: productId }, google: { skus: [productId] } },
+    });
+  else
+    await store.requestPurchase({
+      type: 'subs',
+      request: {
+        apple: { sku: productId },
+        google: {
+          skus: [productId],
+          ...(offer.offerToken
+            ? { subscriptionOffers: [{ sku: productId, offerToken: offer.offerToken }] }
+            : {}),
+        },
+      },
+    });
+  await done;
+  const ent = entitlement();
+  if (ent.trialEndsAt) await scheduleTrialReminder(ent.trialEndsAt).catch(() => {});
+}
+
+/** Ask the store which plan is active and cache it for background runs. */
+export async function refreshEntitlement() {
+  if (sampleMode) return entitlement();
+  const store = await connect();
+  const now = Date.now();
+  const active = (await store.getActiveSubscriptions(subscriptionIds)).filter((s) => s.isActive);
+  const purchases = await store.getAvailablePurchases();
+  const lifetime = purchases.some(
+    (p) => p.productId === productIds.lifetime && p.purchaseState === 'purchased',
+  );
+  const sub = active[0];
+  const trial = /** @type {{productId:string,at:number}|null} */ (getJSON('trial-started', null));
+  /** @type {import('../core/plans.js').Entitlement} */
+  const next = lifetime
+    ? { pro: true, plan: 'lifetime', expiresAt: null, trialEndsAt: null, checkedAt: now }
+    : sub
+      ? {
+          pro: true,
+          plan: planFor(sub.productId),
+          expiresAt: sub.expirationDateIOS ?? null,
+          trialEndsAt:
+            trial && trial.productId === sub.productId && now - trial.at < trialDays * 86400000
+              ? trial.at + trialDays * 86400000
+              : null,
+          checkedAt: now,
+        }
+      : { ...freeEntitlement(), checkedAt: now };
+  saveEntitlement(next);
+  return next;
+}
+
+/** Cached entitlement, rechecked when stale. Offline, an expired subscription keeps Pro for a
+ * three-day grace period so a missed store check doesn't stop scheduled exports. */
+export async function currentEntitlement() {
+  const cached = entitlement();
+  const now = Date.now();
+  if (sampleMode) return cached;
+  if (now - cached.checkedAt > 12 * 3600000 || (cached.expiresAt && now > cached.expiresAt))
+    try {
+      return await refreshEntitlement();
+    } catch {
+      if (cached.expiresAt && now > cached.expiresAt + 3 * 86400000)
+        return { ...cached, pro: false };
+    }
+  return cached;
+}
+
+export async function restore() {
+  if (sampleMode) return entitlement();
+  const store = await connect();
+  if (Platform.OS === 'ios') await store.syncIOS().catch(() => {});
+  return refreshEntitlement();
+}
+
+export async function manageSubscriptions() {
+  if (sampleMode) return;
+  const store = await connect();
+  await store.deepLinkToSubscriptions({ skuAndroid: productIds.yearly });
+}

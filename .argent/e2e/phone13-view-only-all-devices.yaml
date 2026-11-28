@@ -1,0 +1,37 @@
+# An iPhone WITHOUT Screen Time data access (iOS grants data access only on eligible devices)
+# that shares the sync folder with other devices: it works as a viewer of the other devices.
+#
+# Prerequisites:
+#   - Device build of tech.isolated.screentime, onboarding finished, Screen Time authorization
+#     answered but without data access (AuthorizationStatus .approved, the app's "limited").
+#   - Sync folder chosen, and at least one OTHER device (Mac or iPhone) has day files for today
+#     in it (e.g. the Mac app running against the same iCloud folder).
+#   - Run: argent e2e run phone13-view-only-all-devices --platform ios --device <iPhone udid>
+# Side effects: the app's automatic sync on launch (no day files from this phone; only its
+#   settings file if it has named apps). Reads the other devices' real usage (shown on screen).
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: View-only iPhone with a sync folder. Launch; expect Today with an access note
+  - launch: tech.isolated.screentime
+  - await: { visible: { id: own-access-note }, timeout: 30000 }
+  - echo: The other devices load. Expect the All devices switcher and a combined total
+  - await: { visible: { id: view-all }, timeout: 30000 }
+  - await: { idle: true }
+  - await: { visible: { text: Showing your other devices } }
+  - await: { visible: { id: today-total } }
+  - echo: Categories across the other devices
+  - scroll-to:
+      target: { id: today-categories }
+  - await: { visible: { text: 'Categories, all devices' } }
+  - echo: Export > Sync with your computer. Expect view-only status and the other devices
+  - tap: { id: tab-export }
+  - await: { visible: { id: sync-row } }
+  - await: { idle: true }
+  - tap: { id: sync-row }
+  - await: { visible: { id: screen-sync } }
+  - await: { idle: true }
+  - await: { visible: { text: 'View only: this iPhone has no Screen Time data access' } }
+  - await: { visible: { text: Other devices in the folder } }

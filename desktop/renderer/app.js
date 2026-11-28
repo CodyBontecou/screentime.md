@@ -1,0 +1,1163 @@
+/** @typedef {any} Json */
+/** The preload bridge (preload/preload.cjs); every call is validated in main. */
+const api = /** @type {any} */ (window).screentime;
+
+const main = /** @type {HTMLElement} */ (document.getElementById('main'));
+const toastEl = /** @type {HTMLElement} */ (document.getElementById('toast'));
+const syncEl = /** @type {HTMLElement} */ (document.getElementById('sync-status'));
+
+/** @type {{page:string,date:string,span:number,filter:string,period:Json,sessions:Json,sessionApp:string|null,sessionLimit:number,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],pairing:{code:string,expiresAt:number}|null,confirmDelete:boolean,recent:Json[],preview:Json[]|null,renaming:string|null,weekly:{title:string,body:string}|null,progress:Json[]}} */
+const ui = {
+  page: 'overview',
+  date: today(),
+  span: 1,
+  filter: 'all',
+  period: null,
+  sessions: null,
+  sessionApp: null,
+  sessionLimit: 200,
+  state: null,
+  overview: null,
+  icons: new Map(),
+  devices: [],
+  viewOnly: [],
+  pairing: null,
+  confirmDelete: false,
+  recent: [],
+  preview: null,
+  renaming: null,
+  weekly: null,
+  progress: [],
+};
+
+/** @param {unknown} value */
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/** An app's icon: its first letter until the real icon arrives (see `fillIcons`), and for apps
+ * that aren't on this Mac. @param {string|undefined} id @param {string} name */
+const appIcon = (id, name) => {
+  const src = id ? ui.icons.get(id) : null;
+  return `<span class="app-icon" aria-hidden="true" ${id ? `data-icon="${esc(id)}"` : ''}>${
+    src ? `<img src="${esc(src)}" alt="">` : esc((name.trim()[0] ?? '?').toUpperCase())
+  }</span>`;
+};
+function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+/** @param {string} date @param {number} n */
+function shift(date, n) {
+  const [y = 0, m = 1, d = 1] = date.split('-').map(Number);
+  const t = new Date(y, m - 1, d + n);
+  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+}
+/** @param {string} date */
+function longDate(date) {
+  const [y = 0, m = 1, d = 1] = date.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+/** @param {string|null} iso */
+function ago(iso) {
+  if (!iso) return 'never';
+  const s = (Date.now() - Date.parse(iso)) / 1000;
+  if (s < 90) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+/** @param {string} message */
+function toast(message) {
+  toastEl.textContent = message;
+  toastEl.classList.add('show');
+  setTimeout(() => toastEl.classList.remove('show'), 3200);
+}
+/** @param {string} name @param {boolean} on @param {string} act @param {string} [extra] */
+const sw = (name, on, act, extra = '') =>
+  `<button class="switch" role="switch" aria-label="${esc(name)}" aria-checked="${on}" data-act="${act}" ${extra}></button>`;
+
+/** Freshness of another device, warning style when stale or old. @param {Json} h */
+const healthBadge = (h) =>
+  h
+    ? `<span class="badge ${h.state === 'fresh' ? 'ok' : 'stale'}" data-testid="sync-health" data-state="${esc(h.state)}">${esc(h.label)}</span>`
+    : '';
+/** @param {number} n */
+const downloadingText = (n) =>
+  `${n} file${n === 1 ? '' : 's'} still downloading from iCloud. Totals update when ${n === 1 ? 'it arrives' : 'they arrive'}.`;
+/** Folder problems and pending iCloud downloads, for any page. */
+function syncNotes() {
+  const s = ui.state;
+  const h = s?.sync.health;
+  const problem =
+    s?.sync.folder && h && h.state !== 'ok' && h.state !== 'none'
+      ? `<div class="warn small" data-testid="folder-problem" data-state="${esc(h.state)}">${esc(h.message)} <a href="#devices">Devices &amp; sync</a></div>`
+      : '';
+  const n = Math.max(ui.overview?.downloading ?? 0, s?.sync.downloading ?? 0);
+  const pending = n
+    ? `<div class="note small" data-testid="icloud-downloading">${esc(downloadingText(n))}</div>`
+    : '';
+  return problem + pending;
+}
+/** A ranked list with share bars (categories, or apps with `icons`). @param {string} title @param {Json[]} list @param {string} empty @param {string} id @param {boolean} [icons] */
+const barCard = (title, list, empty, id, icons = false) =>
+  `<section class="card" data-testid="${id}"><h2>${title}</h2>${
+    list.length
+      ? list
+          .map(
+            (t) =>
+              `<div class="list-item bar-item" data-testid="category-row" data-name="${esc(t.name)}">${icons ? appIcon(t.identifier, t.name) : ''}<span class="what"><span>${esc(t.name)}</span><span class="share"><i data-share="${t.bar}"></i></span>${
+                t.chips?.length > 1
+                  ? `<span class="chips">${t.chips.map((/** @type {string} */ c) => `<span class="chip">${esc(c)}</span>`).join('')}</span>`
+                  : ''
+              }</span><span class="num">${esc(t.time)}</span></div>`,
+          )
+          .join('')
+      : `<p class="muted small">${empty}</p>`
+  }</section>`;
+
+// ---------- Overview ----------
+
+/** Day / Week / Month and the arrows that step by that span. @param {string} last Last day shown. */
+const spanControls = (last) =>
+  `<div class="seg" role="radiogroup" aria-label="Period" data-testid="period-picker">${[
+    [1, 'Day'],
+    [7, 'Week'],
+    [30, 'Month'],
+  ]
+    .map(
+      ([n, label]) =>
+        `<button role="radio" aria-checked="${ui.span === n}" data-act="span" data-n="${n}">${label}</button>`,
+    )
+    .join(
+      '',
+    )}</div><div class="seg"><button aria-label="Previous ${ui.span === 1 ? 'day' : 'period'}" data-act="day" data-n="-1">‹</button><button data-act="day" data-n="0" aria-checked="${ui.date === today()}">Today</button><button aria-label="Next ${ui.span === 1 ? 'day' : 'period'}" data-act="day" data-n="1" ${last >= today() ? 'disabled' : ''}>›</button></div>`;
+
+/** Device chips; with Week/Month the totals are fetched again for the picked device.
+ * @param {{key:string,label:string}[]} devices */
+const deviceControls = (devices) =>
+  `<div class="seg" role="radiogroup" aria-label="Device">${[
+    { key: 'all', label: 'All devices' },
+    ...devices,
+  ]
+    .map(
+      (f) =>
+        `<button role="radio" aria-checked="${ui.filter === f.key}" data-act="filter" data-key="${esc(f.key)}">${esc(f.label)}</button>`,
+    )
+    .join('')}</div>`;
+
+function overviewPage() {
+  if (ui.span > 1) return periodPage();
+  const o = ui.overview;
+  if (!o) return `<div class="page"><p class="muted">Loading…</p></div>`;
+  const s = ui.state;
+  const picked =
+    ui.filter === 'all'
+      ? null
+      : (o.devices.find((/** @type {Json} */ d) => d.key === ui.filter) ?? null);
+  const visible = o.devices.filter(
+    (/** @type {Json} */ d) => ui.filter === 'all' || d.key === ui.filter,
+  );
+  const filters = [
+    { key: 'all', label: 'All devices' },
+    ...o.devices.map((/** @type {Json} */ d) => ({ key: d.key, label: d.label })),
+  ];
+  const tiles = [
+    `<div class="tile lead-tile"><div class="top"><span>Combined device time</span><span>${o.deviceCount} device${o.deviceCount === 1 ? '' : 's'}</span></div>
+      <div class="big num">${esc(o.combined)}</div><div class="small">Adds each device. Time on two screens at once counts twice.</div></div>`,
+    ...o.devices.map(
+      (
+        /** @type {Json} */ d,
+      ) => `<div class="tile ${ui.filter !== 'all' && ui.filter !== d.key ? 'dim' : ''}">
+      <div class="top"><span>${esc(d.label)}${d.own ? ' · this Mac' : ''}</span><span class="mono">${esc(d.platform)}</span></div>
+      <div class="big num">${esc(d.time)}</div><div class="small">${esc(d.note)}</div>${d.health ? `<div>${healthBadge(d.health)}</div>` : ''}</div>`,
+    ),
+  ];
+  const rows = visible
+    .map((/** @type {Json} */ d) => {
+      const track = d.exact
+        ? d.sessions
+            .map((/** @type {Json} */ x) => `<span data-from="${x.from}" data-to="${x.to}"></span>`)
+            .join('')
+        : d.hours
+            .map((/** @type {Json} */ h) =>
+              h.minutes === null
+                ? `<span class="unknown" data-from="${h.hour}" data-to="${h.hour + 1}"></span>`
+                : `<span data-from="${h.hour}" data-to="${h.hour + 1}" data-level="${Math.min(1, h.minutes / 40)}" data-gap="1"></span>`,
+            )
+            .join('');
+      const main = `<div class="tl-row"><span class="name" title="${esc(d.label)}">${esc(d.label)}</span><div class="track" role="img" aria-label="${esc(d.label)} use by time of day">${track}</div><span class="total num">${esc(d.time)}</span></div>`;
+      const sites = d.sites.length
+        ? `<div class="tl-row"><span class="name sub">↳ Websites</span><div class="track sub" role="img" aria-label="Website sessions on ${esc(d.label)}">${d.sites
+            .map(
+              (/** @type {Json} */ x) =>
+                `<span data-from="${x.from}" data-to="${x.to}" title="${esc(x.name)}"></span>`,
+            )
+            .join('')}</div><span class="total num">${esc(d.sitesTime)}</span></div>`
+        : '';
+      return main + sites;
+    })
+    .join('');
+  /** Apps the OS left unnamed get "Name this app"; named ones can be renamed inline.
+   * @param {Json} t */
+  const naming = (t) =>
+    !t.renamable
+      ? ''
+      : ui.renaming === t.identifier
+        ? `<form class="rename" data-form="rename" data-id="${esc(t.identifier)}"><input type="text" name="name" value="${t.unnamed ? '' : esc(t.name)}" placeholder="Name for ${esc(t.identifier)}" aria-label="Name for ${esc(t.identifier)}" maxlength="80" data-testid="rename-input" /><button class="btn primary" type="submit" data-testid="rename-save">Save</button><button class="btn" type="button" data-act="rename-cancel">Cancel</button></form>`
+        : `<button class="link" data-act="rename" data-id="${esc(t.identifier)}" data-testid="rename-${esc(t.identifier)}">${t.unnamed ? 'Name this app' : 'Rename'}</button>`;
+  /** @param {string} title @param {Json[]} list @param {string} empty @param {string} id @param {boolean} [icons] */
+  const listCard = (title, list, empty, id, icons = false) =>
+    `<section class="card" data-testid="${id}"><h2>${title}</h2>${
+      list.length
+        ? list
+            .map(
+              (t) =>
+                `<div class="list-item" data-testid="list-row" data-name="${esc(t.name)}">${icons ? appIcon(t.identifier, t.name) : ''}<span class="what"><span>${esc(t.name)} ${naming(t)}</span><span class="chips">${t.chips
+                  .map((/** @type {string} */ c) => `<span class="chip">${esc(c)}</span>`)
+                  .join('')}</span></span><span class="num">${esc(t.time)}</span></div>`,
+            )
+            .join('')
+        : `<p class="muted small">${empty}</p>`
+    }</section>`;
+  const dupes = o.duplicates
+    .map(
+      (/** @type {Json} */ d) =>
+        `<div class="note small">${esc(d.phone)} also reported ${esc(d.computer)}. ${
+          d.dropped === 'phone'
+            ? "Using this Mac's exact sessions; the phone's copy is hidden."
+            : d.dropped === 'computer'
+              ? "Using the phone's copy; this Mac's sessions are hidden."
+              : 'Both copies are shown separately and never added.'
+        } <a href="#devices">Change</a></div>`,
+    )
+    .join('');
+  const noFolder = !s?.sync.folder
+    ? `<div class="note small">Only this Mac is shown. To add your phone and other computers, <a href="#devices">set up sync</a> (one click with iCloud Drive).</div>`
+    : '';
+  return `<div class="page">
+    <div class="head">
+      <div><div class="eyebrow">${esc(longDate(o.date))}${o.date === today() ? ' · today' : ''}</div><h1>${ui.filter === 'all' ? 'All devices' : esc(filters.find((f) => f.key === ui.filter)?.label ?? '')}</h1></div>
+      <div style="display:contents">${deviceControls(o.devices)}${spanControls(o.date)}</div>
+    </div>
+    ${noFolder}${syncNotes()}${dupes}
+    <div class="tiles">${tiles.join('')}</div>
+    <section class="card">
+      <div class="head" style="align-items:baseline"><h2>Which screen, when</h2>
+        <div class="legend"><span><i class="half"></i>Hourly total</span><span><i></i>Exact session</span><span><i class="unk"></i>No data</span></div></div>
+      ${
+        visible.length
+          ? `<div class="timeline"><div class="inner">${rows}<div class="tl-row"><span></span><div class="axis mono"><span>12a</span><span>3a</span><span>6a</span><span>9a</span><span>12p</span><span>3p</span><span>6p</span><span>9p</span><span>12a</span></div><span></span></div></div></div>`
+          : `<p class="empty">No screen time recorded for this day yet.</p>`
+      }
+    </section>
+    <div class="grid">${listCard(
+      picked ? `Top apps · ${esc(picked.label)}` : 'Top apps, every device',
+      picked ? picked.topApps : o.apps,
+      'No apps recorded.',
+      'top-apps',
+      true,
+    )}${listCard(
+      picked ? `Top websites · ${esc(picked.label)}` : 'Top websites, every browser',
+      picked ? picked.topSites : o.sites,
+      s?.browsers.length
+        ? 'No website time yet for this day.'
+        : 'No websites yet. Add a browser in Devices &amp; sync.',
+      'top-sites',
+    )}</div>
+    ${barCard(
+      picked ? `Categories · ${esc(picked.label)}` : 'Categories, every device',
+      picked ? picked.categories : o.categories,
+      'No app time to sort into categories yet.',
+      'categories',
+    )}
+  </div>`;
+}
+
+// ---------- Week / Month ----------
+
+const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+/** Monday first. */
+const weekOrder = [1, 2, 3, 4, 5, 6, 0];
+/** @param {string} date */
+const shortDay = (date) => {
+  const [y = 0, m = 1, d = 1] = date.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+};
+
+function periodPage() {
+  const p = ui.period;
+  if (!p) return `<div class="page"><p class="muted">Loading…</p></div>`;
+  /** @type {Record<string,number>} */
+  const color = {};
+  p.devices.forEach((/** @type {Json} */ d, /** @type {number} */ i) => (color[d.key] = i % 4));
+  const picked = p.devices.find((/** @type {Json} */ d) => d.key === ui.filter);
+  const change =
+    p.change === null
+      ? ''
+      : `<span class="badge ${p.change > 0 ? 'up' : 'down'}" data-testid="period-change" title="Compared with the ${p.count} days before">${p.change > 0 ? '▲' : p.change < 0 ? '▼' : ''} ${Math.abs(p.change)}% vs previous ${p.count} days</span>`;
+  const tiles = `<div class="tiles" data-testid="period-tiles">
+    <div class="tile lead-tile"><div class="top"><span>Total</span><span>${p.count} days</span></div><div class="big num">${esc(p.total)}</div><div class="small">${change || 'Nothing to compare with yet.'}</div></div>
+    <div class="tile"><div class="top"><span>Daily average</span></div><div class="big num">${esc(p.average)}</div><div class="small">Over ${p.activeDays} day${p.activeDays === 1 ? '' : 's'} with data</div></div>
+    <div class="tile"><div class="top"><span>Peak hour</span></div><div class="big num">${esc(p.peakHour ?? '—')}</div><div class="small">${p.peakHour ? `${esc(p.peakHourTime)} in that hour over the period` : 'No hourly data yet'}</div></div>
+    <div class="tile"><div class="top"><span>Top app</span></div><div class="big" style="font-size:20px">${esc(p.topApp?.name ?? '—')}</div><div class="small">${p.topApp ? esc(p.topApp.time) : 'No apps recorded'}${p.busiest ? ` · busiest day ${esc(p.busiest.label)} (${esc(p.busiest.time)})` : ''}</div></div>
+  </div>`;
+  const every = p.count > 7 ? 5 : 1;
+  const bars = p.trend
+    .map((/** @type {Json} */ d, /** @type {number} */ i) => {
+      const title = d.known
+        ? `${shortDay(d.date)}: ${d.time}${d.parts.length > 1 ? ` (${d.parts.map((/** @type {Json} */ x) => `${x.label} ${x.time}`).join(', ')})` : ''}`
+        : `${shortDay(d.date)}: no data`;
+      const label =
+        p.count <= 7
+          ? `${weekdayNames[d.weekday]}<br>${esc(d.label)}`
+          : (p.count - 1 - i) % every === 0
+            ? esc(d.label)
+            : '';
+      return `<button class="col" data-act="open-day" data-date="${esc(d.date)}" title="${esc(title)}" aria-label="${esc(title)}" data-testid="trend-day"><span class="plot"><span class="bar ${d.known ? '' : 'unk'}" style="height:${d.known ? Math.max(d.bar * 100, d.bar ? 2 : 0) : 12}%">${d.parts
+        .map(
+          (/** @type {Json} */ x) =>
+            `<i class="dev${color[x.key] ?? 0}" style="flex:${x.share}"></i>`,
+        )
+        .join('')}</span></span><span class="lbl">${label}</span></button>`;
+    })
+    .join('');
+  const legend =
+    p.devices.length > 1 && !picked
+      ? `<div class="legend">${p.devices.map((/** @type {Json} */ d) => `<span><i class="dev${color[d.key]}"></i>${esc(d.label)}</span>`).join('')}<span><i class="unk"></i>No data</span></div>`
+      : `<div class="legend"><span><i class="unk"></i>No data</span></div>`;
+  const hours = Array.from({ length: 24 }, (_, h) =>
+    h % 3 === 0
+      ? `<span>${h % 12 === 0 ? 12 : h % 12}${h < 12 ? 'a' : 'p'}</span>`
+      : '<span></span>',
+  ).join('');
+  const heat = weekOrder
+    .map((w) => {
+      const row = p.heatmap[w];
+      return `<span class="wd">${weekdayNames[w]}</span>${row
+        .map((/** @type {Json} */ c, /** @type {number} */ h) => {
+          const at = `${weekdayNames[w]} ${h % 12 === 0 ? 12 : h % 12}${h < 12 ? 'a' : 'p'}`;
+          return c === null
+            ? `<i class="unk" title="${at}: no data"></i>`
+            : `<i style="opacity:${c.level ? 0.12 + c.level * 0.88 : 0.06}" title="${at}: ${esc(c.time)} average" data-level="${c.level}"></i>`;
+        })
+        .join('')}`;
+    })
+    .join('');
+  return `<div class="page">
+    <div class="head">
+      <div><div class="eyebrow">${esc(shortDay(p.from))} – ${esc(shortDay(p.to))}${p.to === today() ? ' · through today' : ''}</div><h1>${picked ? esc(picked.label) : 'All devices'}</h1></div>
+      <div style="display:contents">${deviceControls(p.devices)}${spanControls(p.to)}</div>
+    </div>
+    ${syncNotes()}
+    ${tiles}
+    <section class="card" data-testid="trend-card">
+      <div class="head" style="align-items:baseline"><h2>Time per day</h2>${legend}</div>
+      <div class="trend ${p.count > 7 ? 'dense' : ''}">${bars}</div>
+      <p class="small muted">Click a day to open it.</p>
+    </section>
+    <section class="card" data-testid="heatmap-card">
+      <div class="head" style="align-items:baseline"><h2>When you use your screens</h2><div class="legend"><span>Average per hour, darkest ${esc(p.heatmapMax)}</span><span><i class="unk"></i>No data</span></div></div>
+      <div class="heatmap"><span></span>${hours}${heat}</div>
+    </section>
+    <div class="grid top">
+    ${barCard(picked ? `Top apps · ${esc(picked.label)}` : 'Top apps, every device', p.apps, 'No apps recorded in this period.', 'period-apps', true)}
+    <section class="card" data-testid="weekday-card"><h2>Average by weekday</h2>${weekOrder
+      .map((w) => {
+        const d = p.weekdays[w];
+        return `<div class="list-item bar-item" data-testid="weekday-row"><span class="what"><span>${weekdayNames[w]}</span><span class="share">${d.time ? `<i data-share="${d.bar}"></i>` : ''}</span></span><span class="num ${d.time ? '' : 'muted'}">${esc(d.time ?? 'No data')}</span></div>`;
+      })
+      .join(
+        '',
+      )}<p class="small muted">Averaged over the days in this period that have data.</p></section>
+    </div>
+  </div>`;
+}
+
+// ---------- Sessions ----------
+
+function sessionsPage() {
+  const x = ui.sessions;
+  if (!x) return `<div class="page"><p class="muted">Loading…</p></div>`;
+  const list = ui.sessionApp
+    ? x.sessions.filter((/** @type {Json} */ s) => s.identifier === ui.sessionApp)
+    : x.sessions;
+  const shown = list.slice(0, ui.sessionLimit);
+  const chips = [{ identifier: '', name: 'All apps' }, ...x.appFilters]
+    .map(
+      (/** @type {Json} */ a) =>
+        `<button class="pill" aria-pressed="${(ui.sessionApp ?? '') === a.identifier}" data-act="session-app" data-id="${esc(a.identifier)}">${a.identifier ? appIcon(a.identifier, a.name) : ''}${esc(a.name)}</button>`,
+    )
+    .join('');
+  const rows = shown
+    .map(
+      (/** @type {Json} */ s) =>
+        `<div class="list-item session" data-testid="session-row"><span class="when mono">${esc(s.start)} – ${esc(s.end)}</span>${appIcon(s.identifier, s.name)}<span class="what"><span>${esc(s.name)}${s.open ? ' <span class="badge live">now</span>' : ''}</span><span class="share"><i data-share="${s.bar}"></i></span></span><span class="num">${esc(s.time)}</span></div>`,
+    )
+    .join('');
+  const switches = x.switchesByHour
+    .map(
+      (/** @type {Json} */ h) =>
+        `<span class="col" title="${h.hour % 12 === 0 ? 12 : h.hour % 12}${h.hour < 12 ? 'a' : 'p'}: ${h.count} switch${h.count === 1 ? '' : 'es'}"><span class="plot"><span class="bar" style="height:${Math.max(h.bar * 100, h.count ? 3 : 0)}%"><i class="dev0" style="flex:1"></i></span></span></span>`,
+    )
+    .join('');
+  return `<div class="page">
+    <div class="head">
+      <div><div class="eyebrow">${esc(longDate(ui.date))}${ui.date === today() ? ' · today' : ''}</div><h1>Sessions on this Mac</h1></div>
+      <div class="seg"><button aria-label="Previous day" data-act="day" data-n="-1">‹</button><button data-act="day" data-n="0" aria-checked="${ui.date === today()}">Today</button><button aria-label="Next day" data-act="day" data-n="1" ${ui.date >= today() ? 'disabled' : ''}>›</button></div>
+    </div>
+    <div class="tiles" data-testid="session-tiles">
+      <div class="tile"><div class="top"><span>Sessions</span><span>${x.apps} app${x.apps === 1 ? '' : 's'}</span></div><div class="big num">${x.count}</div><div class="small">${esc(x.total)} in front</div></div>
+      <div class="tile"><div class="top"><span>Average session</span></div><div class="big num">${esc(x.average)}</div><div class="small">From the app coming to the front until the next switch, idle or sleep</div></div>
+      <div class="tile"><div class="top"><span>Longest session</span></div><div class="big num">${esc(x.longest?.time ?? '—')}</div><div class="small">${x.longest ? `${esc(x.longest.name)} at ${esc(x.longest.at)}` : 'None yet'}</div></div>
+      <div class="tile"><div class="top"><span>App switches</span></div><div class="big num">${x.switches}</div><div class="small">${x.peakSwitchHour ? `Most at ${esc(x.peakSwitchHour.label)} (${x.peakSwitchHour.count})` : 'None yet'}</div></div>
+    </div>
+    <div class="grid top">
+      <section class="card" data-testid="switches-card"><h2>Switches by hour</h2>
+        <div class="trend mini">${switches}</div>
+        <div class="axis mono"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span></div>
+      </section>
+      <section class="card" data-testid="transitions-card"><h2>Top switches</h2>${
+        x.transitions.length
+          ? x.transitions
+              .map(
+                (/** @type {Json} */ t) =>
+                  `<div class="list-item" data-testid="transition-row"><span class="what"><span class="pair">${appIcon(t.fromId, t.from)}${esc(t.from)} <span class="muted">→</span> ${appIcon(t.toId, t.to)}${esc(t.to)}</span></span><span class="num">${t.count}×</span></div>`,
+              )
+              .join('')
+          : '<p class="muted small">No app switches recorded for this day.</p>'
+      }</section>
+    </div>
+    <div class="grid top">
+      <section class="card flush" data-testid="app-breakdown"><h2>By app</h2>${
+        x.byApp.length
+          ? `<table><thead><tr><th>App</th><th>Sessions</th><th>Longest</th><th>Share</th><th>Time</th></tr></thead><tbody>${x.byApp
+              .map(
+                (/** @type {Json} */ a) =>
+                  `<tr data-testid="app-breakdown-row"><td><span class="pair">${appIcon(a.identifier, a.name)}${esc(a.name)}</span><div class="share"><i data-share="${a.bar}"></i></div></td><td class="num">${a.count}</td><td class="num">${esc(a.longest)}</td><td class="num">${a.share}%</td><td class="num">${esc(a.time)}</td></tr>`,
+              )
+              .join('')}</tbody></table>`
+          : '<p class="muted small" style="padding:0 18px 16px">No sessions recorded for this day.</p>'
+      }</section>
+      <section class="card" data-testid="lengths-card"><h2>Session lengths</h2>${x.lengths
+        .map(
+          (/** @type {Json} */ b) =>
+            `<div class="list-item bar-item" data-testid="length-row"><span class="what"><span>${esc(b.label)}</span><span class="share"><i data-share="${b.bar}"></i></span></span><span class="num">${b.count}${b.count ? ` <span class="muted small">· ${esc(b.time)}</span>` : ''}</span></div>`,
+        )
+        .join('')}</section>
+    </div>
+    <section class="card" data-testid="sessions-card"><h2>Timeline</h2>
+      <div class="chips">${chips}</div>
+      ${rows || '<p class="muted small">No sessions recorded for this day.</p>'}
+      ${list.length > shown.length ? `<div><button class="btn" data-act="more-sessions">Show ${Math.min(200, list.length - shown.length)} more</button></div>` : ''}
+      <p class="small muted">Only this Mac records exact sessions. Phones report hourly totals, so they aren't listed here.</p>
+    </section>
+  </div>`;
+}
+
+/** Position timeline bars from their data attributes. */
+function placeBars() {
+  for (const el of /** @type {NodeListOf<HTMLElement>} */ (
+    main.querySelectorAll('.track span[data-from]')
+  )) {
+    const from = Number(el.dataset.from),
+      to = Number(el.dataset.to);
+    const gap = el.dataset.gap ? 1 : 0;
+    el.style.left = `calc(${(from / 24) * 100}% + ${gap}px)`;
+    el.style.width = `calc(${(Math.max(to - from, 0.02) / 24) * 100}% - ${gap * 2}px)`;
+    if (el.dataset.level) el.style.opacity = String(0.25 + Number(el.dataset.level) * 0.6);
+  }
+  for (const el of /** @type {NodeListOf<HTMLElement>} */ (main.querySelectorAll('i[data-share]')))
+    el.style.width = `${Math.max(1, Number(el.dataset.share) * 100)}%`;
+  for (const el of /** @type {NodeListOf<HTMLElement>} */ (main.querySelectorAll('.legend i.half')))
+    el.style.opacity = '0.5';
+  for (const el of /** @type {NodeListOf<HTMLElement>} */ (main.querySelectorAll('.legend i.unk')))
+    el.style.background = 'var(--empty)';
+}
+
+// ---------- Devices & sync ----------
+
+function devicesPage() {
+  const s = ui.state;
+  const folder = s.sync.folder;
+  const dupOptions = [
+    [
+      'computer',
+      "Use the desktop app's copy",
+      'Exact sessions, browser sites included. Recommended.',
+    ],
+    [
+      'phone',
+      "Use the phone's Screen Time copy",
+      'Hourly totals only. For Macs without the desktop app.',
+    ],
+    ['both', 'Show both, never added', 'Side by side to compare.'],
+  ];
+  const rows = ui.devices
+    .map(
+      (/** @type {Json} */ d) => `<tr data-testid="device-row" data-device="${esc(d.info.id)}">
+      <td><strong>${esc(d.info.name)}</strong>${d.own ? ' <span class="badge live">This Mac</span>' : ''}<div class="small muted">${esc(d.info.platform)} · ${esc(d.info.kind)}</div></td>
+      <td class="mono small">${esc(d.granularity === 'none' ? 'no data yet' : d.granularity)}</td>
+      <td class="small">${esc(d.lastDate)} · ${esc(ago(d.updatedAt))}${d.downloading ? `<div class="small muted">${d.downloading} newer file${d.downloading === 1 ? '' : 's'} downloading</div>` : ''}</td>
+      <td>${d.own ? '<span class="badge live">Tracking</span>' : healthBadge(d.health)}</td></tr>`,
+    )
+    .join('');
+  // iPhones without Screen Time data access: they read the folder and write only their settings.
+  const viewOnlyRows = ui.viewOnly
+    .map(
+      (
+        /** @type {Json} */ a,
+      ) => `<tr data-testid="device-row" data-device="${esc(a.info.id)}" data-view-only="1">
+      <td><strong>${esc(a.info.name)}</strong> <span class="badge">View only</span><div class="small muted">${esc(a.info.platform)} · ${esc(a.info.kind)}</div></td>
+      <td class="mono small">no Screen Time data access</td>
+      <td class="small">seen ${esc(ago(a.seenAt))}</td>
+      <td></td></tr>`,
+    )
+    .join('');
+  const phones = ui.devices.filter((/** @type {Json} */ d) => !d.own && d.info.kind === 'phone');
+  const health = s.sync.health;
+  const problem = folder && health.state !== 'ok' && health.state !== 'none';
+  const waiting = !folder
+    ? ''
+    : phones.length || ui.viewOnly.length
+      ? phones
+          .map(
+            (/** @type {Json} */ p) =>
+              `<div class="row flat" data-testid="phone-status"><span class="label"><span>${esc(p.info.name)}</span><span class="small muted">Latest day ${esc(p.lastDate)}</span></span>${healthBadge(p.health)}</div>`,
+          )
+          .join('') +
+        ui.viewOnly
+          .map(
+            (/** @type {Json} */ a) =>
+              `<div class="row flat" data-testid="phone-status" data-view-only="1"><span class="label"><span>${esc(a.info.name)}</span><span class="small muted">Reads only: no Screen Time data access · seen ${esc(ago(a.seenAt))}</span></span><span class="badge">View only</span></div>`,
+          )
+          .join('')
+      : `<div class="note small" data-testid="waiting-phone"><strong>Waiting for your iPhone…</strong> Open screentime.md on your iPhone › Export › Sync with your computer and choose the same folder${s.sync.icloud ? ` (iCloud Drive › ${esc(folder.path.split('/').pop())})` : ''}.</div>`;
+  const where = folder
+    ? s.sync.icloud
+      ? `iCloud Drive › ${esc(folder.path.split('/').pop())}`
+      : esc(folder.path)
+    : '';
+  const browsers = s.browsers
+    .map(
+      (
+        /** @type {Json} */ b,
+      ) => `<div class="row"><span class="label"><span>${esc(b.name)}</span><span class="small muted">Paired ${esc(ago(b.pairedAt))} · last sent ${esc(ago(b.lastSeen))}</span></span>
+      <span style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button class="btn" data-act="forget-browser" data-id="${esc(b.id)}">Unpair</button><button class="btn danger" data-act="forget-browser" data-id="${esc(b.id)}" data-delete="1">Unpair and delete its data</button></span></div>`,
+    )
+    .join('');
+  const pairing =
+    ui.pairing && ui.pairing.expiresAt > Date.now()
+      ? `<div class="row"><span class="label"><span>Type this code in the extension popup</span><span class="small muted">Valid for 5 minutes. Works for Chrome, Edge, Brave, Firefox and Safari.</span></span><span class="pair-code">${esc(ui.pairing.code.slice(0, 3))} ${esc(ui.pairing.code.slice(3))}</span></div>`
+      : '';
+  return `<div class="page">
+    <div class="head"><div><h1>Devices &amp; sync</h1><p class="lead">No account and no screentime.md server. Each device writes its own files into a folder you already sync; every app reads them all.</p></div></div>
+    <div class="grid">
+      <section class="card" data-testid="sync-card"><h2>Sync folder</h2>
+        ${
+          folder
+            ? `<div class="row flat"><span class="label"><span class="small muted">Folder</span><span class="mono small" data-testid="sync-folder-path">${where}</span></span><button class="btn" data-act="sync-folder">Change</button></div>
+               ${problem ? `<div class="warn small" data-testid="folder-problem" data-state="${esc(health.state)}">${esc(health.message)}<div style="display:flex;gap:6px;margin-top:8px"><button class="btn" data-act="check-folder">Check again</button><button class="btn" data-act="sync-folder">Choose folder</button></div></div>` : ''}
+               ${s.sync.downloading ? `<div class="note small" data-testid="icloud-downloading">${esc(downloadingText(s.sync.downloading))}</div>` : ''}
+               ${s.sync.downloadError ? `<div class="warn small">${esc(s.sync.downloadError)}</div>` : ''}
+               ${waiting}
+               <pre class="code">${esc(folder.path.split('/').pop())}/
+  screentime.md/
+    devices/
+      ${esc(s.device.id)}/  ← this Mac
+      &lt;your phone&gt;/
+    settings/            names you give apps
+    notes/</pre>`
+            : `<p class="small">Keep your iPhone and this Mac together through a folder you already sync. iCloud Drive is the easiest: one click creates “screentime.md sync” there.</p>
+               <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="icloud-folder" data-testid="use-icloud">Use iCloud Drive</button><button class="btn" data-act="sync-folder" data-testid="choose-folder">Choose another folder</button></div>
+               <p class="small muted">Dropbox, OneDrive, Google Drive, Syncthing or an Obsidian vault work too.</p>`
+        }
+        <p class="small muted">A device only writes inside its own folder, so nothing conflicts. On the iPhone, choose the same folder in Export › Sync with your computer.</p>
+      </section>
+      <section class="card"><h2>When a device shows up twice</h2>
+        <p class="small">iPhone Screen Time can also report your Macs. One copy is used so nothing is counted twice.</p>
+        <div role="radiogroup" aria-label="Which copy to use" style="display:flex;flex-direction:column;gap:6px">${dupOptions
+          .map(
+            ([k, label, hint]) =>
+              `<button class="radio" role="radio" aria-checked="${s.sync.duplicates === k}" data-act="duplicates" data-mode="${k}"><span class="ring"></span><span class="label"><span>${label}</span><span class="small">${hint}</span></span></button>`,
+          )
+          .join('')}</div>
+      </section>
+    </div>
+    <section class="card flush"><h2>Devices</h2>${
+      ui.devices.length || ui.viewOnly.length
+        ? `<div style="overflow-x:auto"><table><thead><tr><th>Device</th><th>Detail</th><th>Last data</th><th>Status</th></tr></thead><tbody>${rows}${viewOnlyRows}</tbody></table></div>`
+        : `<p class="empty">No device files yet.</p>`
+    }
+      <div class="row"><span class="label"><span>This Mac's name</span><span class="small muted">Shown on your other devices and in notes.</span></span><input type="text" value="${esc(s.device.name)}" data-change="device-name" aria-label="This Mac's name" maxlength="60" /></div>
+    </section>
+    <section class="card flush"><h2>Browsers</h2>
+      ${browsers || '<div class="row"><span class="small muted">No browser paired yet. Install the screentime.md extension, then pair it here.</span></div>'}
+      ${pairing}
+      <div class="row"><span class="label"><span>Add a browser</span><span class="small muted">The extension sends only site names (like github.com) to this app, over 127.0.0.1:${s.bridge.port}. Never full addresses or page content.</span></span><button class="btn primary" data-act="pair">Show pairing code</button></div>
+      ${s.bridge.error ? `<div class="row"><span class="warn small">${esc(s.bridge.error)}</span></div>` : ''}
+    </section>
+  </div>`;
+}
+
+// ---------- Export ----------
+
+const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function exportPage() {
+  const s = ui.state;
+  const ex = s.export;
+  const sch = ex.schedule;
+  const time = `${String(Math.floor(sch.minuteOfDay / 60)).padStart(2, '0')}:${String(sch.minuteOfDay % 60).padStart(2, '0')}`;
+  const knownDevices = ui.devices.map((/** @type {Json} */ d) => d.info);
+  const included = (/** @type {string} */ id) => ex.devices === null || ex.devices.includes(id);
+  const blocked = ex.blockedManual.length
+    ? `<div class="warn small">The free version includes one Markdown export. Needs Pro: ${esc(ex.blockedManual.join(', '))}. <a href="#pro">See Pro</a></div>`
+    : '';
+  const blockedSchedule =
+    sch.enabled && ex.blockedScheduled.length
+      ? `<div class="warn small">Scheduled exports need Pro. <a href="#pro">See Pro</a></div>`
+      : '';
+  const history = ex.history.slice(0, 8);
+  return `<div class="page">
+    <div class="head"><div><h1>Export</h1><p class="lead">Scheduled exports run on one device, so the same note is never written twice.</p></div>
+      <button class="btn primary" data-act="export-now" ${ex.folder ? '' : 'disabled'}>Export yesterday now</button></div>
+    ${blocked}${blockedSchedule}
+    <div class="grid">
+      <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+        <section class="card"><h2>One note for</h2>
+          <div role="radiogroup" aria-label="Note layout" style="display:flex;flex-direction:column;gap:8px">
+            <button class="radio" role="radio" aria-checked="${ex.layout === 'combined'}" data-act="layout" data-layout="combined"><span class="ring"></span><span class="label"><span>All devices, one note per day</span><span class="small">A section per device, plus a combined line that says it adds devices.</span></span></button>
+            <button class="radio" role="radio" aria-checked="${ex.layout === 'split'}" data-act="layout" data-layout="split"><span class="ring"></span><span class="label"><span>Each device, its own note</span><span class="small">One folder per device.</span></span></button>
+          </div>
+          <div class="small" style="font-weight:500">Devices included</div>
+          <div class="chips">${
+            knownDevices
+              .map(
+                (/** @type {Json} */ d) =>
+                  `<button class="pill" aria-pressed="${included(d.id)}" data-act="include-device" data-id="${esc(d.id)}">${esc(d.name)}</button>`,
+              )
+              .join('') || '<span class="small muted">Devices appear here once they sync.</span>'
+          }</div>
+        </section>
+        <section class="card flush"><h2>Schedule</h2>
+          <div class="row"><span class="label"><span>Export automatically</span><span class="small muted">${sch.enabled ? `Next: ${ex.next ? esc(new Date(ex.next).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })) : '—'}` : 'Off'}</span></span>${sw('Export automatically', sch.enabled, 'sched-toggle', 'data-key="enabled"')}</div>
+          <div class="row"><span class="label"><span>Runs on this Mac</span><span class="small muted">Turn off if another device writes the notes.</span></span>${sw('Runs on this Mac', ex.runsHere, 'runs-here')}</div>
+          <div class="row"><span>Repeat</span><span class="seg"><button role="radio" aria-checked="${sch.repeat === 'daily'}" data-act="sched" data-key="repeat" data-value="daily">Daily</button><button role="radio" aria-checked="${sch.repeat === 'weekly'}" data-act="sched" data-key="repeat" data-value="weekly">Weekly</button></span></div>
+          <div class="row"><span>${sch.repeat === 'weekly' ? 'Day and time' : 'Time'}</span><span style="display:flex;gap:8px">${
+            sch.repeat === 'weekly'
+              ? `<select data-change="weekday" aria-label="Weekday">${weekdays.map((w, i) => `<option value="${i}" ${i === sch.weekday ? 'selected' : ''}>${w}</option>`).join('')}</select>`
+              : ''
+          }<input type="time" value="${time}" data-change="time" aria-label="Time" /></span></div>
+          <div class="row"><span class="label"><span>Exports</span></span><span class="small">${sch.repeat === 'weekly' ? 'The previous 7 days' : 'Yesterday (complete day)'}</span></div>
+          <div class="row"><span class="label"><span>Refresh today's note</span><span class="small muted">Rewrites today every 2 hours.</span></span>${sw("Refresh today's note", sch.refreshToday, 'sched-toggle', 'data-key="refreshToday"')}</div>
+          <div class="row"><span class="label"><span>Retry failed days</span></span>${sw('Retry failed days', sch.retryFailed, 'sched-toggle', 'data-key="retryFailed"')}</div>
+          <div class="row"><span class="label"><span>Notify on failure</span></span>${sw('Notify on failure', sch.notifyOnFailure, 'sched-toggle', 'data-key="notifyOnFailure"')}</div>
+        </section>
+        <section class="card flush"><h2>Where</h2>
+          <div class="row"><span class="label"><span>Folder</span><span class="mono small muted">${ex.folder ? esc(ex.folder.path) : 'Not chosen'}</span></span><span style="display:flex;gap:6px">${ex.folder ? '<button class="btn" data-act="open-export">Open</button>' : ''}<button class="btn ${ex.folder ? '' : 'primary'}" data-act="export-folder">${ex.folder ? 'Change' : 'Choose folder'}</button></span></div>
+          <div class="row"><span>Subfolder</span><input type="text" value="${esc(ex.subfolder)}" data-change="subfolder" aria-label="Subfolder" maxlength="80" /></div>
+          <div class="row"><span>Formats</span><span class="chips">${['md', 'json', 'csv']
+            .map(
+              (f) =>
+                `<button class="pill" aria-pressed="${ex.formats[f]}" data-act="format" data-format="${f}">${f === 'md' ? 'Markdown' : f.toUpperCase()}</button>`,
+            )
+            .join('')}</span></div>
+          <div class="row"><span>When the file exists</span><span class="seg">${[
+            ['replace', 'Replace'],
+            ['keep', 'Keep both'],
+            ['skip', 'Skip'],
+          ]
+            .map(
+              ([k, l]) =>
+                `<button role="radio" aria-checked="${ex.conflict === k}" data-act="conflict" data-mode="${k}">${l}</button>`,
+            )
+            .join('')}</span></div>
+        </section>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+        <section class="card"><h2>Preview · yesterday</h2>${
+          ui.preview === null
+            ? '<p class="muted small">Loading…</p>'
+            : ui.preview.length
+              ? ui.preview
+                  .map(
+                    (/** @type {Json} */ f) =>
+                      `<div class="code-file">${esc(ex.subfolder)}/${esc(f.name)}</div><pre class="code">${esc(f.content)}</pre>`,
+                  )
+                  .join('')
+              : '<p class="muted small">Choose at least one format.</p>'
+        }</section>
+        <section class="card flush"><h2>History</h2>${
+          history.length
+            ? history
+                .map(
+                  (/** @type {Json} */ r) =>
+                    `<div class="row"><span class="label"><span>${esc(r.date)} · ${esc(r.reason)}</span><span class="small muted">${esc(r.message)}</span></span><span class="badge ${r.ok ? 'ok' : ''}">${r.ok ? 'Done' : 'Failed'}</span></div>`,
+                )
+                .join('')
+            : '<div class="row"><span class="small muted">No exports yet. History keeps dates and file counts only.</span></div>'
+        }</section>
+      </div>
+    </div>
+  </div>`;
+}
+
+// ---------- Tracking & privacy ----------
+
+function trackingPage() {
+  const t = ui.state.tracking;
+  const paused = t.pausedUntil && t.pausedUntil > Date.now();
+  const status = t.status;
+  const recent = ui.recent.filter(
+    (/** @type {Json} */ a) =>
+      a.identifier !== 'excluded' &&
+      !t.excludedApps.some((/** @type {Json} */ x) => x.identifier === a.identifier),
+  );
+  return `<div class="page">
+    <div class="head"><div><h1>Tracking &amp; privacy</h1><p class="lead">What this Mac records, and what it never does.</p></div>
+      <button class="btn ${paused ? 'primary' : ''}" data-act="pause" data-minutes="${paused ? 0 : 60}">${paused ? 'Resume tracking' : 'Pause for 1 hour'}</button></div>
+    <section class="card"><h2>Right now</h2>
+      <p class="small">${
+        status.paused
+          ? `Paused (${esc(status.reason)}).`
+          : status.front
+            ? `Recording <strong>${esc(status.front.name)}</strong> as the app in front.`
+            : 'Waiting for the first app switch.'
+      } ${status.helper ? '' : '<span class="warn small">The app tracker is not running; it restarts automatically.</span>'}</p>
+      <div class="tiles">
+        <div class="tile"><strong>App in front</strong><span class="small">Recorded each time you switch apps. Needs no permission.</span></div>
+        <div class="tile"><strong>No window titles</strong><span class="small">Only app names are recorded, never window titles, keystrokes or screen content.</span></div>
+        <div class="tile"><strong>iPhone overlap</strong><span class="small">Screen Time may also report this Mac. Choose which copy counts in Devices &amp; sync.</span></div>
+      </div>
+    </section>
+    <div class="grid">
+      <section class="card flush"><h2>Recording</h2>
+        <div class="row"><span class="label"><span>Stop counting when idle</span><span class="small muted">No keyboard or mouse input</span></span>
+          <select data-change="idle" aria-label="Idle after">${[1, 2, 5, 10].map((m) => `<option value="${m}" ${m === t.idleMinutes ? 'selected' : ''}>After ${m} minute${m === 1 ? '' : 's'}</option>`).join('')}</select></div>
+        <div class="row"><span class="label"><span>Count video and calls while idle</span><span class="small muted">When an app keeps the display awake.</span></span>${sw('Count video and calls while idle', t.countMedia, 'count-media')}</div>
+        <div class="row"><span class="label"><span>Start at login</span><span class="small muted">Keeps tracking in the menu bar without opening the window.</span></span>${sw('Start at login', t.startAtLogin, 'login')}</div>
+      </section>
+      <section class="card flush"><h2>Never track</h2>
+        <div class="row"><span class="small muted">Time in these is recorded as “Excluded”, with no name. Private browser windows are never tracked.</span></div>
+        ${t.excludedApps.map((/** @type {Json} */ a) => `<div class="row"><span class="label"><span>${esc(a.name)}</span><span class="small muted">App</span></span><button class="btn" data-act="include-app" data-id="${esc(a.identifier)}">Remove</button></div>`).join('')}
+        ${t.excludedDomains.map((/** @type {string} */ d) => `<div class="row"><span class="label"><span>${esc(d)}</span><span class="small muted">Website</span></span><button class="btn" data-act="include-domain" data-domain="${esc(d)}">Remove</button></div>`).join('')}
+        <div class="row"><select data-change="exclude-app" aria-label="Exclude an app"><option value="">Exclude an app used today…</option>${recent.map((/** @type {Json} */ a) => `<option value="${esc(a.identifier)}">${esc(a.name)}</option>`).join('')}</select>
+          <form data-form="exclude-domain" style="display:flex;gap:6px"><input type="text" name="domain" placeholder="example.com" aria-label="Exclude a website" /><button class="btn" type="submit">Add site</button></form></div>
+      </section>
+    </div>
+    <section class="card flush"><div class="row"><span class="label"><span>This Mac's data</span><span class="small muted">Stored on this Mac and in your sync folder. Exported notes are yours and are never deleted.</span></span>
+      <span style="display:flex;gap:8px"><button class="btn" data-act="open-data">Show raw files</button>${
+        ui.confirmDelete
+          ? `<button class="btn danger" data-act="delete-data">Delete everything recorded on this Mac</button><button class="btn" data-act="cancel-delete">Cancel</button>`
+          : `<button class="btn danger" data-act="ask-delete">Delete this Mac's data</button>`
+      }</span></div></section>
+  </div>`;
+}
+
+// ---------- Goals & nudges ----------
+
+/** @param {number|null} m */
+const goalOptions = (m) =>
+  [null, 30, 60, 90, 120, 180, 240, 300, 360, 480]
+    .map(
+      (v) =>
+        `<option value="${v ?? ''}" ${v === m ? 'selected' : ''}>${v === null ? 'No goal' : `${Math.floor(v / 60) ? `${Math.floor(v / 60)}h` : ''}${v % 60 ? ` ${v % 60}m` : ''}`.trim()}</option>`,
+    )
+    .join('');
+
+function nudgesPage() {
+  const n = ui.state.nudges;
+  const paused = ui.state.tracking.pausedUntil && ui.state.tracking.pausedUntil > Date.now();
+  const set = Object.entries(n.goals.categories);
+  const free = n.categories.filter((/** @type {string} */ c) => !(c in n.goals.categories));
+  return `<div class="page">
+    <div class="head"><div><h1>Goals &amp; nudges</h1><p class="lead">Gentle notifications about your time on every device. Off until you turn them on.</p></div></div>
+    ${paused ? '<div class="note small">Tracking is paused, so no goal alerts or summaries are sent until it resumes.</div>' : ''}
+    ${n.notifyError ? `<div class="warn small">${esc(n.notifyError)} Allow notifications for screentime.md in System Settings › Notifications.</div>` : ''}
+    <div class="grid">
+      <section class="card flush" data-testid="weekly-card"><h2>Weekly summary</h2>
+        <div class="row"><span class="label"><span>Weekly summary</span><span class="small muted">Monday at 9:00 (or when this Mac is next on): last week's daily average across all devices, the change from the week before and where the time went.</span></span>${sw('Weekly summary', n.weekly, 'weekly', 'data-testid="weekly-toggle"')}</div>
+        <div class="row"><span class="label"><span>Preview</span><span class="small muted" data-testid="weekly-preview">${ui.weekly ? `<strong data-testid="weekly-preview-title">${esc(ui.weekly.title)}</strong> · ${esc(ui.weekly.body)}` : 'See what last week’s summary says.'}</span></span><button class="btn" data-act="weekly-preview" data-testid="weekly-preview-btn">Preview</button></div>
+      </section>
+      <section class="card flush" data-testid="goals-card"><h2>Daily goals</h2>
+        <div class="row"><span class="small muted">One alert as you near a goal (80%) and one when you pass it, at most once a day each. Counts every device.</span></div>
+        <div class="row"><span class="label"><span>All screen time</span></span><select data-change="goal-daily" aria-label="Daily goal" data-testid="goal-daily">${goalOptions(n.goals.dailyMinutes)}</select></div>
+        ${set.map(([name, m]) => `<div class="row" data-testid="goal-category" data-name="${esc(name)}"><span class="label"><span>${esc(name)}</span><span class="small muted">Category</span></span><select data-change="goal-category" data-name="${esc(name)}" aria-label="${esc(name)} goal">${goalOptions(/** @type {number} */ (m))}</select></div>`).join('')}
+        ${free.length ? `<div class="row stack"><span class="label"><span>Add a category goal</span><span class="small muted">Starts at 1 hour; change it above.</span></span><span class="chips">${free.map((/** @type {string} */ c) => `<button class="pill" data-act="goal-add" data-name="${esc(c)}" data-testid="goal-add-${esc(c.toLowerCase().replace(/[^a-z]+/g, '-'))}">+ ${esc(c)}</button>`).join('')}</span></div>` : ''}
+      </section>
+    </div>
+    <section class="card" data-testid="goal-progress"><h2>Today</h2>${
+      ui.progress.length
+        ? ui.progress
+            .map(
+              (/** @type {Json} */ g) =>
+                `<div class="list-item bar-item" data-testid="goal-row" data-state="${esc(g.state)}"><span class="what"><span>${esc(g.label)}</span><span class="share ${g.state}"><i data-share="${Math.min(1, g.pct / 100)}"></i></span></span><span class="num">${esc(g.time)} of ${esc(g.limit)}</span></div>`,
+            )
+            .join('')
+        : '<p class="muted small">Set a goal to see today’s progress.</p>'
+    }</section>
+  </div>`;
+}
+
+// ---------- Pro ----------
+
+function proPage() {
+  const s = ui.state;
+  const e = s.entitlement;
+  const p = s.purchases;
+  const price = (/** @type {string} */ plan) => p.products[p.ids[plan]]?.price ?? '';
+  const rows = [
+    ['Today, trends and every device', '✓', '✓'],
+    ['Exports', '1 to try', 'Unlimited'],
+    ['Daily or weekly schedule', '—', '✓'],
+    ['JSON and CSV', 'Markdown', '✓'],
+    ['Browser extension', '✓ free', '✓'],
+  ];
+  const status = e.pro
+    ? `<section class="card" style="background:var(--ok-soft)"><h2 style="color:var(--ok)">Pro${e.plan ? ` · ${esc(e.plan[0].toUpperCase() + e.plan.slice(1))}` : ''}</h2><p class="small">Scheduled exports, every format and unlimited exports are on.${e.plan === 'lifetime' ? ' Yours for good.' : ' Manage your subscription in System Settings › Apple Account › Subscriptions.'}</p></section>`
+    : '';
+  const plans = [
+    ['yearly', 'Yearly', `${s.trialDays} days free, then billed yearly`],
+    ['weekly', 'Weekly', `${s.trialDays} days free, then billed weekly`],
+    ['lifetime', 'Lifetime', 'Pay once, keep Pro forever'],
+  ];
+  return `<div class="page">
+    <div class="head"><div><div class="eyebrow">screentime.md Pro</div><h1>Your screen time, kept every day</h1><p class="lead">One purchase covers your iPhone and this Mac.</p></div></div>
+    ${status}
+    <section class="card"><div class="compare"><div></div><div class="c muted">Free</div><div class="c" style="color:var(--accent)">Pro</div>${rows
+      .map(
+        ([l, f, pr]) =>
+          `<div>${l}</div><div class="c muted">${f}</div><div class="c" style="font-weight:600;color:var(--accent)">${pr}</div>`,
+      )
+      .join('')}</div></section>
+    ${
+      e.pro && e.plan === 'lifetime'
+        ? ''
+        : `<section class="card"><h2>Plans</h2><div class="plans">${plans
+            .map(
+              ([k, name, sub]) =>
+                `<div class="row" style="border:1px solid var(--border);border-radius:12px"><span class="label"><span>${name}</span><span class="small muted">${sub}</span></span><span style="display:flex;gap:10px;align-items:center"><span class="num">${esc(price(String(k)))}</span><button class="btn ${k === 'yearly' ? 'primary' : ''}" data-act="buy" data-plan="${k}" ${p.available ? '' : 'disabled'}>${k === 'lifetime' ? 'Buy' : k === 'yearly' ? 'Start free trial' : 'Subscribe'}</button></span></div>`,
+            )
+            .join('')}</div>
+          ${p.available ? '' : `<p class="small muted">Purchases work in the Mac App Store version of screentime.md.</p>`}
+          ${p.error ? `<div class="warn small">${esc(p.error)}</div>` : ''}
+          <div><button class="btn" data-act="restore" ${p.available ? '' : 'disabled'}>Restore purchases</button></div></section>`
+    }
+  </div>`;
+}
+
+// ---------- Rendering and events ----------
+
+function focusRename() {
+  const input = main.querySelector('[data-form="rename"] input');
+  if (input instanceof HTMLInputElement) input.focus();
+}
+
+async function load() {
+  // Page data first: reading the folder updates what the state reports (downloads, problems).
+  if (ui.page === 'devices' || ui.page === 'export') ui.devices = await api.devices();
+  if (ui.page === 'devices') ui.viewOnly = await api.viewOnlyPhones().catch(() => []);
+  ui.state = await api.state();
+  if (ui.page === 'overview' && ui.span === 1) ui.overview = await api.overview(ui.date);
+  if (ui.page === 'overview' && ui.span > 1)
+    ui.period = await api.period(ui.date, ui.span, ui.filter);
+  if (ui.page === 'sessions') ui.sessions = await api.sessions(ui.date);
+  if (ui.page === 'export') ui.preview = await api.preview();
+  if (ui.page === 'tracking') ui.recent = await api.recentApps();
+  if (ui.page === 'nudges') ui.progress = await api.goalProgress();
+}
+
+function render() {
+  if (!ui.state) return;
+  const pages = /** @type {Record<string,()=>string>} */ ({
+    overview: overviewPage,
+    sessions: sessionsPage,
+    devices: devicesPage,
+    export: exportPage,
+    tracking: trackingPage,
+    nudges: nudgesPage,
+    pro: proPage,
+  });
+  const keep =
+    document.activeElement instanceof HTMLInputElement
+      ? document.activeElement.dataset.change
+      : null;
+  main.innerHTML = (pages[ui.page] ?? overviewPage)();
+  placeBars();
+  void fillIcons();
+  for (const a of document.querySelectorAll('[data-nav]'))
+    (a.toggleAttribute('aria-current', a.getAttribute('data-nav') === ui.page),
+      a.setAttribute('aria-current', a.getAttribute('data-nav') === ui.page ? 'page' : 'false'));
+  const s = ui.state;
+  const problem = s.sync.folder && s.sync.health.state !== 'ok' && s.sync.health.state !== 'none';
+  syncEl.innerHTML = !s.sync.folder
+    ? `<strong><span class="dot off"></span>This Mac only</strong><span class="muted">Set up sync</span>`
+    : problem
+      ? `<strong><span class="dot warn"></span>Sync folder problem</strong><span class="muted">${esc(s.sync.folder.path.split('/').pop())}</span>`
+      : `<strong><span class="dot"></span>Syncing</strong><span class="muted">${s.sync.downloading ? `${s.sync.downloading} downloading from iCloud` : esc(s.sync.folder.path.split('/').pop())}</span>`;
+  if (keep)
+    /** @type {HTMLElement|null} */ (main.querySelector(`[data-change="${keep}"]`))?.focus();
+}
+
+/** Fetch the icons this page shows that aren't known yet, then put them in place without a
+ * redraw. Apps the helper can't find keep their letter. */
+async function fillIcons() {
+  const wanted = [
+    ...new Set(
+      [...main.querySelectorAll('[data-icon]')].map((el) => el.getAttribute('data-icon') ?? ''),
+    ),
+  ].filter((id) => id && !ui.icons.has(id));
+  if (wanted.length) {
+    const found = /** @type {Record<string,string|null>} */ (
+      await api.icons(wanted).catch(() => ({}))
+    );
+    for (const id of wanted) ui.icons.set(id, found[id] ?? null);
+  }
+  for (const el of main.querySelectorAll('[data-icon]')) {
+    const src = ui.icons.get(el.getAttribute('data-icon') ?? '');
+    if (!src || el.querySelector('img')) continue;
+    const img = document.createElement('img');
+    img.alt = '';
+    img.src = src;
+    el.replaceChildren(img);
+  }
+}
+
+async function refresh() {
+  try {
+    await load();
+    render();
+  } catch (error) {
+    toast(error instanceof Error ? error.message : 'Something went wrong.');
+  }
+}
+
+/** @param {Promise<unknown>} work @param {string} [ok] */
+async function run(work, ok) {
+  try {
+    await work;
+    if (ok) toast(ok);
+  } catch (error) {
+    toast(
+      String(error instanceof Error ? error.message : error).replace(
+        /^Error invoking remote method '[^']+': (Error: )?/,
+        '',
+      ),
+    );
+  }
+  await refresh();
+}
+
+/** @param {Record<string,unknown>} action @param {string} [ok] */
+const act = (action, ok) => run(api.act(action), ok);
+
+document.addEventListener('click', (event) => {
+  const el = /** @type {HTMLElement|null} */ (
+    /** @type {HTMLElement} */ (event.target).closest('[data-act]')
+  );
+  if (!el || el.hasAttribute('disabled')) return;
+  const d = el.dataset;
+  const s = ui.state;
+  switch (d.act) {
+    case 'filter':
+      ui.filter = d.key ?? 'all';
+      return ui.span > 1 ? void refresh() : render();
+    case 'day': {
+      const step = ui.page === 'overview' ? ui.span : 1;
+      ui.date = d.n === '0' ? today() : shift(ui.date, Number(d.n) * step);
+      if (ui.date > today()) ui.date = today();
+      ui.sessionLimit = 200;
+      return void refresh();
+    }
+    case 'span':
+      ui.span = Number(d.n) || 1;
+      return void refresh();
+    case 'open-day':
+      ui.span = 1;
+      ui.date = d.date ?? today();
+      return void refresh();
+    case 'session-app':
+      ui.sessionApp = d.id || null;
+      ui.sessionLimit = 200;
+      return render();
+    case 'more-sessions':
+      ui.sessionLimit += 200;
+      return render();
+    case 'sync-folder':
+      return void run(api.chooseSyncFolder());
+    case 'icloud-folder':
+      return void run(api.chooseICloudFolder());
+    case 'check-folder':
+      return void run(api.checkSyncFolder());
+    case 'rename':
+      ui.renaming = d.id ?? null;
+      render();
+      return focusRename();
+    case 'rename-cancel':
+      ui.renaming = null;
+      return render();
+    case 'goal-add':
+      return void act({ type: 'goalCategory', name: d.name, minutes: 60 });
+    case 'weekly':
+      return void act({ type: 'weeklySummary', on: !s.nudges.weekly });
+    case 'weekly-preview':
+      return void api.weeklyPreview().then((/** @type {Json} */ w) => {
+        ui.weekly = w;
+        render();
+      });
+    case 'export-folder':
+      return void run(api.chooseExportFolder());
+    case 'open-export':
+      return void run(api.openExportFolder());
+    case 'duplicates':
+      return void act({ type: 'duplicates', mode: d.mode });
+    case 'pair':
+      return void api.pair().then((/** @type {Json} */ p) => {
+        ui.pairing = p;
+        render();
+      });
+    case 'forget-browser':
+      return void run(
+        api.forgetBrowser(d.id, d.delete === '1'),
+        d.delete ? 'Browser unpaired and its data deleted.' : 'Browser unpaired.',
+      );
+    case 'layout':
+      return void act({ type: 'exportLayout', layout: d.layout });
+    case 'include-device': {
+      const ids = ui.devices.map((/** @type {Json} */ x) => x.info.id);
+      const current = s.export.devices ?? ids;
+      const next = current.includes(d.id)
+        ? current.filter((/** @type {string} */ x) => x !== d.id)
+        : [...current, d.id];
+      return void act({ type: 'exportDevices', devices: next.length === ids.length ? null : next });
+    }
+    case 'format':
+      return void act({
+        type: 'exportFormat',
+        format: d.format,
+        on: !s.export.formats[d.format ?? ''],
+      });
+    case 'conflict':
+      return void act({ type: 'exportConflict', mode: d.mode });
+    case 'sched-toggle':
+      return void act({
+        type: 'schedule',
+        patch: { [d.key ?? '']: !s.export.schedule[d.key ?? ''] },
+      });
+    case 'sched':
+      return void act({ type: 'schedule', patch: { [d.key ?? '']: d.value } });
+    case 'runs-here':
+      return void act({ type: 'runsHere', on: !s.export.runsHere });
+    case 'export-now':
+      return void run(
+        api.exportNow().then((/** @type {Json[]} */ runs) => {
+          const r = runs[0];
+          if (r && !r.ok) throw new Error(r.message);
+        }),
+        'Exported yesterday.',
+      );
+    case 'pause':
+      return void act(
+        { type: 'pause', minutes: Number(d.minutes) },
+        Number(d.minutes) ? 'Paused for 1 hour.' : 'Tracking resumed.',
+      );
+    case 'count-media':
+      return void act({ type: 'countMedia', on: !s.tracking.countMedia });
+    case 'login':
+      return void act({ type: 'startAtLogin', on: !s.tracking.startAtLogin });
+    case 'include-app':
+      return void act({ type: 'includeApp', identifier: d.id });
+    case 'include-domain':
+      return void act({ type: 'includeDomain', domain: d.domain });
+    case 'open-data':
+      return void run(api.openData());
+    case 'ask-delete':
+      ui.confirmDelete = true;
+      return render();
+    case 'cancel-delete':
+      ui.confirmDelete = false;
+      return render();
+    case 'delete-data':
+      ui.confirmDelete = false;
+      return void run(api.deleteData(), "This Mac's recorded data was deleted.");
+    case 'buy':
+      return void run(api.buy(d.plan));
+    case 'restore':
+      return void run(api.restore(), 'Checking the App Store…');
+  }
+});
+
+document.addEventListener('change', (event) => {
+  const el = /** @type {HTMLInputElement|HTMLSelectElement} */ (event.target);
+  const kind = el.dataset?.change;
+  if (!kind) return;
+  if (kind === 'device-name') return void act({ type: 'deviceName', name: el.value });
+  if (kind === 'subfolder') return void act({ type: 'exportSubfolder', name: el.value });
+  if (kind === 'idle') return void act({ type: 'idle', minutes: Number(el.value) });
+  if (kind === 'weekday')
+    return void act({ type: 'schedule', patch: { weekday: Number(el.value) } });
+  if (kind === 'time') {
+    const [h = 0, m = 0] = el.value.split(':').map(Number);
+    return void act({ type: 'schedule', patch: { minuteOfDay: h * 60 + m } });
+  }
+  if (kind === 'goal-daily')
+    return void act({ type: 'goalDaily', minutes: el.value ? Number(el.value) : null });
+  if (kind === 'goal-category')
+    return void act({
+      type: 'goalCategory',
+      name: el.dataset.name,
+      minutes: el.value ? Number(el.value) : null,
+    });
+  if (kind === 'exclude-app' && el.value) {
+    const app = ui.recent.find((/** @type {Json} */ a) => a.identifier === el.value);
+    return void act(
+      { type: 'excludeApp', identifier: el.value, name: app?.name ?? el.value },
+      'App excluded.',
+    );
+  }
+});
+
+document.addEventListener('submit', (event) => {
+  const form = /** @type {HTMLFormElement} */ (event.target);
+  if (form.dataset.form === 'rename') {
+    event.preventDefault();
+    const input = /** @type {HTMLInputElement} */ (form.elements.namedItem('name'));
+    const id = form.dataset.id;
+    ui.renaming = null;
+    return void run(
+      api.rename(id, input.value),
+      input.value.trim() ? 'Name saved.' : 'Name cleared.',
+    );
+  }
+  if (form.dataset.form !== 'exclude-domain') return;
+  event.preventDefault();
+  const input = /** @type {HTMLInputElement} */ (form.elements.namedItem('domain'));
+  void act({ type: 'excludeDomain', domain: input.value }, 'Website excluded.');
+});
+
+function route() {
+  const page = location.hash.replace('#', '') || 'overview';
+  ui.page = ['overview', 'sessions', 'devices', 'export', 'tracking', 'nudges', 'pro'].includes(
+    page,
+  )
+    ? page
+    : 'overview';
+  ui.preview = null;
+  main.scrollTop = 0;
+  void refresh();
+  main.focus();
+}
+window.addEventListener('hashchange', route);
+api.onChanged((/** @type {Json} */ detail) => {
+  if (detail?.paired) {
+    ui.pairing = null;
+    toast(`${detail.paired} is paired.`);
+  }
+  // Don't redraw under the user's typing.
+  if (document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'text')
+    return;
+  void refresh();
+});
+route();

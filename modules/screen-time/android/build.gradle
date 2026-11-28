@@ -1,0 +1,10 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'md.screentime.usage'
+version = '1.0.0'
+android {
+  namespace 'md.screentime.usage'
+  defaultConfig { versionCode 1; versionName '1.0.0' }
+}

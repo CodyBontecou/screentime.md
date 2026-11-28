@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>screentime.md</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <div class="shell">
+      <nav class="side" aria-label="Sections">
+        <div class="brand">
+          <span class="mark" aria-hidden="true">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+            >
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="M12 7v5l3 2"></path>
+            </svg>
+          </span>
+          <span>screentime.md</span>
+        </div>
+        <a href="#overview" data-nav="overview" data-testid="nav-overview">Overview</a>
+        <a href="#sessions" data-nav="sessions" data-testid="nav-sessions">Sessions</a>
+        <a href="#devices" data-nav="devices" data-testid="nav-devices">Devices &amp; sync</a>
+        <a href="#export" data-nav="export">Export</a>
+        <a href="#tracking" data-nav="tracking">Tracking &amp; privacy</a>
+        <a href="#nudges" data-nav="nudges" data-testid="nav-nudges">Goals &amp; nudges</a>
+        <a href="#pro" data-nav="pro">Pro</a>
+        <div class="grow"></div>
+        <a href="#devices" class="sync-status" id="sync-status"></a>
+      </nav>
+      <main id="main" tabindex="-1"></main>
+    </div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

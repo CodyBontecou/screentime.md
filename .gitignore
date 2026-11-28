@@ -1,0 +1,18 @@
+node_modules/
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+# Native directories are generated from app.json by `expo prebuild`.
+/ios
+/android
+.kotlin/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+.metro-health-check*
+npm-debug.*
+.DS_Store
+.derived/

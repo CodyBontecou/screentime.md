@@ -1,0 +1,49 @@
+# Name an app that Screen Time reports only by bundle ID, on an iPhone that shares the sync folder,
+# so the name reaches the other devices (the Mac side: desktop-real-names-from-phone).
+#
+# Prerequisites:
+#   - Device build of tech.isolated.screentime with a sync folder whose other devices reported
+#     com.thumble.ios this week, outside the top five apps (owner's real data on 2026-11-27).
+#   - Works whether or not the app already has a name: the field starts empty (the current name is
+#     only its placeholder), so the typed name is exactly the new one. Ends named "Thumble".
+#   - Run: argent e2e run phone13-name-app-roundtrip --platform ios --device <iPhone udid>
+# Side effects: sets the name on this phone and writes settings/<this phone>.json into the sync
+#   folder (iCloud), which every device then shows.
+# Notes:
+#   - The Trends tab is tapped by id. While recording, the recorder resolved that tap to `hour-8`:
+#     Today's hour bars scroll underneath the tab bar and their frames overlap it. The tap landed on
+#     the tab (Trends opened), so the id is the element that received it.
+#   - The name is typed as "T" then "humble": on a physical iPhone the character right after a
+#     capital is dropped while the keyboard leaves shift ("Thumble" arrived as "Tumble").
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Launch. Open Trends and find com.thumble.ios under Name your apps
+  - launch: tech.isolated.screentime
+  - await: { visible: { id: view-all }, timeout: 30000 }
+  - await: { idle: true }
+  - tap: { id: tab-trends }
+  - await: { visible: { id: screen-trends }, timeout: 30000 }
+  - await: { idle: true }
+  - scroll-to:
+      target: { id: name-com.thumble.ios }
+  - await: { idle: true }
+  - echo: Open the name screen for com.thumble.ios and name it Thumble
+  - tap: { id: name-com.thumble.ios }
+  - await: { text: { in: { id: name-app-id }, equals: com.thumble.ios } }
+  - await: { idle: true }
+  - tap: { id: name-app-input }
+  - tool: keyboard
+    args:
+      text: T
+  - tool: keyboard
+    args:
+      text: humble
+  # The field reads as its label plus its value.
+  - await: { text: { in: { id: name-app-input }, equals: App name Thumble } }
+  - tap: { id: name-app-save }
+  - echo: Back on Trends. Expect the row to carry the new name
+  - await: { visible: { id: screen-trends } }
+  - await: { idle: true }

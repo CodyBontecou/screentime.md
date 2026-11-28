@@ -1,0 +1,280 @@
+import { siteName } from './names.js';
+
+/** One category vocabulary for every device: Apple's Screen Time categories. iOS reports them
+ * itself; Mac apps (exact sessions) and browser sites get one from the lists below, else Other. */
+export const categories = /** @type {const} */ ([
+  'Social',
+  'Entertainment',
+  'Games',
+  'Productivity & Finance',
+  'Information & Reading',
+  'Creativity',
+  'Education',
+  'Health & Fitness',
+  'Shopping & Food',
+  'Travel',
+  'Utilities',
+  'Other',
+]);
+
+/** Apps known by bundle id (Mac and iOS) or by lower-case name. */
+const apps = /** @type {Record<string,(typeof categories)[number]>} */ ({
+  // Social & messaging
+  'com.tinyspeck.slackmacgap': 'Social',
+  'com.hnc.discord': 'Social',
+  'com.hammerandchisel.discord': 'Social',
+  'net.whatsapp.whatsapp': 'Social',
+  'desktop.whatsapp': 'Social',
+  'ru.keepcoder.telegram': 'Social',
+  'com.apple.mobilesms': 'Social',
+  'com.apple.ichat': 'Social',
+  'com.apple.facetime': 'Social',
+  'us.zoom.xos': 'Social',
+  'com.microsoft.teams2': 'Social',
+  'com.burbn.instagram': 'Social',
+  'com.atebits.tweetie2': 'Social',
+  'com.reddit.reddit': 'Social',
+  'com.facebook.facebook': 'Social',
+  'org.whispersystems.signal-desktop': 'Social',
+  slack: 'Social',
+  discord: 'Social',
+  whatsapp: 'Social',
+  telegram: 'Social',
+  messages: 'Social',
+  facetime: 'Social',
+  zoom: 'Social',
+  'zoom.us': 'Social',
+  'microsoft teams': 'Social',
+  signal: 'Social',
+  reddit: 'Social',
+  instagram: 'Social',
+  x: 'Social',
+  // Entertainment
+  'com.spotify.client': 'Entertainment',
+  'com.apple.music': 'Entertainment',
+  'com.apple.tv': 'Entertainment',
+  'com.apple.podcasts': 'Entertainment',
+  'com.netflix.netflix': 'Entertainment',
+  'com.google.ios.youtube': 'Entertainment',
+  'com.google.ios.youtubemusic': 'Entertainment',
+  'tv.twitch': 'Entertainment',
+  'com.colliderli.iina': 'Entertainment',
+  'org.videolan.vlc': 'Entertainment',
+  spotify: 'Entertainment',
+  music: 'Entertainment',
+  tv: 'Entertainment',
+  podcasts: 'Entertainment',
+  netflix: 'Entertainment',
+  youtube: 'Entertainment',
+  'youtube music': 'Entertainment',
+  twitch: 'Entertainment',
+  iina: 'Entertainment',
+  vlc: 'Entertainment',
+  // Games
+  'com.valvesoftware.steam': 'Games',
+  steam: 'Games',
+  // Productivity & Finance
+  'com.apple.dt.xcode': 'Productivity & Finance',
+  'com.microsoft.vscode': 'Productivity & Finance',
+  'com.todesktop.230313mzl4w4u92': 'Productivity & Finance',
+  'com.apple.terminal': 'Productivity & Finance',
+  'com.googlecode.iterm2': 'Productivity & Finance',
+  'dev.warp.warp-stable': 'Productivity & Finance',
+  'com.mitchellh.ghostty': 'Productivity & Finance',
+  'md.obsidian': 'Productivity & Finance',
+  'com.apple.mail': 'Productivity & Finance',
+  'com.apple.mobilemail': 'Productivity & Finance',
+  'com.apple.ical': 'Productivity & Finance',
+  'com.apple.notes': 'Productivity & Finance',
+  'com.apple.reminders': 'Productivity & Finance',
+  'com.apple.finder': 'Productivity & Finance',
+  'com.apple.iwork.pages': 'Productivity & Finance',
+  'com.apple.iwork.numbers': 'Productivity & Finance',
+  'com.apple.iwork.keynote': 'Productivity & Finance',
+  'com.microsoft.word': 'Productivity & Finance',
+  'com.microsoft.excel': 'Productivity & Finance',
+  'com.microsoft.powerpoint': 'Productivity & Finance',
+  'com.microsoft.outlook': 'Productivity & Finance',
+  'notion.id': 'Productivity & Finance',
+  'com.linear': 'Productivity & Finance',
+  'com.figma.desktop': 'Creativity',
+  'com.anthropic.claudefordesktop': 'Productivity & Finance',
+  'com.openai.chat': 'Productivity & Finance',
+  xcode: 'Productivity & Finance',
+  code: 'Productivity & Finance',
+  'visual studio code': 'Productivity & Finance',
+  cursor: 'Productivity & Finance',
+  terminal: 'Productivity & Finance',
+  iterm2: 'Productivity & Finance',
+  warp: 'Productivity & Finance',
+  ghostty: 'Productivity & Finance',
+  obsidian: 'Productivity & Finance',
+  mail: 'Productivity & Finance',
+  calendar: 'Productivity & Finance',
+  notes: 'Productivity & Finance',
+  reminders: 'Productivity & Finance',
+  finder: 'Productivity & Finance',
+  pages: 'Productivity & Finance',
+  numbers: 'Productivity & Finance',
+  keynote: 'Productivity & Finance',
+  'microsoft word': 'Productivity & Finance',
+  'microsoft excel': 'Productivity & Finance',
+  'microsoft outlook': 'Productivity & Finance',
+  notion: 'Productivity & Finance',
+  linear: 'Productivity & Finance',
+  claude: 'Productivity & Finance',
+  chatgpt: 'Productivity & Finance',
+  // Creativity
+  'com.apple.photos': 'Creativity',
+  'com.apple.finalcut': 'Creativity',
+  'com.apple.logic10': 'Creativity',
+  'com.adobe.photoshop': 'Creativity',
+  'com.bohemiancoding.sketch3': 'Creativity',
+  figma: 'Creativity',
+  photos: 'Creativity',
+  'final cut pro': 'Creativity',
+  'logic pro': 'Creativity',
+  sketch: 'Creativity',
+  // Information & Reading
+  'com.apple.ibooks': 'Information & Reading',
+  'com.apple.news': 'Information & Reading',
+  'com.apple.safari': 'Information & Reading',
+  'com.apple.mobilesafari': 'Information & Reading',
+  'com.google.chrome': 'Information & Reading',
+  'org.mozilla.firefox': 'Information & Reading',
+  'company.thebrowser.browser': 'Information & Reading',
+  'com.microsoft.edgemac': 'Information & Reading',
+  'com.brave.browser': 'Information & Reading',
+  books: 'Information & Reading',
+  news: 'Information & Reading',
+  safari: 'Information & Reading',
+  'google chrome': 'Information & Reading',
+  chrome: 'Information & Reading',
+  firefox: 'Information & Reading',
+  arc: 'Information & Reading',
+  'microsoft edge': 'Information & Reading',
+  'brave browser': 'Information & Reading',
+  // Utilities
+  'com.apple.systempreferences': 'Utilities',
+  'com.apple.preferences': 'Utilities',
+  'com.apple.activitymonitor': 'Utilities',
+  'com.1password.1password': 'Utilities',
+  'system settings': 'Utilities',
+  settings: 'Utilities',
+  'activity monitor': 'Utilities',
+  '1password': 'Utilities',
+  // Health & Fitness
+  'com.apple.health': 'Health & Fitness',
+  'com.apple.bridge': 'Health & Fitness',
+  'com.codybontecou.obsidianhealth': 'Health & Fitness',
+  // Education
+  'com.duolingo.duolingomobile': 'Education',
+  duolingo: 'Education',
+  // Travel
+  'com.apple.maps': 'Travel',
+  'com.google.maps': 'Travel',
+  maps: 'Travel',
+  'google maps': 'Travel',
+  // Shopping & Food
+  'com.amazon.amazon': 'Shopping & Food',
+  amazon: 'Shopping & Food',
+});
+
+/** Sites by registrable domain (subdomains match too). */
+const sites = /** @type {Record<string,(typeof categories)[number]>} */ ({
+  'reddit.com': 'Social',
+  'x.com': 'Social',
+  'twitter.com': 'Social',
+  'facebook.com': 'Social',
+  'instagram.com': 'Social',
+  'linkedin.com': 'Social',
+  'threads.net': 'Social',
+  'bsky.app': 'Social',
+  'mastodon.social': 'Social',
+  'tiktok.com': 'Social',
+  'discord.com': 'Social',
+  'web.whatsapp.com': 'Social',
+  'messenger.com': 'Social',
+  'youtube.com': 'Entertainment',
+  'youtu.be': 'Entertainment',
+  'netflix.com': 'Entertainment',
+  'twitch.tv': 'Entertainment',
+  'spotify.com': 'Entertainment',
+  'primevideo.com': 'Entertainment',
+  'disneyplus.com': 'Entertainment',
+  'hulu.com': 'Entertainment',
+  'max.com': 'Entertainment',
+  'crunchyroll.com': 'Entertainment',
+  'github.com': 'Productivity & Finance',
+  'gitlab.com': 'Productivity & Finance',
+  'stackoverflow.com': 'Productivity & Finance',
+  'docs.google.com': 'Productivity & Finance',
+  'drive.google.com': 'Productivity & Finance',
+  'mail.google.com': 'Productivity & Finance',
+  'calendar.google.com': 'Productivity & Finance',
+  'notion.so': 'Productivity & Finance',
+  'linear.app': 'Productivity & Finance',
+  'figma.com': 'Creativity',
+  'claude.ai': 'Productivity & Finance',
+  'chatgpt.com': 'Productivity & Finance',
+  'chat.openai.com': 'Productivity & Finance',
+  'vercel.com': 'Productivity & Finance',
+  'cloudflare.com': 'Productivity & Finance',
+  'appstoreconnect.apple.com': 'Productivity & Finance',
+  'developer.apple.com': 'Productivity & Finance',
+  'news.ycombinator.com': 'Information & Reading',
+  'wikipedia.org': 'Information & Reading',
+  'medium.com': 'Information & Reading',
+  'substack.com': 'Information & Reading',
+  'nytimes.com': 'Information & Reading',
+  'theverge.com': 'Information & Reading',
+  'bbc.com': 'Information & Reading',
+  'bbc.co.uk': 'Information & Reading',
+  'cnn.com': 'Information & Reading',
+  'theguardian.com': 'Information & Reading',
+  'google.com': 'Utilities',
+  'duckduckgo.com': 'Utilities',
+  'bing.com': 'Utilities',
+  'amazon.com': 'Shopping & Food',
+  'ebay.com': 'Shopping & Food',
+  'etsy.com': 'Shopping & Food',
+  'airbnb.com': 'Travel',
+  'booking.com': 'Travel',
+  'maps.google.com': 'Travel',
+  'duolingo.com': 'Education',
+  'coursera.org': 'Education',
+  'khanacademy.org': 'Education',
+  'steampowered.com': 'Games',
+  'chess.com': 'Games',
+  'lichess.org': 'Games',
+});
+
+/** Normalize a category the OS reported (English Screen Time names, any case). Unknown labels
+ * (other languages) pass through unchanged rather than being guessed. @param {string} label */
+function canonical(label) {
+  const l = label.trim().toLowerCase();
+  if (!l) return '';
+  const hit = categories.find((c) => c.toLowerCase() === l);
+  if (hit) return hit;
+  if (l === 'productivity' || l === 'finance') return 'Productivity & Finance';
+  if (l === 'reading' || l === 'news' || l === 'information') return 'Information & Reading';
+  if (l === 'social networking') return 'Social';
+  return label.trim();
+}
+
+/** The category of one usage row. The OS label wins; otherwise the app/site lists; else Other.
+ * @param {{identifier:string,name:string,category?:string,type:string}} row */
+export function categoryFor(row) {
+  const os = canonical(row.category ?? '');
+  if (os) return os;
+  if (row.type === 'websites') {
+    const d = siteName(row.identifier);
+    const parts = d.split('.');
+    for (let i = 0; i < parts.length - 1; i++) {
+      const hit = sites[parts.slice(i).join('.')];
+      if (hit) return hit;
+    }
+    return 'Other';
+  }
+  return apps[row.identifier.toLowerCase()] ?? apps[row.name.trim().toLowerCase()] ?? 'Other';
+}

@@ -1,0 +1,47 @@
+# Mac App Store build: `npm run dist:mas` (needs your Apple Distribution and Mac Installer
+# Distribution certificates and build/embedded.provisionprofile from App Store Connect).
+# Local unsigned build for testing: `npm run dist:dev`.
+appId: tech.isolated.screentime # same as the iPhone app, for Universal Purchase
+productName: screentime.md
+copyright: Copyright © 2026 Cody Bontecou
+directories:
+  output: dist
+  buildResources: build
+files:
+  - package.json
+  - main/**
+  - preload/**
+  - renderer/**
+  - shared/**
+  - '!**/*.map'
+extraResources:
+  - from: build/native/frontmost
+    to: frontmost
+  - from: build/trayTemplate.png
+    to: trayTemplate.png
+  - from: build/trayTemplate@2x.png
+    to: trayTemplate@2x.png
+asar: true
+asarUnpack: []
+mac:
+  category: public.app-category.productivity
+  icon: build/icon.png
+  target:
+    - target: dir
+      arch: [universal]
+  minimumSystemVersion: '12.0'
+  hardenedRuntime: true
+  extendInfo:
+    LSUIElement: false
+    NSHumanReadableCopyright: Copyright © 2026 Cody Bontecou
+mas:
+  type: distribution
+  hardenedRuntime: false
+  entitlements: build/entitlements.mas.plist
+  entitlementsInherit: build/entitlements.mas.inherit.plist
+  provisioningProfile: build/embedded.provisionprofile
+  binaries:
+    - Contents/Resources/frontmost
+  target:
+    - target: mas
+      arch: [universal]

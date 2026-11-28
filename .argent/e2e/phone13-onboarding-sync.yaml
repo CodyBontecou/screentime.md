@@ -1,0 +1,72 @@
+# First run on an iPhone WITHOUT Screen Time data access, joining an existing sync folder.
+#
+# Prerequisites:
+#   - Fresh install of the device build (uninstall first: `xcrun devicectl device uninstall app
+#     --device <udid> tech.isolated.screentime`, then install), so onboarding and the Screen Time
+#     prompt appear. iOS grants this phone approval without data access (not eligible).
+#   - A folder "screentime.md sync" in iCloud Drive, already downloaded on this phone, that other
+#     devices sync to. Run: argent e2e run phone13-onboarding-sync --platform ios --device <udid>
+# Side effects: grants Screen Time approval to the app, sets the sync folder (view only: no day
+#   files are written), declines the trial. Does not save a note.
+# Coordinate exceptions (system UI without stable ids, cannot be changed in app code):
+#   - The Screen Time permission alert's Continue button.
+#   - The search field and the first search result in the document picker (the tree is not
+#     readable while the keyboard is up), and the picker's Open button inside the folder.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Fresh install. Expect onboarding Welcome
+  - launch: tech.isolated.screentime
+  - await: { visible: { id: onboarding-start }, timeout: 15000 }
+  - await: { idle: true }
+  - tap: { id: onboarding-start }
+  - await: { visible: { id: include-apps } }
+  - await: { idle: true }
+  - tap: { id: onboarding-continue }
+  - echo: Screen Time access. Allow, then Continue on the system alert
+  - await: { visible: { id: onboarding-allow } }
+  - await: { idle: true }
+  - tap: { id: onboarding-allow }
+  - wait: 3000
+  # Coordinate: the system Screen Time alert's Continue button.
+  - tap: { x: 0.72, y: 0.627 }
+  - echo: Destination. Keep On this iPhone
+  - await: { visible: { id: dest-documents }, timeout: 15000 }
+  - await: { idle: true }
+  - tap: { id: onboarding-continue }
+  - echo: Sync step. Choose the shared iCloud folder in the system picker
+  - await: { visible: { id: onboarding-sync-choose } }
+  - await: { idle: true }
+  - tap: { id: onboarding-sync-choose }
+  - await: { visible: { id: DOCPicker.actionButton }, timeout: 10000 }
+  - await: { idle: true }
+  - tap: { id: folder.fill }
+  - tap: { id: folder.fill }
+  - tap: { id: DOC.sidebar.item.iCloud Drive }
+  - wait: 2000
+  # Coordinate: the picker's search field (its "Search" text also matches the magnifier image).
+  - tap: { x: 0.45, y: 0.155 }
+  - tool: keyboard
+    args:
+      text: screentime.md sync
+  - wait: 3000
+  # Coordinate: first search result; the tree is unreadable while the keyboard is up.
+  - tap: { x: 0.175, y: 0.29 }
+  - wait: 3000
+  # Coordinate: the picker's Open button inside the folder (tree unreadable there).
+  - tap: { x: 0.86, y: 0.097 }
+  - echo: View-only phone joins the folder. Continue
+  - await: { visible: { id: onboarding-continue }, timeout: 60000 }
+  - await: { idle: true }
+  - tap: { id: onboarding-continue }
+  - echo: First note can't be read on this phone. Continue without saving, decline the trial
+  - await: { visible: { text: Continue without saving }, timeout: 60000 }
+  - await: { idle: true }
+  - tap: { text: Continue without saving }
+  - await: { visible: { id: onboarding-skip-trial } }
+  - await: { idle: true }
+  - tap: { id: onboarding-skip-trial }
+  - echo: Today. Expect the access note
+  - await: { visible: { id: screen-today }, timeout: 15000 }
+  - await: { visible: { text: Review access }, timeout: 15000 }

@@ -1,0 +1,187 @@
+import { categories } from '../shared/core/categories.js';
+import { weekOf, weeklyDue } from './nudges.js';
+
+/** @typedef {import('./store.js').DesktopSettings} DesktopSettings */
+
+const idleChoices = [1, 2, 5, 10];
+const domainPattern = /^[a-z0-9.-]{1,253}$/;
+
+/** @param {unknown} v */
+const bool = (v) => {
+  if (typeof v !== 'boolean') throw new Error('Expected true or false.');
+  return v;
+};
+/** @param {unknown} v @param {number} max */
+const text = (v, max) => {
+  if (typeof v !== 'string' || !v.trim() || v.length > max) throw new Error('Invalid text.');
+  return v.trim();
+};
+/** @param {unknown} v @param {number} min @param {number} max */
+const int = (v, min, max) => {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max)
+    throw new Error('Invalid number.');
+  return v;
+};
+/** @param {unknown} v @param {string[]} options */
+const oneOf = (v, options) => {
+  if (typeof v !== 'string' || !options.includes(v)) throw new Error('Invalid choice.');
+  return v;
+};
+
+/** Turn a settings action from the window into a validated change. The window never writes
+ * settings directly; anything not listed here is rejected.
+ * @param {unknown} input @returns {(s:DesktopSettings)=>void} */
+export function settingsChange(input) {
+  if (!input || typeof input !== 'object') throw new Error('Invalid action.');
+  const a = /** @type {Record<string,unknown>} */ (input);
+  switch (a.type) {
+    case 'deviceName': {
+      const name = text(a.name, 60);
+      return (s) => void (s.device.name = name);
+    }
+    case 'duplicates': {
+      const mode = /** @type {import('../shared/core/combined.js').DuplicateMode} */ (
+        oneOf(a.mode, ['computer', 'phone', 'both'])
+      );
+      return (s) => void (s.sync.duplicates = mode);
+    }
+    case 'idle': {
+      const minutes = int(a.minutes, 1, 10);
+      if (!idleChoices.includes(minutes)) throw new Error('Invalid idle time.');
+      return (s) => void (s.tracking.idleMinutes = minutes);
+    }
+    case 'countMedia': {
+      const on = bool(a.on);
+      return (s) => void (s.tracking.countMedia = on);
+    }
+    case 'startAtLogin': {
+      const on = bool(a.on);
+      return (s) => void (s.tracking.startAtLogin = on);
+    }
+    case 'pause': {
+      const minutes = int(a.minutes, 0, 24 * 60);
+      return (s) => void (s.tracking.pausedUntil = minutes ? Date.now() + minutes * 60000 : null);
+    }
+    case 'excludeApp': {
+      const identifier = text(a.identifier, 300),
+        name = text(a.name ?? a.identifier, 200);
+      return (s) => {
+        if (!s.tracking.excludedApps.some((x) => x.identifier === identifier))
+          s.tracking.excludedApps.push({ identifier, name });
+      };
+    }
+    case 'includeApp': {
+      const identifier = text(a.identifier, 300);
+      return (s) =>
+        void (s.tracking.excludedApps = s.tracking.excludedApps.filter(
+          (x) => x.identifier !== identifier,
+        ));
+    }
+    case 'excludeDomain': {
+      const domain = text(a.domain, 253)
+        .toLowerCase()
+        .replace(/^https?:\/\//, '')
+        .replace(/\/.*$/, '')
+        .replace(/^www\./, '');
+      if (!domainPattern.test(domain)) throw new Error('Enter a domain like example.com.');
+      return (s) => {
+        if (!s.tracking.excludedDomains.includes(domain)) s.tracking.excludedDomains.push(domain);
+      };
+    }
+    case 'includeDomain': {
+      const domain = text(a.domain, 253);
+      return (s) =>
+        void (s.tracking.excludedDomains = s.tracking.excludedDomains.filter((d) => d !== domain));
+    }
+    case 'exportLayout': {
+      const layout = /** @type {'combined'|'split'} */ (oneOf(a.layout, ['combined', 'split']));
+      return (s) => void (s.export.layout = layout);
+    }
+    case 'exportDevices': {
+      const devices =
+        a.devices === null
+          ? null
+          : Array.isArray(a.devices) && a.devices.length <= 64
+            ? a.devices.map((d) => text(d, 64))
+            : (() => {
+                throw new Error('Invalid devices.');
+              })();
+      return (s) => void (s.export.devices = devices);
+    }
+    case 'exportFormat': {
+      const format = /** @type {'md'|'json'|'csv'} */ (oneOf(a.format, ['md', 'json', 'csv']));
+      const on = bool(a.on);
+      return (s) => void (s.export.formats[format] = on);
+    }
+    case 'exportConflict': {
+      const mode = /** @type {'replace'|'keep'|'skip'} */ (
+        oneOf(a.mode, ['replace', 'keep', 'skip'])
+      );
+      return (s) => void (s.export.conflict = mode);
+    }
+    case 'exportSubfolder': {
+      const name = text(a.name, 80);
+      return (s) => void (s.export.subfolder = name);
+    }
+    case 'runsHere': {
+      const on = bool(a.on);
+      return (s) => void (s.export.runsHere = on);
+    }
+    case 'schedule': {
+      const patch = /** @type {Record<string,unknown>} */ (a.patch ?? {});
+      /** @type {Partial<import('../shared/core/settings.js').Schedule>} */
+      const out = {};
+      if ('enabled' in patch) out.enabled = bool(patch.enabled);
+      if ('repeat' in patch)
+        out.repeat = /** @type {'daily'|'weekly'} */ (oneOf(patch.repeat, ['daily', 'weekly']));
+      if ('minuteOfDay' in patch) out.minuteOfDay = int(patch.minuteOfDay, 0, 24 * 60 - 1);
+      if ('weekday' in patch) out.weekday = int(patch.weekday, 0, 6);
+      if ('refreshToday' in patch) out.refreshToday = bool(patch.refreshToday);
+      if ('retryFailed' in patch) out.retryFailed = bool(patch.retryFailed);
+      if ('notifyOnFailure' in patch) out.notifyOnFailure = bool(patch.notifyOnFailure);
+      return (s) => {
+        const turningOn = out.enabled === true && !s.export.schedule.enabled;
+        Object.assign(s.export.schedule, out);
+        // Like the phone: a new schedule starts from now, it doesn't back-fill history.
+        if (turningOn)
+          s.export.state = {
+            enabledAt: Date.now(),
+            handledThrough: null,
+            failed: {},
+            lastRefreshAt: null,
+          };
+      };
+    }
+    case 'weeklySummary': {
+      const on = bool(a.on);
+      return (s) => {
+        if (on && !s.nudges.weekly) {
+          // Start with the next summary that comes due, never one for weeks already past.
+          const now = Date.now();
+          s.nudges.weeklySent = weeklyDue(now, null) ?? weekOf(now - 7 * 864e5);
+        }
+        s.nudges.weekly = on;
+      };
+    }
+    case 'goalDaily': {
+      const minutes = a.minutes === null ? null : int(a.minutes, 5, 24 * 60);
+      return (s) => void (s.nudges.goals.dailyMinutes = minutes);
+    }
+    case 'goalCategory': {
+      const name = oneOf(a.name, [...categories]);
+      const minutes = a.minutes === null ? null : int(a.minutes, 5, 24 * 60);
+      return (s) => {
+        const next = { ...s.nudges.goals.categories };
+        if (minutes === null) delete next[name];
+        else next[name] = minutes;
+        s.nudges.goals.categories = next;
+      };
+    }
+    case 'forgetBrowser': {
+      const id = text(a.id, 64);
+      return (s) => void (s.browsers = s.browsers.filter((b) => b.id !== id));
+    }
+    default:
+      throw new Error('Unknown action.');
+  }
+}

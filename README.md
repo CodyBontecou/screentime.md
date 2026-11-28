@@ -1,0 +1,61 @@
+# screentime.md
+
+Reads Screen Time on the phone and turns it into notes and files you keep: Markdown, JSON or CSV, written to an Obsidian vault, a Files folder, the app's own folder, or POSTed to your own endpoint. Exports run by hand or on a daily or weekly schedule. There is no account and no server.
+
+## The app
+
+| Area                                                             | What it does                                                                                                                                                                                                                  |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Onboarding (`src/app/onboarding.js`)                             | Welcome → choose data → Screen Time access → where notes go → a free first note → daily-notes trial                                                                                                                           |
+| Today (`src/app/(tabs)/index.js`)                                | Observed time, pickups, notifications, apps used, minutes by hour, top apps                                                                                                                                                   |
+| Trends (`src/app/(tabs)/trends.js`)                              | 7-day totals, hour × day heatmap, top apps or websites                                                                                                                                                                        |
+| Export (`src/app/(tabs)/export.js`)                              | Range, formats, destination, devices, file-exists rule, note preview, export now                                                                                                                                              |
+| Sync (`src/app/sync.js`, `client/sync.js`)                       | Writes this phone's days (up to 28 days of history once, then the last 7) and its app names into a folder the computer also syncs; lists the other devices it sees with sync health; duplicate rule (docs/sync-and-bridge.md) |
+| All devices (`client/combined.js`, `client/devices.js`)          | Today/Trends device switcher (All devices, this phone, each other device) from the sync folder, combined with `core/combined.js`; categories; sync warnings                                                                   |
+| Names (`src/app/name-app.js`, `client/names.js`)                 | "Name this app" for bundle-ID-only apps; names shared via `settings/<id>.json`                                                                                                                                                |
+| Goals & weekly summary (`src/app/nudges.js`, `client/nudges.js`) | Opt-in weekly summary and daily goals (total, per category) as local notifications                                                                                                                                            |
+| Widget (`widgets/TodayWidget.js`, `client/widget.js`)            | Home/Lock Screen widget with today's total and top category (expo-widgets; see below)                                                                                                                                         |
+| Schedule (`src/app/schedule.js`)                                 | Daily or weekly at a set time, refresh today, retry failed days, failure notifications                                                                                                                                        |
+| History (`src/app/(tabs)/history.js`)                            | Last/next run, days needing retry, each run with details and Retry                                                                                                                                                            |
+| Paywall / Pro (`src/app/paywall.js`, `src/app/pro.js`)           | Free vs Pro, yearly / weekly (7-day trial) / lifetime, restore, manage                                                                                                                                                        |
+
+Free: Today, Trends and one Markdown export to try. Pro: unlimited and scheduled exports, JSON and CSV, your own endpoint, refresh-today and retry.
+
+## Data rules
+
+- Hourly totals are never split across hours. A record that spans hours counts in the day total and is reported as unallocated.
+- Devices (series) are never added together. "Main device" keeps the one with the most time; "Each device" gives each its own section.
+- Hours with no records are unknown, never zero — in the UI, in Markdown (`unknown_hours`), and as `null` in JSON.
+- Scheduled runs export completed days only (yesterday, or the previous 7 days for weekly). Missed runs catch up, up to seven occurrences. Enabling the schedule never backfills earlier days.
+- Export history stores dates, formats and file counts, never usage values. An endpoint token lives in the Keychain/Keystore.
+
+## Layout
+
+- `core/` — pure logic, no dependencies or I/O: records, grouping, day summaries, Markdown/JSON/CSV, schedule maths, settings, plans, deterministic sample data.
+- `client/` — I/O: Screen Time bridge, folders (security-scoped bookmarks on iOS), endpoint, export engine, background task, StoreKit/Play purchases, notifications, SQLite key-value store.
+- `src/` — Expo Router screens (`src/app`) and UI kit/charts/hooks (`src/ui`).
+- `modules/screen-time/` — Screen Time (iOS, FamilyControls + DeviceActivity) and Usage Access (Android) native module.
+- `modules/export-folder/` — iOS bookmark bridge for picked folders.
+- `plugins/without-push.cjs` — removes the push entitlement; the app uses local notifications only.
+
+## Commands
+
+- `npm run format`, then `npm run check` (Prettier, `tsc` checkJs for the app and for the environment-free core, `scripts/verify-core.js`).
+- `npm run bundle` — Metro export for both platforms.
+- `npx expo prebuild`, then `npm run ios` / `npm run android`. `ios/` and `android/` are generated and not checked in.
+- Sample data for simulators: start Metro with `EXPO_PUBLIC_SAMPLE_DATA=1 npx expo start`. Every number is fictional and labelled; purchases are simulated; state lives in a separate database.
+
+## Widget builds
+
+The widget needs the App Group `group.tech.isolated.screentime` on the app id and its own extension
+id `tech.isolated.screentime.ExpoWidgetsTarget` (with the same App Group), each with a profile. It
+is added only when prebuilding with `SCREENTIME_WIDGET=1 npx expo prebuild` (`app.config.js`); a
+plain `npx expo prebuild` leaves it out so builds signed with profiles that lack the App Group keep
+working. The app writes widget data only when the build has the App Group.
+
+## Before release
+
+- Apple must approve the Family Controls entitlements (`com.apple.developer.family-controls`, `…app-and-website-usage`) for `tech.isolated.screentime`. Reading usage also needs iOS 26.4+ and EU eligibility.
+- Create the products in App Store Connect / Play Console: `tech.isolated.screentime.pro.yearly` and `.pro.weekly` (one subscription group, 7-day free trial) and `tech.isolated.screentime.lifetime` (non-consumable). Prices come from the store.
+- Add a privacy policy URL in App Store Connect; the in-app Privacy screen states the same policy.
+- Android: the user turns on Usage Access in Settings; `authorize()` opens that screen.

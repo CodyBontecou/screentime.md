@@ -1,0 +1,29 @@
+import { Platform } from 'react-native';
+import { requireOptionalNativeModule } from 'expo';
+import { widgetProps } from '../core/multi-device.js';
+
+/** The widget is built only when the app config turns it on (app.config.js, SCREENTIME_WIDGET=1),
+ * because it needs an App Group and its own signed extension. The native module reports whether
+ * this build has the App Group; without it this is a no-op. */
+const folder = /** @type {{widgets?:boolean}|null} */ (
+  requireOptionalNativeModule(/** @type {string} */ ('ExportFolder'))
+);
+export const widgetEnabled = Platform.OS === 'ios' && folder?.widgets === true;
+
+/** @type {Promise<import('expo-widgets').Widget<any>|null>|null} */
+let loaded = null;
+function widget() {
+  loaded ??= import('../widgets/TodayWidget.js')
+    .then((m) => /** @type {import('expo-widgets').Widget<any>} */ (m.default))
+    .catch(() => null);
+  return loaded;
+}
+
+/** Write today's numbers for the Home/Lock Screen widget into the shared App Group container.
+ * @param {{minutes:number|null,categories:{name:string,minutes:number}[],scope:string,now:Date}} input */
+export function updateWidget(input) {
+  if (!widgetEnabled) return;
+  void widget()
+    .then((w) => w?.updateSnapshot(widgetProps(input)))
+    .catch(() => {});
+}

@@ -1,0 +1,59 @@
+import { Redirect, Tabs } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useSettings } from '../../ui/hooks.js';
+import { color } from '../../ui/kit.js';
+
+/** @param {string} name */
+const icon = (name) =>
+  /** @param {{color:import('react-native').ColorValue,size:number}} p */
+  function TabIcon({ color: c, size }) {
+    return <Ionicons name={/** @type {any} */ (name)} color={c} size={size} />;
+  };
+
+export default function TabsLayout() {
+  const settings = useSettings();
+  if (!settings.onboarded) return <Redirect href="/onboarding" />;
+  return (
+    <Tabs
+      screenOptions={{
+        headerShown: false,
+        tabBarActiveTintColor: color.accent,
+        tabBarInactiveTintColor: color.muted,
+        tabBarStyle: { backgroundColor: '#fff', borderTopColor: color.line },
+      }}
+    >
+      <Tabs.Screen
+        name="index"
+        options={{
+          title: 'Today',
+          tabBarIcon: icon('time-outline'),
+          tabBarButtonTestID: 'tab-today',
+        }}
+      />
+      <Tabs.Screen
+        name="trends"
+        options={{
+          title: 'Trends',
+          tabBarIcon: icon('bar-chart-outline'),
+          tabBarButtonTestID: 'tab-trends',
+        }}
+      />
+      <Tabs.Screen
+        name="export"
+        options={{
+          title: 'Export',
+          tabBarIcon: icon('download-outline'),
+          tabBarButtonTestID: 'tab-export',
+        }}
+      />
+      <Tabs.Screen
+        name="history"
+        options={{
+          title: 'History',
+          tabBarIcon: icon('reload-outline'),
+          tabBarButtonTestID: 'tab-history',
+        }}
+      />
+    </Tabs>
+  );
+}

@@ -1,0 +1,359 @@
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Ionicons from '@expo/vector-icons/Ionicons';
+
+export const color = {
+  ground: '#fafafa',
+  card: '#ffffff',
+  line: '#ebebeb',
+  faint: '#f2f2f2',
+  ink: '#171717',
+  text2: '#4d4d4d',
+  muted: '#666666',
+  unknown: '#e6e6e6',
+  accent: '#006bff',
+  accentSoft: '#f0f7ff',
+  accentInk: '#005ff2',
+  good: '#107d32',
+  goodSoft: '#ecfdec',
+  goodInk: '#003a00',
+  warn: '#aa4d00',
+  warnSoft: '#fff6de',
+  warnInk: '#561900',
+};
+export const mono = {
+  fontFamily: 'Menlo',
+  fontVariant: /** @type {['tabular-nums']} */ (['tabular-nums']),
+};
+
+/** @param {{children:React.ReactNode,scroll?:boolean,edges?:('top'|'bottom')[],testID?:string}} props */
+export function Screen({ children, scroll = true, edges = ['top'], testID }) {
+  return (
+    <SafeAreaView style={s.screen} edges={edges} testID={testID}>
+      {scroll ? (
+        <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+          {children}
+        </ScrollView>
+      ) : (
+        <View style={[s.content, { flex: 1 }]}>{children}</View>
+      )}
+    </SafeAreaView>
+  );
+}
+
+/** @param {{children:React.ReactNode,style?:import('react-native').StyleProp<import('react-native').ViewStyle>,padded?:boolean}} props */
+export function Card({ children, style, padded = true }) {
+  return <View style={[s.card, padded && { padding: 16 }, style]}>{children}</View>;
+}
+
+/** @param {{children:React.ReactNode,kicker?:string}} props */
+export function Title({ children, kicker }) {
+  return (
+    <View style={{ gap: 2 }}>
+      {!!kicker && <Text style={s.kicker}>{kicker}</Text>}
+      <Text style={s.title} accessibilityRole="header">
+        {children}
+      </Text>
+    </View>
+  );
+}
+
+/** @param {{children:React.ReactNode}} props */
+export function Label({ children }) {
+  return <Text style={s.label}>{children}</Text>;
+}
+
+/** @param {{label:string,onPress:()=>void,disabled?:boolean,kind?:'primary'|'quiet'|'outline',testID?:string,icon?:string}} props */
+export function Button({ label, onPress, disabled, kind = 'primary', testID, icon }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled }}
+      style={({ pressed }) => [
+        kind === 'primary' ? s.primary : kind === 'outline' ? s.outline : s.quiet,
+        disabled && kind === 'primary' && { backgroundColor: color.unknown },
+        pressed && { opacity: 0.7 },
+      ]}
+    >
+      <Text
+        style={[
+          kind === 'primary' ? s.primaryText : kind === 'outline' ? s.outlineText : s.quietText,
+          disabled && kind === 'primary' && { color: color.muted },
+        ]}
+      >
+        {label}
+      </Text>
+      {!!icon && (
+        <Ionicons
+          name={/** @type {any} */ (icon)}
+          size={18}
+          color={kind === 'primary' ? '#fff' : color.accent}
+        />
+      )}
+    </Pressable>
+  );
+}
+
+/** @template {string} T @param {{options:{value:T,label:string}[],value:T,onChange:(v:T)=>void,label:string}} props */
+export function Segmented({ options, value, onChange, label }) {
+  return (
+    <View style={s.segmented} accessibilityRole="radiogroup" accessibilityLabel={label}>
+      {options.map((o) => (
+        <Pressable
+          key={o.value}
+          onPress={() => onChange(o.value)}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: o.value === value }}
+          testID={`segment-${o.value}`}
+          style={[s.segment, o.value === value && s.segmentOn]}
+        >
+          <Text style={[s.segmentText, o.value === value && { color: color.ink }]}>{o.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+/** @param {{value:boolean,onChange:(v:boolean)=>void,label:string,testID?:string}} props */
+export function Toggle({ value, onChange, label, testID }) {
+  return (
+    <Pressable
+      onPress={() => onChange(!value)}
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value }}
+      testID={testID}
+      hitSlop={8}
+      style={[
+        s.track,
+        {
+          backgroundColor: value ? color.accent : '#c9c9c9',
+          alignItems: value ? 'flex-end' : 'flex-start',
+        },
+      ]}
+    >
+      <View style={s.knob} />
+    </Pressable>
+  );
+}
+
+/** @param {{title:string,hint?:string,right?:React.ReactNode,onPress?:()=>void,first?:boolean,testID?:string}} props */
+export function Row({ title, hint, right, onPress, first, testID }) {
+  const body = (
+    <View style={[s.row, !first && s.rowLine]}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={s.rowTitle}>{title}</Text>
+        {!!hint && <Text style={s.rowHint}>{hint}</Text>}
+      </View>
+      {right}
+      {onPress && !right && <Ionicons name="chevron-forward" size={16} color={color.muted} />}
+    </View>
+  );
+  return onPress ? (
+    <Pressable onPress={onPress} accessibilityRole="button" testID={testID}>
+      {body}
+    </Pressable>
+  ) : (
+    <View testID={testID}>{body}</View>
+  );
+}
+
+/** @param {{checked:boolean,onPress:()=>void,title:string,hint?:string,first?:boolean,locked?:boolean,testID?:string,mark?:'check'|'radio',detail?:string}} props */
+export function Choice({
+  checked,
+  onPress,
+  title,
+  hint,
+  first,
+  locked,
+  testID,
+  mark = 'check',
+  detail,
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole={mark === 'radio' ? 'radio' : 'checkbox'}
+      accessibilityState={{ checked }}
+      testID={testID}
+      style={[s.row, !first && s.rowLine]}
+    >
+      {mark === 'check' ? (
+        <Ionicons
+          name={checked ? 'checkbox' : 'square-outline'}
+          size={22}
+          color={checked ? color.accent : '#a8a8a8'}
+        />
+      ) : null}
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={s.rowTitle}>{title}</Text>
+        {!!hint && <Text style={s.rowHint}>{hint}</Text>}
+      </View>
+      {!!detail && <Text style={[s.rowHint, mono]}>{detail}</Text>}
+      {locked && <Badge tone="accent">Pro</Badge>}
+      {mark === 'radio' && (
+        <View style={[s.radio, checked ? { borderWidth: 6, borderColor: color.accent } : null]} />
+      )}
+    </Pressable>
+  );
+}
+
+/** @param {{children:React.ReactNode,tone?:'good'|'warn'|'accent'|'plain'}} props */
+export function Badge({ children, tone = 'plain' }) {
+  const t = {
+    good: [color.goodSoft, color.good],
+    warn: [color.warnSoft, color.warn],
+    accent: [color.accentSoft, color.accentInk],
+    plain: [color.faint, color.text2],
+  }[tone];
+  return (
+    <View
+      style={{ backgroundColor: t[0], borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 }}
+    >
+      <Text style={{ color: t[1], fontSize: 11, fontWeight: '600' }}>{children}</Text>
+    </View>
+  );
+}
+
+/** @param {{children:React.ReactNode,tone?:'good'|'warn'|'info'}} props */
+export function Banner({ children, tone = 'info' }) {
+  const t = {
+    good: [color.goodSoft, color.goodInk],
+    warn: [color.warnSoft, color.warnInk],
+    info: [color.accentSoft, color.accentInk],
+  }[tone];
+  return (
+    <View
+      style={{ backgroundColor: t[0], borderRadius: 12, padding: 12 }}
+      accessibilityRole="alert"
+    >
+      <Text style={{ color: t[1], fontSize: 13, lineHeight: 19 }}>{children}</Text>
+    </View>
+  );
+}
+
+/** @param {{step:number,of:number}} props */
+export function Progress({ step, of }) {
+  return (
+    <View
+      style={{ flex: 1, flexDirection: 'row', gap: 4 }}
+      accessibilityLabel={`Step ${step} of ${of}`}
+    >
+      {Array.from({ length: of }, (_, i) => (
+        <View
+          key={i}
+          style={{
+            flex: 1,
+            height: 4,
+            borderRadius: 2,
+            backgroundColor: i < step ? color.ink : color.unknown,
+          }}
+        />
+      ))}
+    </View>
+  );
+}
+
+/** @param {{label:string,value:string,tone?:string}} props */
+export function Stat({ label, value, tone }) {
+  return (
+    <View style={s.stat}>
+      <Text style={{ fontSize: 11, color: color.muted }}>{label}</Text>
+      <Text style={[mono, { fontSize: 17, fontWeight: '500', color: tone ?? color.ink }]}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+export const s = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: color.ground },
+  content: { padding: 20, paddingTop: 12, gap: 14, paddingBottom: 32 },
+  card: { backgroundColor: color.card, borderColor: color.line, borderWidth: 1, borderRadius: 16 },
+  kicker: { fontSize: 13, color: color.muted, fontWeight: '500' },
+  title: { fontSize: 30, fontWeight: '700', color: color.ink, letterSpacing: -0.5 },
+  label: {
+    fontSize: 12,
+    color: color.muted,
+    fontWeight: '500',
+    textTransform: 'uppercase',
+    letterSpacing: 0.7,
+    paddingLeft: 4,
+  },
+  primary: {
+    height: 52,
+    borderRadius: 14,
+    backgroundColor: color.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 16,
+  },
+  primaryText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  outline: {
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: color.card,
+    borderWidth: 1,
+    borderColor: color.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 8,
+  },
+  outlineText: { color: color.ink, fontSize: 15, fontWeight: '600' },
+  quiet: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 6,
+  },
+  quietText: { color: color.accent, fontSize: 14, fontWeight: '500' },
+  segmented: { flexDirection: 'row', backgroundColor: color.line, borderRadius: 10, padding: 3 },
+  segment: {
+    flex: 1,
+    minHeight: 34,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentOn: {
+    backgroundColor: '#fff',
+    shadowColor: '#000',
+    shadowOpacity: 0.08,
+    shadowRadius: 2,
+    shadowOffset: { width: 0, height: 1 },
+  },
+  segmentText: { fontSize: 13, fontWeight: '600', color: color.text2 },
+  track: { width: 51, height: 31, borderRadius: 999, padding: 2, justifyContent: 'center' },
+  knob: {
+    width: 27,
+    height: 27,
+    borderRadius: 14,
+    backgroundColor: '#fff',
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 2,
+    shadowOffset: { width: 0, height: 1 },
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 48,
+  },
+  rowLine: { borderTopWidth: 1, borderTopColor: color.faint },
+  rowTitle: { fontSize: 15, fontWeight: '500', color: color.ink },
+  rowHint: { fontSize: 12, lineHeight: 17, color: color.muted },
+  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: '#c9c9c9' },
+  stat: { flex: 1, backgroundColor: color.ground, borderRadius: 10, padding: 10, gap: 2 },
+  body: { fontSize: 15, lineHeight: 22, color: color.text2 },
+  small: { fontSize: 12, lineHeight: 17, color: color.muted },
+});

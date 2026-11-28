@@ -1,0 +1,27 @@
+# Owner's machine only. A name given on an iPhone reaches the Mac through the real iCloud sync
+# folder: the iPhone named com.thumble.ios "Thumble" (settings/<phone id>.json), and the Mac shows
+# that name on another iPhone's records for Thursday Nov 26.
+#
+# Prerequisites: the data dir below points at the real "screentime.md sync" folder and is
+# registered there as this Mac; an iPhone has synced Nov 26 with com.thumble.ios in its top apps;
+# some device's settings file names com.thumble.ios "Thumble" (phone13-name-app-roundtrip).
+# Date-bound: "Previous day" must land on that day, so this verifies the 2026-11-27 run only.
+#
+# Side effects: like the running app, this Mac rewrites only its own day file in the real folder.
+# Real front-app tracking is recorded into the scratch data dir. Notifications go to a log file.
+version: 2
+requires:
+  platform: chromium
+steps:
+  - launch:
+      chromium:
+        path: ../..
+        args:
+          - --data-dir=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-real/data
+          - --dev-pro
+          - --notify-log=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-real/notify.log
+  - echo: Real folder. A name set on an iPhone shows on the Mac. Overview, previous day
+  - await: { visible: { id: nav-overview }, timeout: 20000 }
+  - await: { idle: true }
+  - tap: { text: Previous day }
+  - await: { visible: { text: Thumble }, timeout: 10000 }

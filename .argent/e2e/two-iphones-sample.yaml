@@ -1,0 +1,45 @@
+# Two iPhones on one Apple Account: Screen Time reports both (same model) and no "this device"
+# flag, so the phone asks once which one it is. Fictional sample data.
+#
+# Prerequisites:
+#   - iOS simulator, Debug build on Metro started with
+#     EXPO_PUBLIC_SAMPLE_DATA=1 EXPO_PUBLIC_SAMPLE_TWO_IPHONES=1 (the sample account then has
+#     "Sample iPhone" and "Sample iPhone mini", plus the sample Mac).
+#   - Fresh install, onboarding finished, no iPhone chosen yet (e.g. reinstall, then run
+#     onboarding-first-note up to Today; with this flag its later hour-0 check is off screen).
+#   - Run: argent e2e run two-iphones-sample --platform ios --device <simulator udid>
+# Side effects: saves "Sample iPhone mini" as this iPhone in the sample database.
+# Coordinate exceptions: none (the recorded points were the centres of own-choose,
+#   own-choice-1 and own-choice-save, which the recorder could not resolve from its tree).
+# The two text checks stay raw `tool:` steps: the recorder's accessibility tree reads the
+#   switcher as "<name> radio button, …" while the runner's tree reads "<name>".
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Two iPhones, none chosen. Launch; expect the prompt and "Sample iPhone" as this phone
+  - launch: tech.isolated.screentime
+  - await: { visible: { id: own-choose }, timeout: 30000 }
+  - await: { idle: true }
+  - tool: await-ui-element
+    args:
+      condition: text
+      selector:
+        identifier: view-phone
+      expectedText: Sample iPhone radio
+  - echo: Choose this iPhone. Pick the smaller one (mini) to prove the choice beats "most time"
+  - tap: { id: own-choose }
+  - await: { visible: { id: own-choice-1 }, timeout: 10000 }
+  - await: { idle: true }
+  - tap: { id: own-choice-1 }
+  - tap: { id: own-choice-save }
+  - echo: Today updates at once. mini is this phone; the other iPhone is its own device
+  - tool: await-ui-element
+    args:
+      condition: text
+      selector:
+        identifier: view-phone
+      expectedText: Sample iPhone mini
+      timeoutMs: 15000
+  - await: { hidden: { id: own-choose } }
+  - await: { visible: { text: Sample iPhone (from Sample iPhone mini) } }

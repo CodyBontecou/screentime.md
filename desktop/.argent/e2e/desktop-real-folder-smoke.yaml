@@ -1,0 +1,32 @@
+# Read-only smoke check against the owner's real iCloud sync folder: the Mac finds the folder,
+# lists the iPhone with its freshness and shows its tile badge. Asserts structure only, never
+# usage values or device names.
+#
+# Prerequisites: the data dir below already points at
+# "~/Library/Mobile Documents/com~apple~CloudDocs/screentime.md sync" and is registered there as
+# this Mac (so no extra Mac device appears), and an iPhone has synced to that folder. Owner's
+# machine only; skip elsewhere.
+#
+# Side effects: like the running app, this Mac rewrites only its own day file in
+# devices/<this Mac's id>/ of the real sync folder; no settings file is written (no names set).
+# Real front-app tracking is recorded into the scratch data dir. Notifications go to a log file.
+version: 2
+requires:
+  platform: chromium
+steps:
+  - launch:
+      chromium:
+        path: ../..
+        args:
+          - --data-dir=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-real/data
+          - --dev-pro
+          - --notify-log=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-real/notify.log
+  - await: { visible: { id: nav-devices }, timeout: 20000 }
+  - await: { idle: true }
+  - tap: { id: nav-devices }
+  - await: { visible: { id: phone-status }, timeout: 10000 }
+  - await: { idle: true }
+  - assert:
+      { text: { in: { id: sync-folder-path }, contains: 'iCloud Drive › screentime.md sync' } }
+  - tap: { id: nav-overview }
+  - await: { visible: { id: sync-health }, timeout: 10000 }
