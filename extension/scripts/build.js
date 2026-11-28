@@ -94,7 +94,7 @@ function copyCore(/** @type {string} */ out) {
   }
 }
 
-// ---- icons: a dark rounded square with a white clock, drawn with 4x4 supersampling ----
+// ---- icons: a dark rounded square with the "day in bars" mark, drawn with 4x4 supersampling ----
 
 const CRC = new Uint32Array(256).map((_, n) => {
   let c = n;
@@ -119,52 +119,75 @@ function chunk(type, data) {
   return Buffer.concat([len, body, crc]);
 }
 
-/** @param {number} px @param {number} py @param {number} ax @param {number} ay @param {number} bx @param {number} by */
-function segmentDistance(px, py, ax, ay, bx, by) {
-  const dx = bx - ax,
-    dy = by - ay;
-  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-}
+/** Bars as [x, top, height, kind] in a 24-unit box, bottoms on one line. Large icons show the
+ * phone icon's day as 12 two-hour bars (the first three with no records, as grey stubs); 16 and
+ * 32 px show five bars so each stays at least a pixel wide. */
+const DAY = /** @type {[number, number, number, number][]} */ (
+  [null, null, null, 43, 287, 165, 308, 179, 222, 430, 480, 129].map((h, i) => {
+    const k = 24 / 1024;
+    return h === null
+      ? [(158 + 60 * i) * k, 740 * k, 20 * k, 0]
+      : [(158 + 60 * i) * k, (760 - h) * k, h * k, i === 10 ? 2 : 1];
+  })
+);
+const SMALL = /** @type {[number, number, number, number][]} */ ([
+  [4.3, 16.8, 1.2, 0],
+  [7.9, 11.8, 6.2, 1],
+  [11.5, 8.6, 9.4, 1],
+  [15.1, 5.4, 12.6, 2],
+  [18.7, 13, 5, 1],
+]);
+/** Tile, unknown stub, observed bar, "now" bar. */
+const PALETTE = [
+  [0x17, 0x17, 0x17],
+  [0x3d, 0x3d, 0x3d],
+  [0x00, 0x6b, 0xff],
+  [0x5a, 0xa2, 0xff],
+];
 
-/** Coverage of the white clock and of the dark tile at a point in a 24-unit icon box.
- * @param {number} u @param {number} v */
-function shade(u, v) {
+/** Palette index at a point in a 24-unit icon box, or -1 outside the tile.
+ * @param {number} u @param {number} v @param {boolean} small */
+function shade(u, v, small) {
   const r = 5.5;
   const qx = Math.max(Math.abs(u - 12) - (12 - r), 0);
   const qy = Math.max(Math.abs(v - 12) - (12 - r), 0);
-  if (Math.hypot(qx, qy) > r) return 0;
-  // Clock drawn in its own 24-unit viewBox, scaled to 15/24 of the tile and centered.
-  const k = 24 / 15;
-  const x = (u - 4.5) * k,
-    y = (v - 4.5) * k;
-  const half = 1.3;
-  const ring = Math.abs(Math.hypot(x - 12, y - 12) - 9) < half;
-  const hand =
-    segmentDistance(x, y, 12, 7, 12, 12) < half || segmentDistance(x, y, 12, 12, 15, 14) < half;
-  return ring || hand ? 2 : 1;
+  if (Math.hypot(qx, qy) > r) return -1;
+  const w = small ? 2.4 : 48 / (1024 / 24);
+  for (const [x, y, h, kind] of small ? SMALL : DAY) {
+    const rr = Math.min(w / 2, h / 2, small ? 0.9 : 0.28);
+    const dx = Math.max(Math.abs(u - (x + w / 2)) - (w / 2 - rr), 0);
+    const dy = Math.max(Math.abs(v - (y + h / 2)) - (h / 2 - rr), 0);
+    if (Math.hypot(dx, dy) <= rr) return kind + 1;
+  }
+  return 0;
 }
 
 /** @param {number} size */
 export function iconPng(size) {
   const rows = [];
   const S = 4;
+  const small = size <= 32;
   for (let py = 0; py < size; py++) {
     const row = Buffer.alloc(1 + size * 4);
     for (let px = 0; px < size; px++) {
-      let tile = 0,
-        white = 0;
+      let tile = 0;
+      const rgb = [0, 0, 0];
       for (let sy = 0; sy < S; sy++) {
         for (let sx = 0; sx < S; sx++) {
-          const s = shade(((px + (sx + 0.5) / S) / size) * 24, ((py + (sy + 0.5) / S) / size) * 24);
-          if (s > 0) tile++;
-          if (s === 2) white++;
+          const s = shade(
+            ((px + (sx + 0.5) / S) / size) * 24,
+            ((py + (sy + 0.5) / S) / size) * 24,
+            small,
+          );
+          if (s < 0) continue;
+          tile++;
+          const c = PALETTE[s] ?? [0, 0, 0];
+          for (let i = 0; i < 3; i++) rgb[i] = (rgb[i] ?? 0) + (c[i] ?? 0);
         }
       }
       const alpha = tile / (S * S);
-      const w = tile ? white / tile : 0;
-      const channel = Math.round(0x17 + (0xff - 0x17) * w);
-      row.set([channel, channel, channel, Math.round(alpha * 255)], 1 + px * 4);
+      const avg = rgb.map((c) => (tile ? Math.round(c / tile) : 0));
+      row.set([...avg, Math.round(alpha * 255)], 1 + px * 4);
     }
     rows.push(row);
   }

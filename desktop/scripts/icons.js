@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** Draws the clock mark (the same as the phone app and the designs) with no image tools:
+/** Draws the "day in bars" mark (the same as the phone app and the designs) with no image tools:
  * a template tray icon for the menu bar and a 1024 px app icon. */
 const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'build');
 mkdirSync(out, { recursive: true });
@@ -48,22 +48,42 @@ const png = (size, rgba) => {
   ]);
 };
 
-/** Distance from point p to segment a–b. @param {number[]} p @param {number[]} a @param {number[]} b */
-function segment(p, a, b) {
-  const [px = 0, py = 0] = p,
-    [ax = 0, ay = 0] = a,
-    [bx = 0, by = 0] = b;
-  const dx = bx - ax,
-    dy = by - ay;
-  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+/** The "day in bars" mark, in the 1024 px app-icon box: one day as 12 two-hour bars, the first
+ * three with no records (short grey stubs). Each bar is [x, top, height, kind]. */
+const DAY = /** @type {[number, number, number, 'unknown'|'observed'|'now'][]} */ (
+  [null, null, null, 43, 287, 165, 308, 179, 222, 430, 480, 129].map((h, i) =>
+    h === null
+      ? [158 + 60 * i, 740, 20, 'unknown']
+      : [158 + 60 * i, 760 - h, h, i === 10 ? 'now' : 'observed'],
+  )
+);
+/** The same mark cut to five bars for the 16/32 px menu-bar icon, in a 24-unit box. */
+const SMALL = /** @type {[number, number, number, 'unknown'|'observed'|'now'][]} */ ([
+  [1.5, 18.5, 1.5, 'unknown'],
+  [6, 12, 8, 'observed'],
+  [10.5, 8, 12, 'observed'],
+  [15, 4, 16, 'now'],
+  [19.5, 13, 7, 'observed'],
+]);
+
+/** Whether (u, v) falls in a rounded rectangle. @param {number} u @param {number} v
+ * @param {number} x @param {number} y @param {number} w @param {number} h @param {number} r */
+function inRounded(u, v, x, y, w, h, r) {
+  const qx = Math.max(Math.abs(u - (x + w / 2)) - (w / 2 - r), 0),
+    qy = Math.max(Math.abs(v - (y + h / 2)) - (h / 2 - r), 0);
+  return Math.hypot(qx, qy) <= r;
 }
 
-/** Coverage (0..1) of the clock stroke at unit coordinates (-1..1). @param {number} x @param {number} y @param {number} w */
-function clock(x, y, w) {
-  const ring = Math.abs(Math.hypot(x, y) - 0.75);
-  const hands = Math.min(segment([x, y], [0, 0], [0, -0.42]), segment([x, y], [0, 0], [0.3, 0.2]));
-  return Math.min(ring, hands) <= w / 2 ? 1 : 0;
+/** The bar kind at (u, v) in the 1024 px box, or null. @param {number} u @param {number} v */
+function dayBar(u, v) {
+  for (const [x, y, h, kind] of DAY)
+    if (inRounded(u, v, x, y, 48, h, kind === 'unknown' ? 10 : 12)) return kind;
+  return null;
+}
+
+/** Whether (u, v) in a 24-unit box hits the small mark. @param {number} u @param {number} v */
+function smallBar(u, v) {
+  return SMALL.some(([x, y, h]) => inRounded(u, v, x, y, 3, h, 1.2));
 }
 
 /** @param {number} size @param {(x:number,y:number)=>[number,number,number,number]} paint */
@@ -96,19 +116,26 @@ for (const [size, name] of /** @type {[number,string][]} */ ([
   [32, 'trayTemplate@2x.png'],
 ])) {
   const rgba = render(size, (x, y) =>
-    clock(x * 1.08, y * 1.08, 0.2) ? [0, 0, 0, 255] : [0, 0, 0, 0],
+    smallBar((x + 1) * 12, (y + 1) * 12) ? [0, 0, 0, 255] : [0, 0, 0, 0],
   );
   writeFileSync(join(out, name), png(size, rgba));
 }
 
-// App icon: macOS-style rounded square, dark ground, light clock.
+// App icon: macOS-style rounded square, dark ground, the phone icon's bars.
+/** @type {Record<string, [number, number, number, number]>} */
+const COLORS = {
+  unknown: [61, 61, 61, 255],
+  observed: [0, 107, 255, 255],
+  now: [90, 162, 255, 255],
+};
 const icon = render(1024, (x, y) => {
   const r = 0.36,
     half = 0.82;
   const qx = Math.max(Math.abs(x) - (half - r), 0),
     qy = Math.max(Math.abs(y) - (half - r), 0);
   if (Math.hypot(qx, qy) > r) return [0, 0, 0, 0];
-  return clock(x * 1.55, y * 1.55, 0.16) ? [250, 250, 250, 255] : [23, 23, 23, 255];
+  const kind = dayBar(((x / half + 1) / 2) * 1024, ((y / half + 1) / 2) * 1024);
+  return kind ? (COLORS[kind] ?? [23, 23, 23, 255]) : [23, 23, 23, 255];
 });
 writeFileSync(join(out, 'icon.png'), png(1024, icon));
 console.log('icons written to build/');
