@@ -5,7 +5,7 @@ import { usageSessions } from '../core/usage-sessions.js';
 import { sampleRecords } from '../core/sample.js';
 import { sampleMode, sampleTwoPhones } from './env.js';
 
-/** @typedef {{status:()=>Promise<string>,authorize:()=>Promise<string>,readEvents?:(start:number,end:number)=>Promise<{events:import('../core/usage-sessions.js').UsageEvent[],observedEndMs:number}>,read:(start:number,end:number,type:string,offset:number,limit:number)=>Promise<{records:unknown[],nextOffset:number|null,warnings:string[]}>}} ScreenTimeModule */
+/** @typedef {{status:()=>Promise<string>,authorize:()=>Promise<string>,readEvents?:(start:number,end:number)=>Promise<{events:import('../core/usage-sessions.js').UsageEvent[],observedEndMs:number,names?:Record<string,string>}>,setWidget?:(props:Record<string,string>)=>Promise<boolean>,read:(start:number,end:number,type:string,offset:number,limit:number)=>Promise<{records:unknown[],nextOffset:number|null,warnings:string[]}>}} ScreenTimeModule */
 const native = /** @type {ScreenTimeModule|null} */ (
   requireOptionalNativeModule(/** @type {string} */ ('ScreenTime'))
 );
@@ -76,9 +76,14 @@ export async function usagePage(query, token) {
     const result = await module.readEvents(start, end);
     const sessions = usageSessions(result.events, start, Math.min(end, result.observedEndMs));
     return {
-      records: sessions
-        .slice(offset, offset + query.limit)
-        .map((session) => record('sessions', 'native-usage', session)),
+      records: sessions.slice(offset, offset + query.limit).map((session) => {
+        const displayName = result.names?.[session.identifier];
+        return record(
+          'sessions',
+          'native-usage',
+          displayName ? { ...session, displayName } : session,
+        );
+      }),
       nextCursor: offset + query.limit < sessions.length ? String(offset + query.limit) : null,
       capture: 'native-usage-sessions',
       warnings: [

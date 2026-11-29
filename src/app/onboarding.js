@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, Pressable, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
@@ -29,6 +29,7 @@ import { sampleMode } from '../../client/env.js';
 import { dateTitle } from '../../core/format.js';
 import { formatMinutes, hourLabel } from '../../core/summary.js';
 import { clock } from '../ui/time.js';
+import { copy } from '../../client/platform.js';
 
 const steps = 7;
 
@@ -133,9 +134,7 @@ function Welcome({ onNext }) {
       >
         <Ionicons name="time-outline" size={28} color="#fff" />
       </View>
-      <Heading body="screentime.md turns Screen Time into notes and files you keep — in Obsidian, in Files, or on your own server.">
-        Your screen time, written down every day
-      </Heading>
+      <Heading body={copy.welcome}>Your screen time, written down every day</Heading>
       <View style={{ gap: 14 }}>
         <Point
           icon="lock-closed-outline"
@@ -174,6 +173,8 @@ function ChooseData({ onNext }) {
   const flip = (key) =>
     updateSettings((x) => ({ ...x, include: { ...x.include, [key]: !x.include[key] } }));
   const ios = Platform.OS === 'ios' || sampleMode;
+  // Android has no website data, but counts pickups from unlocks.
+  const pickups = ios || Platform.OS === 'android';
   const any = st.include.apps || st.include.websites || st.include.pickups || st.include.categories;
   return (
     <View style={{ gap: 18 }}>
@@ -198,12 +199,12 @@ function ChooseData({ onNext }) {
             testID="include-websites"
           />
         )}
-        {ios && (
+        {pickups && (
           <Choice
             checked={st.include.pickups}
             onPress={() => flip('pickups')}
-            title="Pickups and notifications"
-            hint="How often you picked up the phone, per app."
+            title={copy.pickupsTitle}
+            hint={copy.pickupsHint}
             testID="include-pickups"
           />
         )}
@@ -215,21 +216,26 @@ function ChooseData({ onNext }) {
           testID="include-categories"
         />
       </Card>
-      <Label>Devices</Label>
-      <Segmented
-        label="Devices"
-        value={st.devices}
-        onChange={(v) => updateSettings((x) => ({ ...x, devices: v }))}
-        options={[
-          { value: 'main', label: 'Main device' },
-          { value: 'each', label: 'Each device' },
-        ]}
-      />
-      <Text style={s.small}>
-        {st.devices === 'each'
-          ? 'Each device on your Screen Time account gets its own section. Devices are never added together.'
-          : 'Only the device with the most screen time. Others on your Screen Time account are left out.'}
-      </Text>
+      {/* Screen Time reports every device on the Apple Account; Android reports only this phone. */}
+      {ios && <Label>Devices</Label>}
+      {ios && (
+        <Segmented
+          label="Devices"
+          value={st.devices}
+          onChange={(v) => updateSettings((x) => ({ ...x, devices: v }))}
+          options={[
+            { value: 'main', label: 'Main device' },
+            { value: 'each', label: 'Each device' },
+          ]}
+        />
+      )}
+      {ios && (
+        <Text style={s.small}>
+          {st.devices === 'each'
+            ? 'Each device on your Screen Time account gets its own section. Devices are never added together.'
+            : 'Only the device with the most screen time. Others on your Screen Time account are left out.'}
+        </Text>
+      )}
       <Button label="Continue" onPress={onNext} disabled={!any} testID="onboarding-continue" />
     </View>
   );
@@ -239,10 +245,11 @@ function ChooseData({ onNext }) {
 function Access({ onNext, only }) {
   const [state, setState] = useState(/** @type {{status:string,message:string}|null} */ (null));
   const [busy, setBusy] = useState(false);
-  const ask = async () => {
+  /** @param {boolean} [again] Only re-read the status; don't open Settings again. */
+  const ask = async (again = false) => {
     setBusy(true);
     try {
-      setState(await requestUsageAccess());
+      setState(await requestUsageAccess(again));
     } catch (e) {
       setState({
         status: 'denied',
@@ -253,6 +260,15 @@ function Access({ onNext, only }) {
     }
   };
   const granted = state?.status === 'authorized';
+  // Android grants Usage Access in Settings, outside the app: check again on the way back.
+  const waiting = state?.status === 'settings-opened';
+  useEffect(() => {
+    if (!waiting) return;
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void ask(true);
+    });
+    return () => sub.remove();
+  }, [waiting]);
   return (
     <View style={{ gap: 18 }}>
       <View
@@ -274,14 +290,12 @@ function Access({ onNext, only }) {
             : 'iOS shows a Screen Time prompt. Choose Continue, then confirm with Face ID.'
         }
       >
-        Allow Screen Time access
+        {`Allow ${copy.usageAccess}`}
       </Heading>
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <Card style={{ flex: 1, gap: 6 }}>
           <Text style={{ fontSize: 13, fontWeight: '600', color: color.good }}>We read</Text>
-          <Text style={{ fontSize: 13, lineHeight: 19, color: color.text2 }}>
-            Time per app and website, by hour. Pickups and notifications.
-          </Text>
+          <Text style={{ fontSize: 13, lineHeight: 19, color: color.text2 }}>{copy.reads}</Text>
         </Card>
         <Card style={{ flex: 1, gap: 6 }}>
           <Text style={{ fontSize: 13, fontWeight: '600', color: color.ink }}>We never</Text>
@@ -305,9 +319,9 @@ function Access({ onNext, only }) {
                 ? 'Waiting…'
                 : state?.status === 'settings-opened'
                   ? 'Check again'
-                  : 'Allow Screen Time access'
+                  : `Allow ${copy.usageAccess}`
             }
-            onPress={() => void ask()}
+            onPress={() => void ask(state?.status === 'settings-opened')}
             disabled={busy}
             testID="onboarding-allow"
           />
@@ -351,7 +365,7 @@ function Destination({ onNext }) {
   };
   const folder =
     kind === 'documents'
-      ? 'Files › On My iPhone › screentime.md'
+      ? copy.documentsPath
       : `${st.destination.folderName}/${st.destination.subfolder}`;
   return (
     <View style={{ gap: 18 }}>
@@ -372,16 +386,16 @@ function Destination({ onNext }) {
           mark="radio"
           checked={kind === 'files'}
           onPress={() => void choose('files')}
-          title="A folder in Files"
-          hint="iCloud Drive or any folder. Works with any Markdown app."
+          title={copy.folderTitle}
+          hint={copy.folderHint}
           testID="dest-files"
         />
         <Choice
           mark="radio"
           checked={kind === 'documents'}
           onPress={() => void choose('documents')}
-          title="On this iPhone"
-          hint="The app's own folder in Files. Change it any time."
+          title={copy.onThisPhone}
+          hint={copy.documentsHint}
           testID="dest-documents"
         />
         <Choice
@@ -440,14 +454,12 @@ function SyncStep({ onNext }) {
       >
         <Ionicons name="laptop-outline" size={28} color="#fff" />
       </View>
-      <Heading body="Choose a folder in iCloud Drive. This phone writes its screen time there, and the screentime.md Mac app does the same, so both show all your devices.">
-        See your Mac here too
-      </Heading>
+      <Heading body={copy.syncStepBody}>See your Mac here too</Heading>
       <Card style={{ gap: 8 }}>
         <Point
           icon="cloud-outline"
-          title="iCloud Drive."
-          body="Create a folder like “screentime.md sync” and pick it."
+          title={copy.syncStepFolderTitle}
+          body={copy.syncStepFolderBody}
         />
         <Point
           icon="desktop-outline"
@@ -463,7 +475,7 @@ function SyncStep({ onNext }) {
       {!!state.folderId && (
         <Banner tone="good">
           {state.viewOnly
-            ? `Connected to ${state.folderName || 'your folder'}. This iPhone can't share its own Screen Time, so it shows your other devices.`
+            ? `Connected to ${state.folderName || 'your folder'}. ${copy.noOwnDataConnected}`
             : `Syncing with ${state.folderName || 'your folder'}. Devices that write there too show up on Today.`}
         </Banner>
       )}
@@ -544,9 +556,7 @@ function FirstNote({ onNext }) {
       <View style={{ alignSelf: 'flex-start' }}>
         <Badge tone="good">Free</Badge>
       </View>
-      <Heading body="Read from Screen Time just now. Save it to see how it looks in your notes.">
-        Here's yesterday, as a note
-      </Heading>
+      <Heading body={copy.readJustNow}>Here's yesterday, as a note</Heading>
       <Card padded={false}>
         <View
           style={{
@@ -651,7 +661,7 @@ function Trial({ onDone }) {
   }, []);
   const folder =
     st.destination.kind === 'documents'
-      ? 'On this iPhone'
+      ? copy.onThisPhone
       : `${st.destination.folderName}/${st.destination.subfolder}`;
   const start = async () => {
     if (!offer) return;
@@ -747,8 +757,8 @@ function Trial({ onDone }) {
       />
       {!!offer?.available && (
         <Text style={[s.small, { textAlign: 'center' }]}>
-          {offer.trial ? `7 days free, then ${offer.price}/year. ` : ''}Cancel anytime in Settings ›
-          Apple ID › Subscriptions.
+          {offer.trial ? `7 days free, then ${offer.price}/year. ` : ''}Cancel anytime in{' '}
+          {copy.manageSubscriptions}.
         </Text>
       )}
       <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16, flexWrap: 'wrap' }}>

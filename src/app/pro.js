@@ -7,6 +7,7 @@ import { useEntitlement, useHistory, useSettings } from '../ui/hooks.js';
 import { manageSubscriptions, restore } from '../../client/purchases.js';
 import { trialDays } from '../../core/plans.js';
 import { clock, whenLabel } from '../ui/time.js';
+import { copy } from '../../client/platform.js';
 
 export default function ProScreen() {
   const ent = useEntitlement();
@@ -167,7 +168,9 @@ export default function ProScreen() {
         onPress={() =>
           void restore()
             .then((e) =>
-              setMessage(e.pro ? 'Pro is active.' : 'No purchase was found for this Apple ID.'),
+              setMessage(
+                e.pro ? 'Pro is active.' : `No purchase was found for this ${copy.storeAccount}.`,
+              ),
             )
             .catch((e) => setMessage(String(e?.message ?? e)))
         }

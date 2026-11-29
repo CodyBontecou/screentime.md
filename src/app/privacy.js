@@ -1,6 +1,7 @@
 import { Text } from 'react-native';
 import { router } from 'expo-router';
 import { Button, Card, Screen, Title, s } from '../ui/kit.js';
+import { copy } from '../../client/platform.js';
 
 export default function PrivacyScreen() {
   return (
@@ -17,7 +18,7 @@ export default function PrivacyScreen() {
         </Text>
         <Text style={s.body}>
           Export history keeps dates, formats and file counts — never usage values. An endpoint
-          token is stored in the Keychain.
+          token is stored in the {copy.secretStore}.
         </Text>
         <Text style={s.body}>
           Purchases are handled by the App Store or Google Play. The app only asks the store whether

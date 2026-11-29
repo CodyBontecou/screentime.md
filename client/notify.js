@@ -1,4 +1,5 @@
 import * as Notifications from 'expo-notifications';
+import { copy } from './platform.js';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -37,7 +38,7 @@ export async function scheduleTrialReminder(trialEndsAt) {
     identifier: reminderKey,
     content: {
       title: 'Your screentime.md trial ends in 2 days',
-      body: 'Cancel in Settings › Apple ID › Subscriptions if you do not want to continue.',
+      body: `Cancel in ${copy.manageSubscriptions} if you do not want to continue.`,
     },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(at) },
   });

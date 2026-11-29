@@ -1,7 +1,7 @@
 import { Directory, File } from 'expo-file-system';
 import { Platform } from 'react-native';
 import * as Device from 'expo-device';
-import { pickFolder, resolve } from './folder.js';
+import { pickFolder, resolve, writeText } from './folder.js';
 import { canReadOwn, readRange } from './usage.js';
 import { sampleMode } from './env.js';
 import { saveSyncState, syncState } from './sync-state.js';
@@ -59,7 +59,7 @@ function child(parent, name) {
 function writeFile(dir, name, text) {
   const existing = dir.list().find((i) => i.name === name);
   const file = existing instanceof File ? existing : dir.createFile(name, 'application/json');
-  file.write(text);
+  writeText(file, text);
 }
 
 async function ready() {

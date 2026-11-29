@@ -7,6 +7,8 @@ import android.app.usage.UsageEvents
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Process
 import android.provider.Settings
 import expo.modules.kotlin.modules.Module
@@ -21,13 +23,47 @@ class ScreenTimeModule : Module() {
     return mode == AppOpsManager.MODE_ALLOWED ||
       (mode == AppOpsManager.MODE_DEFAULT && ctx.checkSelfPermission(Manifest.permission.PACKAGE_USAGE_STATS) == PackageManager.PERMISSION_GRANTED)
   }
+  /** App names as the launcher shows them. Packages this app can't see (no launcher entry, see
+   * <queries> in the manifest) are left out, and readers fall back to the package name. */
+  private fun labels(packages: Set<String>): Map<String, String> {
+    val pm = context().packageManager
+    val out = mutableMapOf<String, String>()
+    for (p in packages) {
+      try {
+        val info = pm.getApplicationInfo(p, 0)
+        val label = pm.getApplicationLabel(info).toString().trim()
+        if (label.isNotEmpty() && label != p) out[p] = label.take(80)
+      } catch (_: PackageManager.NameNotFoundException) {}
+    }
+    return out
+  }
+  /** Home screen apps (launchers). Screen Time doesn't count time on the home screen as app use,
+   * so neither does this: a phone left awake on the home screen would otherwise read as hours of
+   * "launcher" time. */
+  private fun launchers(): Set<String> {
+    val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+    return context().packageManager.queryIntentActivities(home, 0)
+      .mapNotNull { it.activityInfo?.packageName }.toSet()
+  }
   override fun definition() = ModuleDefinition {
     Name("ScreenTime")
     AsyncFunction("status") { if (authorized()) "authorized" else "denied" }
     AsyncFunction("authorize") {
-      val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      context().startActivity(intent)
+      // Open this app's own Usage Access page where Settings supports it, else the full list.
+      // Started from the app's activity (same task) so Back returns to the app.
+      val ctx = context()
+      val activity = appContext.currentActivity
+      val own = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+      val intent = if (own.resolveActivity(ctx.packageManager) != null) own
+        else Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+      if (activity != null) activity.startActivity(intent)
+      else ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
       "settings-opened"
+    }
+    // Home screen widget (TodayWidgetProvider): the app stores today's numbers, the widget shows them.
+    AsyncFunction("setWidget") { props: Map<String, String> ->
+      TodayWidgetProvider.save(context(), props)
+      true
     }
     AsyncFunction("readEvents") { start: Double, end: Double ->
       require(authorized()) { "Grant Usage Access in Android settings." }
@@ -39,8 +75,12 @@ class ScreenTimeModule : Module() {
         ?: throw IllegalStateException("Usage events unavailable while the device is locked.")
       val event = UsageEvents.Event()
       val rows = mutableListOf<Map<String, Any>>()
+      val home = launchers()
       while (events.hasNextEvent()) {
         events.getNextEvent(event)
+        if (event.packageName in home && (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
+            event.eventType == UsageEvents.Event.ACTIVITY_PAUSED ||
+            event.eventType == UsageEvents.Event.ACTIVITY_STOPPED)) continue
         val kind = when (event.eventType) {
           UsageEvents.Event.ACTIVITY_RESUMED -> "resume"
           UsageEvents.Event.ACTIVITY_PAUSED -> "pause"
@@ -48,24 +88,30 @@ class ScreenTimeModule : Module() {
           UsageEvents.Event.SCREEN_NON_INTERACTIVE -> "screen-off"
           UsageEvents.Event.DEVICE_SHUTDOWN -> "shutdown"
           UsageEvents.Event.DEVICE_STARTUP -> "startup"
-          else -> null
+          else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            event.eventType == UsageEvents.Event.KEYGUARD_HIDDEN) "unlock" else null
         } ?: continue
         val activity = event.className ?: ""
         rows.add(mapOf("kind" to kind, "timeMs" to event.timeStamp,
           "identifier" to (event.packageName ?: ""), "activity" to activity))
         require(rows.size <= 100000) { "Too many usage events. Select a shorter interval." }
       }
-      mapOf("events" to rows, "observedEndMs" to observedEnd)
+      val names = labels(rows.mapNotNull { it["identifier"] as? String }.filter { it.isNotEmpty() }.toSet())
+      mapOf("events" to rows, "observedEndMs" to observedEnd, "names" to names)
     }
     AsyncFunction("read") { start: Double, end: Double, kind: String, offset: Int, limit: Int ->
       require(authorized()) { "Grant Usage Access in Android settings." }
       require(kind == "applications" && offset >= 0 && limit in 1..50 && end > start && end - start <= 31 * 86400000.0) { "Invalid usage query." }
       val manager = context().getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+      val home = launchers()
       val stats = manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start.toLong(), end.toLong())
-        .filter { it.totalTimeInForeground > 0 }
+        .filter { it.totalTimeInForeground > 0 && it.packageName !in home }
         .sortedWith(compareBy({ it.firstTimeStamp }, { it.packageName }))
-      val rows = stats.drop(offset).take(limit).map { stat -> mapOf(
+      val page = stats.drop(offset).take(limit)
+      val names = labels(page.map { it.packageName }.toSet())
+      val rows = page.map { stat -> mapOf(
         "identifier" to stat.packageName,
+        "displayName" to (names[stat.packageName] ?: stat.packageName),
         "startMs" to stat.firstTimeStamp, "endMs" to stat.lastTimeStamp,
         "lastTimeUsedMs" to stat.lastTimeUsed, "durationMs" to stat.totalTimeInForeground,
         "granularity" to "system-daily-aggregate"
