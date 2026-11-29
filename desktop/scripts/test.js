@@ -191,6 +191,67 @@ await test('tracker records events, survives restarts and handles idle', async (
   await t.stop();
 });
 
+await test('tracker: the lock screen is never app use; activity never ends a lock or a pause', async () => {
+  let now = Date.parse('2026-03-03T09:00:00');
+  let idleSeconds = 0;
+  let pausedUntil = /** @type {number|null} */ (null);
+  /** @type {Record<string,()=>void>} */
+  const handlers = {};
+  const t = new Tracker({
+    dir: join(tmp, 'events-lock'),
+    helper: '/bin/cat',
+    power: {
+      getSystemIdleTime: () => idleSeconds,
+      on: (/** @type {string} */ e, /** @type {()=>void} */ f) => (handlers[e] = f),
+    },
+    idleMinutes: () => 2,
+    countMedia: () => true,
+    pausedUntil: () => pausedUntil,
+    now: () => now,
+  });
+  /** @param {string} identifier @param {string} name */
+  const focus = (identifier, name) =>
+    t.fromHelper(JSON.stringify({ kind: 'focus', identifier, name, timeMs: now }));
+  // Started while the Mac sits locked and an app keeps the display awake ("media"): the lock
+  // screen is in front and tracking runs, but loginwindow is not counted.
+  await t.start();
+  await t.fromHelper(JSON.stringify({ kind: 'media', active: true, timeMs: now }));
+  await focus('com.apple.loginwindow', 'loginwindow');
+  now += 45 * M;
+  await t.poll();
+  await focus('com.code', 'Code');
+  await t.fromHelper(JSON.stringify({ kind: 'media', active: false, timeMs: now }));
+  now += 10 * M;
+  // Idle for 5 minutes, then locked: input on the lock screen (idle → active) must not resume.
+  idleSeconds = 5 * 60;
+  await t.poll();
+  handlers['lock-screen']?.();
+  idleSeconds = 0;
+  await t.poll();
+  now += 20 * M;
+  handlers['unlock-screen']?.();
+  now += 5 * M;
+  // A manual pause also survives coming back from idle.
+  pausedUntil = now + H;
+  await t.poll();
+  idleSeconds = 5 * 60;
+  await t.poll();
+  idleSeconds = 0;
+  await t.poll();
+  now += 30 * M;
+  const day = /** @type {{date:string,start:string,end:string}} */ (localDays('2026-03-03', 1)[0]);
+  const sessions = await t.sessions(day, new Set());
+  assert.deepEqual(
+    sessions.map((s) => [s.name, Math.round(s.durationMs / M)]),
+    [
+      ['Code', 5], // until input stopped (idle is back-dated)
+      ['Code', 5], // unlock until the manual pause
+    ],
+    'no loginwindow; nothing counted while locked or paused',
+  );
+  await t.stop();
+});
+
 await test('bridge: origins, pairing, uploads, auth', async () => {
   /** @type {import('../main/store.js').PairedBrowser[]} */
   const paired = [];
