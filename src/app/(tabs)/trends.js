@@ -18,6 +18,8 @@ import { today } from '../../../client/data.js';
 import { supportedTypes } from '../../../client/usage.js';
 import { unnamed } from '../../../core/names.js';
 import { formatMinutes } from '../../../core/summary.js';
+import { overviewInsights, shareSlices } from '../../../core/overview.js';
+import { InsightStrip, ShareDonut } from '../../ui/overview.js';
 
 const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 /** @param {string} date */
@@ -73,6 +75,32 @@ export default function TrendsScreen() {
           .slice(0, 8)
       : [];
   const categories = weekItems(views, 'categories');
+  const slices = shareSlices(ranked);
+  const known7 = totals.filter((t) => t.minutes !== null);
+  const weekMinutes = known7.length ? known7.reduce((a, t) => a + (t.minutes ?? 0), 0) : null;
+  /** @type {number[]} */
+  const byHour = Array(24).fill(0);
+  for (const v of views)
+    for (const h of v?.hours ?? []) byHour[h.hour] = (byHour[h.hour] ?? 0) + (h.minutes ?? 0);
+  const peak = byHour.reduce((best, m, h) => (m > (byHour[best] ?? 0) ? h : best), 0);
+  const busiest = [...totals].sort((a, b) => (b.minutes ?? 0) - (a.minutes ?? 0))[0];
+  const insights = overviewInsights({
+    scope: 'period',
+    minutes: weekMinutes,
+    days: known7.length,
+    averageMinutes: avg,
+    apps: kind === 'web' ? [] : ranked,
+    categories: kind === 'web' ? [] : categories,
+    peakHour: (byHour[peak] ?? 0) > 0 ? peak : null,
+    peakHourMinutes: byHour[peak] ?? 0,
+  });
+  if (busiest?.minutes)
+    insights.push({
+      key: 'busiest-day',
+      icon: 'calendar',
+      tone: 'neutral',
+      text: `Busiest day: ${busiest.label} (${formatMinutes(busiest.minutes)})`,
+    });
   const ready = mode === 'phone' ? !!data : !!combined.data;
   const first = data?.days[0];
   return (
@@ -113,6 +141,15 @@ export default function TrendsScreen() {
             </View>
             <DayBars values={totals} />
           </Card>
+          <InsightStrip insights={insights} testID="trends-insights" idPrefix="trends-insight-" />
+          {slices.length > 0 && (
+            <Card style={{ gap: 12 }}>
+              <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
+                {kind === 'web' ? 'Distribution of websites' : 'Distribution this week'}
+              </Text>
+              <ShareDonut slices={slices} testID="trends-distribution" />
+            </Card>
+          )}
           <Card style={{ gap: 10 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
               <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>

@@ -117,6 +117,151 @@ const barCard = (title, list, empty, id, icons = false) =>
       : `<p class="muted small">${empty}</p>`
   }</section>`;
 
+// ---------- Dashboard pieces (after time.md's Overview) ----------
+
+/** Inline icons for insights and tiles (stroke, 24-unit box). */
+const glyphs = /** @type {Record<string,string>} */ ({
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  'trend-up': '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+  'trend-down': '<path d="M3 7l6 6 4-4 8 8"/><path d="M15 17h6v-6"/>',
+  star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+  grid: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
+  timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4M9 2h6"/>',
+  bars: '<path d="M5 20V10M12 20V4M19 20v-7"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  flame:
+    '<path d="M12 3c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-4 2.5-5 .5 2 1.5 3 2.5 3 0-3-1-5 0-8z"/>',
+  tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.5"/>',
+});
+/** @param {string} name */
+const glyph = (name) =>
+  `<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true">${glyphs[name] ?? glyphs.clock}</svg>`;
+
+/** Sideways-scrolling insight chips. @param {Json[]} list @param {string} id */
+const insightStrip = (list, id) =>
+  list?.length
+    ? `<div class="insights" data-testid="${id}" role="list" aria-label="Insights">${list
+        .map(
+          (/** @type {Json} */ i) =>
+            `<span class="insight ${esc(i.tone)}" role="listitem" data-testid="insight-${esc(i.key)}">${glyph(i.icon)}${esc(i.text)}</span>`,
+        )
+        .join('')}</div>`
+    : '';
+
+/** "▲ 12% vs yesterday by 3p". @param {number|null} pct @param {string} label */
+const changeBadge = (pct, label) =>
+  pct === null || pct === undefined
+    ? ''
+    : `<span class="badge ${pct > 0 ? 'up' : pct < 0 ? 'down' : ''}" data-testid="day-change">${pct > 0 ? '▲' : pct < 0 ? '▼' : '='} ${Math.abs(pct)}% ${esc(label)}</span>`;
+
+/** @param {{label:string,value:string,detail:string,icon:string,tone:string,id:string}[]} list */
+const statTiles = (list) =>
+  `<div class="tiles stats" data-testid="day-stats">${list
+    .map(
+      (x) =>
+        `<div class="tile stat" data-testid="${x.id}"><div class="top"><span class="stat-label"><span class="stat-icon tone-${x.tone}">${glyph(x.icon)}</span>${esc(x.label)}</span></div><div class="big num">${esc(x.value)}</div><div class="small" title="${esc(x.detail)}">${esc(x.detail)}</div></div>`,
+    )
+    .join('')}</div>`;
+
+/** Minutes per clock hour as an area with a line on top. Unknown hours break the line and sit
+ * on the baseline in grey. Hovering a column shows its time. @param {Json[]} hours @param {string} max */
+function areaChart(hours, max) {
+  const W = 480,
+    H = 120,
+    top = 6;
+  const x = (/** @type {number} */ h) => ((h + 0.5) / 24) * W;
+  const y = (/** @type {number} */ level) => H - level * (H - top);
+  /** @type {Json[][]} */
+  const runs = [];
+  /** @type {Json[]} */
+  let run = [];
+  for (const h of hours) {
+    if (h.minutes === null) {
+      if (run.length) runs.push(run);
+      run = [];
+    } else run.push(h);
+  }
+  if (run.length) runs.push(run);
+  const shapes = runs
+    .map((r) => {
+      const line = r
+        .map(
+          (/** @type {Json} */ p, /** @type {number} */ j) =>
+            `${j ? 'L' : 'M'}${x(p.hour)},${y(p.level)}`,
+        )
+        .join(' ');
+      if (r.length === 1)
+        return `<rect class="area-fill" x="${x(r[0].hour) - 4}" y="${y(r[0].level)}" width="8" height="${H - y(r[0].level)}" rx="2"/>`;
+      return `<path class="area-fill" d="${line} L${x(r[r.length - 1].hour)},${H} L${x(r[0].hour)},${H} Z"/><path class="area-line" d="${line}"/>`;
+    })
+    .join('');
+  const unknown = hours
+    .filter((/** @type {Json} */ h) => h.minutes === null)
+    .map(
+      (/** @type {Json} */ h) =>
+        `<rect class="area-unk" x="${(h.hour / 24) * W + 1}" y="${H - 3}" width="${W / 24 - 2}" height="3" rx="1.5"/>`,
+    )
+    .join('');
+  const cols = hours
+    .map((/** @type {Json} */ h) => {
+      const at = `${h.hour % 12 === 0 ? 12 : h.hour % 12}${h.hour < 12 ? 'a' : 'p'}`;
+      const value = h.minutes === null ? 'no data' : h.time;
+      return `<span class="col" data-testid="area-hour" aria-label="${at}: ${esc(value)}"><i class="rule"></i>${
+        h.minutes === null
+          ? ''
+          : `<i class="dot" style="bottom:${h.level * (1 - top / H) * 100}%"></i>`
+      }<em class="tip ${h.hour > 18 ? 'left' : ''}"><b>${at}</b>${esc(value)}</em></span>`;
+    })
+    .join('');
+  return `<div class="area" role="img" aria-label="Minutes of screen time per hour">
+    <span class="area-max num">${esc(max)}</span>
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><line class="grid-line" x1="0" x2="${W}" y1="${top}" y2="${top}"/><line class="grid-line" x1="0" x2="${W}" y1="${(H + top) / 2}" y2="${(H + top) / 2}"/>${unknown}${shapes}</svg>
+    <div class="cols">${cols}</div>
+  </div><div class="axis mono area-axis"><span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>11p</span></div>`;
+}
+
+/** App shares as a donut with its legend (name, time, share). @param {Json[]} slices @param {string} id */
+function donut(slices, id) {
+  if (!slices?.length) return `<p class="muted small">No app time to share out yet.</p>`;
+  const r = 40,
+    c = 50;
+  const pt = (/** @type {number} */ a) => `${c + r * Math.sin(a)},${c - r * Math.cos(a)}`;
+  const gap = slices.length > 1 ? 0.03 : 0;
+  let at = 0;
+  const arcs = slices
+    .map((/** @type {Json} */ s) => {
+      const sweep = s.share * Math.PI * 2;
+      const a0 = at + Math.min(gap / 2, sweep / 4),
+        a1 = at + sweep - Math.min(gap / 2, sweep / 4);
+      at += sweep;
+      const title = `<title>${esc(s.name)}: ${esc(s.time)} (${esc(s.pct)})</title>`;
+      if (slices.length === 1)
+        return `<circle class="slice s${s.slot}" cx="${c}" cy="${c}" r="${r}">${title}</circle>`;
+      return `<path class="slice s${s.slot}" data-name="${esc(s.name)}" d="M${pt(a0)} A${r},${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${pt(a1)}">${title}</path>`;
+    })
+    .join('');
+  return `<div class="donut-wrap" data-testid="${id}"><svg class="donut" viewBox="0 0 100 100" role="img" aria-label="Share of time by app">${arcs}</svg><div class="donut-legend">${slices
+    .map(
+      (/** @type {Json} */ s) =>
+        `<div class="legend-row" data-testid="slice-row"><i class="s${s.slot}"></i><span class="name" title="${esc(s.name)}">${esc(s.name)}</span><span class="num">${esc(s.time)}</span><span class="num muted pct">${esc(s.pct)}</span></div>`,
+    )
+    .join('')}</div></div>`;
+}
+
+/** Every app ranked, with time, sessions (this Mac only) and share, in a disclosure.
+ * @param {Json[]} rows @param {string} subtitle */
+const breakdown = (rows, subtitle) =>
+  rows?.length
+    ? `<details class="card breakdown" data-testid="breakdown"><summary><span><h2>Detailed breakdown</h2><span class="small muted">${esc(subtitle)}</span></span><span class="small muted count">${rows.length} app${rows.length === 1 ? '' : 's'}</span></summary>
+    <table><thead><tr><th class="rank">#</th><th>App</th><th class="r">Time</th>${rows[0].sessions === null ? '' : '<th class="r">Sessions</th>'}<th class="r">%</th></tr></thead><tbody>${rows
+      .map(
+        (/** @type {Json} */ a) =>
+          `<tr data-testid="breakdown-row"><td class="rank num muted">${a.rank}</td><td><span class="app-cell"><i class="swatch s${a.slot}"></i>${appIcon(a.identifier, a.name)}<span>${esc(a.name)}</span></span><span class="share thin"><i class="s${a.slot}" data-share="${a.share}"></i></span></td><td class="r num">${esc(a.time)}</td>${a.sessions === null ? '' : `<td class="r num muted">${a.sessions}</td>`}<td class="r num muted">${esc(a.pct)}</td></tr>`,
+      )
+      .join('')}</tbody></table></details>`
+    : '';
+
 // ---------- Overview ----------
 
 /** Day / Week / Month and the arrows that step by that span. @param {string} last Last day shown. */
@@ -128,7 +273,7 @@ const spanControls = (last) =>
   ]
     .map(
       ([n, label]) =>
-        `<button role="radio" aria-checked="${ui.span === n}" data-act="span" data-n="${n}">${label}</button>`,
+        `<button role="radio" aria-checked="${ui.span === n}" data-act="span" data-n="${n}" data-testid="span-${n}">${label}</button>`,
     )
     .join(
       '',
@@ -236,13 +381,61 @@ function overviewPage() {
   const noFolder = !s?.sync.folder
     ? `<div class="note small">Only this Mac is shown. To add your phone and other computers, <a href="#devices">set up sync</a> (one click with iCloud Drive).</div>`
     : '';
+  const dash = o.dashboards?.[ui.filter] ?? o.dashboards?.all;
+  const stats = dash
+    ? statTiles([
+        {
+          label: 'Peak hour',
+          value: dash.peak?.label ?? '—',
+          detail: dash.peak ? `${dash.peak.time} in that hour` : 'No hourly data yet',
+          icon: 'flame',
+          tone: 'warn',
+          id: 'stat-peak',
+        },
+        {
+          label: 'Top app',
+          value: dash.topApp?.time ?? '—',
+          detail: dash.topApp?.name ?? 'No apps recorded',
+          icon: 'star',
+          tone: 'accent',
+          id: 'stat-top-app',
+        },
+        {
+          label: '7-day average',
+          value: dash.weekAverage ?? '—',
+          detail: dash.yesterday ? `Yesterday ${dash.yesterday}` : 'Nothing earlier this week',
+          icon: 'trend-up',
+          tone: 'ok',
+          id: 'stat-average',
+        },
+        {
+          label: 'Longest session',
+          value: dash.longest?.time ?? '—',
+          detail: dash.longest?.name ?? 'Exact sessions come from this Mac',
+          icon: 'timer',
+          tone: 'danger',
+          id: 'stat-longest',
+        },
+      ])
+    : '';
   return `<div class="page">
     <div class="head">
-      <div><div class="eyebrow">${esc(longDate(o.date))}${o.date === today() ? ' · today' : ''}</div><h1>${ui.filter === 'all' ? 'All devices' : esc(filters.find((f) => f.key === ui.filter)?.label ?? '')}</h1></div>
+      <div><div class="eyebrow">${esc(longDate(o.date))}${o.date === today() ? ' · today' : ''}</div><h1 class="with-badge">${ui.filter === 'all' ? 'All devices' : esc(filters.find((f) => f.key === ui.filter)?.label ?? '')}${dash ? changeBadge(dash.change, dash.changeLabel) : ''}</h1></div>
       <div style="display:contents">${deviceControls(o.devices)}${spanControls(o.date)}</div>
     </div>
     ${noFolder}${syncNotes()}${dupes}
     <div class="tiles">${tiles.join('')}</div>
+    ${dash ? insightStrip(dash.insights, 'day-insights') : ''}
+    ${stats}
+    ${
+      dash
+        ? `<div class="grid dash"><section class="card" data-testid="hourly-trend"><div class="head" style="align-items:baseline"><h2>Hourly trend</h2><div class="legend"><span><i></i>Observed</span><span><i class="unk"></i>No data</span></div></div>${
+            dash.hours.some((/** @type {Json} */ h) => h.minutes !== null)
+              ? areaChart(dash.hours, dash.hourMax)
+              : `<p class="empty">No hourly data for this day.</p>`
+          }</section><section class="card" data-testid="distribution"><h2>Distribution</h2>${donut(dash.slices, 'day-donut')}</section></div>`
+        : ''
+    }
     <section class="card">
       <div class="head" style="align-items:baseline"><h2>Which screen, when</h2>
         <div class="legend"><span><i class="half"></i>Hourly total</span><span><i></i>Exact session</span><span><i class="unk"></i>No data</span></div></div>
@@ -272,6 +465,7 @@ function overviewPage() {
       'No app time to sort into categories yet.',
       'categories',
     )}
+    ${dash ? breakdown(dash.breakdown, dash.breakdown[0]?.sessions === null ? 'Ranked by time' : 'Ranked by time · sessions are this Mac’s exact sessions') : ''}
   </div>`;
 }
 
@@ -352,6 +546,7 @@ function periodPage() {
     </div>
     ${syncNotes()}
     ${tiles}
+    ${insightStrip(p.insights, 'period-insights')}
     <section class="card" data-testid="trend-card">
       <div class="head" style="align-items:baseline"><h2>Time per day</h2>${legend}</div>
       <div class="trend ${p.count > 7 ? 'dense' : ''}">${bars}</div>
@@ -362,7 +557,8 @@ function periodPage() {
       <div class="heatmap"><span></span>${hours}${heat}</div>
     </section>
     <div class="grid top">
-    ${barCard(picked ? `Top apps · ${esc(picked.label)}` : 'Top apps, every device', p.apps, 'No apps recorded in this period.', 'period-apps', true)}
+    <div class="stack">
+    <section class="card" data-testid="period-distribution"><h2>Distribution</h2>${donut(p.slices, 'period-donut')}</section>
     <section class="card" data-testid="weekday-card"><h2>Average by weekday</h2>${weekOrder
       .map((w) => {
         const d = p.weekdays[w];
@@ -371,6 +567,8 @@ function periodPage() {
       .join(
         '',
       )}<p class="small muted">Averaged over the days in this period that have data.</p></section>
+    </div>
+    ${barCard(picked ? `Top apps · ${esc(picked.label)}` : 'Top apps, every device', p.apps, 'No apps recorded in this period.', 'period-apps', true)}
     </div>
   </div>`;
 }

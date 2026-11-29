@@ -2,7 +2,14 @@ import { useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Banner, Button, Card, Screen, Stat, Title, color, mono, s } from '../../ui/kit.js';
-import { HourBars } from '../../ui/charts.js';
+import {
+  AreaTrend,
+  Breakdown,
+  ChangeBadge,
+  InsightStrip,
+  ShareDonut,
+  StatTiles,
+} from '../../ui/overview.js';
 import { useAliases, useCombined, useDays, usePrefs, useSyncState } from '../../ui/hooks.js';
 import {
   AppList,
@@ -20,28 +27,59 @@ import { dateTitle } from '../../../core/format.js';
 import { formatMinutes, hourLabel } from '../../../core/summary.js';
 import { combinedView, deviceView, seriesView } from '../../../core/multi-device.js';
 import { goalStatus } from '../../../core/insights.js';
+import { changePct, overviewInsights, peakHour, shareSlices } from '../../../core/overview.js';
 import { sampleMode } from '../../../client/env.js';
 
 export default function TodayScreen() {
   const date = today();
-  const { status, data, error, reload } = useDays(date, 1);
+  // A week, like Trends (same cached read): today is the last day, the rest give the
+  // comparison with yesterday and the 7-day average.
+  const { status, data, error, reload } = useDays(date, 7);
   const sync = useSyncState();
   const p = usePrefs();
   const names = useAliases();
   const multi = sampleMode || !!sync.folderId;
-  const combined = useCombined(date, 1, multi);
+  const combined = useCombined(date, 7, multi);
   const [picked, setPicked] = useState(/** @type {number|null} */ (null));
-  const series = data?.apps[0]?.series ?? [];
+  const series = data?.apps.at(-1)?.series ?? [];
   const main = series[0];
   const phoneLabel = ownDevice().name;
   const { value: mode, options } = viewOptions(combined.data, p.view, phoneLabel);
-  const c = combined.data?.combined[0];
-  const view =
-    mode === 'phone' || !c
-      ? seriesView(main, data?.websites[0]?.series[0])
+  const days = combined.data?.combined ?? [];
+  /** The chosen view of the day `back` days before today. @param {number} back */
+  const viewAt = (back) => {
+    const c = days.at(-1 - back);
+    return mode === 'phone' || !c
+      ? seriesView(data?.apps.at(-1 - back)?.series[0], data?.websites.at(-1 - back)?.series[0])
       : mode === 'all'
         ? combinedView(c)
         : deviceView(c, mode);
+  };
+  const view = viewAt(0);
+  const before = viewAt(1);
+  const yesterday = before.minutes;
+  // Today is unfinished: compare the clock hours already over with the same hours yesterday.
+  const nowHour = new Date().getHours();
+  /** @param {import('../../../core/summary.js').HourTotal[]} hours */
+  const upToNow = (hours) => {
+    const known = hours.filter((h) => h.hour < nowHour && h.minutes !== null);
+    return known.length ? known.reduce((a, h) => a + (h.minutes ?? 0), 0) : null;
+  };
+  const earlier = [1, 2, 3, 4, 5, 6].map((b) => viewAt(b).minutes ?? 0).filter((m) => m > 0);
+  const weekAverage = earlier.length ? earlier.reduce((a, m) => a + m, 0) / earlier.length : null;
+  const peak = peakHour(view.hours);
+  // Under half a minute shows as "0m": not a top app yet.
+  const topApp = view.apps.find((a) => a.minutes >= 0.5);
+  const slices = shareSlices(view.apps);
+  const insights = overviewInsights({
+    scope: 'day',
+    today: true,
+    minutes: view.minutes,
+    apps: view.apps,
+    categories: view.categories,
+    peakHour: peak?.hour ?? null,
+    peakHourMinutes: peak?.minutes ?? 0,
+  });
   const label =
     mode === 'phone' ? main?.device : (options.find((o) => o.key === mode)?.label ?? '');
   const hour = picked === null ? null : view.hours.find((h) => h.hour === picked);
@@ -112,6 +150,11 @@ export default function TodayScreen() {
               >
                 {formatMinutes(view.minutes)}
               </Text>
+              <ChangeBadge
+                pct={changePct(upToNow(view.hours), upToNow(before.hours))}
+                label={`vs yesterday by ${hourLabel(nowHour)}`}
+                testID="today-change"
+              />
               {goal !== null && view.minutes !== null && (
                 <Text
                   style={[
@@ -132,12 +175,55 @@ export default function TodayScreen() {
               <Stat label="Apps used" value={String(view.apps.length)} />
             </View>
           </Card>
+          <InsightStrip insights={insights} testID="today-insights" />
+          {view.minutes !== null && (
+            <StatTiles
+              tiles={[
+                {
+                  label: 'Peak hour',
+                  value: peak ? hourLabel(peak.hour) : '—',
+                  detail: peak ? formatMinutes(peak.minutes) : 'No hourly records',
+                  icon: 'flame',
+                  tint: color.warn,
+                  testID: 'tile-peak',
+                },
+                {
+                  label: 'Top app',
+                  value: topApp ? formatMinutes(topApp.minutes) : '—',
+                  detail: topApp?.name ?? 'None yet',
+                  icon: 'star',
+                  tint: color.accent,
+                  testID: 'tile-top-app',
+                },
+                {
+                  label: '7-day average',
+                  value: formatMinutes(weekAverage),
+                  detail: earlier.length
+                    ? `${earlier.length} earlier day${earlier.length === 1 ? '' : 's'}`
+                    : 'No earlier days',
+                  icon: 'trending-up',
+                  tint: color.good,
+                  testID: 'tile-average',
+                },
+                {
+                  label: 'Yesterday',
+                  value: formatMinutes(yesterday),
+                  detail: yesterday === null ? 'No records' : 'Whole day',
+                  icon: 'calendar-outline',
+                  tint: color.text2,
+                  testID: 'tile-yesterday',
+                },
+              ]}
+            />
+          )}
           {mode === 'all' && (
             <DeviceTotals view={view} health={healthById(combined.data)} data={combined.data} />
           )}
           <Card style={{ gap: 10 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>By hour</Text>
+              <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
+                Hourly trend
+              </Text>
               <Text style={[s.small, { flexShrink: 1 }]} testID="hour-detail" numberOfLines={1}>
                 {hour
                   ? `${hourLabel(hour.hour)} · ${
@@ -152,7 +238,7 @@ export default function TodayScreen() {
               </Text>
             </View>
             {view.hours.length && view.minutes !== null ? (
-              <HourBars hours={view.hours} selected={picked} onSelect={setPicked} />
+              <AreaTrend hours={view.hours} selected={picked} onSelect={setPicked} />
             ) : (
               <Text style={s.small}>No screen-time records today yet.</Text>
             )}
@@ -167,6 +253,14 @@ export default function TodayScreen() {
               </Text>
             )}
           </Card>
+          {slices.length > 0 && (
+            <Card style={{ gap: 12 }}>
+              <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
+                {mode === 'all' ? 'Distribution, all devices' : 'Distribution'}
+              </Text>
+              <ShareDonut slices={slices} testID="today-distribution" />
+            </Card>
+          )}
           {!!view.apps.length && (
             <AppList
               title={mode === 'all' ? 'Top apps, all devices' : 'Top apps'}
@@ -182,10 +276,11 @@ export default function TodayScreen() {
             categories={view.categories}
             testID="today-categories"
           />
-          {mode === 'phone' && (data?.apps[0]?.otherSeries ?? 0) > 0 && (
+          <Breakdown items={view.apps} total={view.minutes} testID="today-breakdown" />
+          {mode === 'phone' && (data?.apps.at(-1)?.otherSeries ?? 0) > 0 && (
             <Text style={s.small}>
-              {data?.apps[0]?.otherSeries} other device(s) on this Screen Time account aren't shown.
-              Change this in Export › Devices.
+              {data?.apps.at(-1)?.otherSeries} other device(s) on this Screen Time account aren't
+              shown. Change this in Export › Devices.
             </Text>
           )}
           <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16 }}>

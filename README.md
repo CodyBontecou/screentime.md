@@ -62,6 +62,7 @@ The domain used to host time.md, and shipped time.md Mac builds still call `/app
 ## Before release
 
 - Apple must approve the Family Controls entitlements (`com.apple.developer.family-controls`, `…app-and-website-usage`) for `tech.isolated.screentime`. Reading usage also needs iOS 26.4+ and EU eligibility.
+- The iPhone app is for EU users only: outside the EU, iOS approves Screen Time without data access, so the app can't read the phone. In App Store Connect, set Pricing and Availability to the 27 EU countries only (AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE) and leave "make available in new countries" off. Android, the Mac app and the browser extensions are not limited.
 - Create the products in App Store Connect / Play Console: `tech.isolated.screentime.pro.yearly` and `.pro.weekly` (one subscription group, 7-day free trial) and `tech.isolated.screentime.lifetime` (non-consumable). Prices come from the store.
 - Add a privacy policy URL in App Store Connect; the in-app Privacy screen states the same policy.
 - Android: the user turns on Usage Access in Settings; `authorize()` opens that screen.

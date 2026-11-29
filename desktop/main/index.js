@@ -461,10 +461,20 @@ function registerIpc() {
     const synced = {};
     for (const x of await files.devices()) synced[x.info.id] = x.updatedAt;
     const folder = settings().sync.folder;
+    // The six days before, for the change against yesterday and the 7-day average.
+    const week = localDays(d, 7);
+    const earlier = [];
+    for (const x of week.slice(0, 6)) earlier.push(await exporter.combined(x.date));
+    const [yesterday, current] = [week[5], week[6]];
     return overviewView(day, settings().device.id, {
       aliases: await aliases(),
       synced,
       downloading: Math.max(pending.length, folder ? downloads.count(folder.path) : 0),
+      previous: earlier[5] ?? null,
+      earlier,
+      slots: current ? localHourSlots([current]) : [],
+      previousSlots: yesterday ? localHourSlots([yesterday]) : [],
+      sessions: current ? await tracker.sessions(current, excludedApps()) : [],
     });
   });
   // Several days ending on `date` (7 or 30), plus the same span just before for the change badge.

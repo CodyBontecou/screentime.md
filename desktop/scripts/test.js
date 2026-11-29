@@ -14,7 +14,7 @@ import { Exporter, exportFiles } from '../main/exporter.js';
 import { clipToActive, parseSiteSession } from '../main/sites.js';
 import { defaultDesktopSettings, mergeKnown, SettingsStore } from '../main/store.js';
 import { Tracker } from '../main/tracker.js';
-import { overviewView, periodView, sessionsView } from '../main/views.js';
+import { dashboardView, overviewView, periodView, sessionsView } from '../main/views.js';
 import { Icons } from '../main/icons.js';
 import { localDays, localHourSlots, dateKey } from '../shared/core/days.js';
 import {
@@ -1008,6 +1008,122 @@ await test('app icons: looked up once, unknown apps remembered, bad ids never re
 });
 
 await rm(tmp, { recursive: true, force: true });
+await test('day dashboard: hourly trend, change by the same hour, shares, breakdown', () => {
+  const days = localDays('2026-11-25', 2);
+  const [y, d] = [days[0], days[1]];
+  const ys = Date.parse(/** @type {string} */ (y?.start));
+  const ds = Date.parse(/** @type {string} */ (d?.start));
+  const device = /** @type {any} */ ({
+    id: 'mac',
+    name: 'Mac',
+    kind: 'computer',
+    platform: 'macos',
+  });
+  /** @param {string} date @param {number} startMs @param {[string,number,number][]} sessions name, start hour, minutes */
+  const day = (date, startMs, sessions) => {
+    const total = sessions.reduce((a, s) => a + s[2], 0);
+    /** @type {Map<string,number>} */
+    const apps = new Map();
+    for (const [n, , m] of sessions) apps.set(n, (apps.get(n) ?? 0) + m);
+    const list = [...apps].map(([name, minutes]) => ({ identifier: name, name, minutes }));
+    list.sort((a, b) => b.minutes - a.minutes);
+    return /** @type {any} */ ({
+      date,
+      combinedMinutes: total,
+      apps: list.map((a) => ({ ...a, perDevice: [] })),
+      sites: [],
+      categories: [],
+      duplicates: [],
+      partial: false,
+      devices: [
+        {
+          key: 'mac',
+          label: 'Mac',
+          device,
+          duplicate: false,
+          minutes: total,
+          granularity: 'foreground-session',
+          apps: { apps: list, hours: [], categories: [] },
+          sites: null,
+          siteSessions: [],
+          via: null,
+          updatedAt: '',
+          partial: false,
+          sessions: sessions.map(([, h, m]) => ({
+            startMs: startMs + h * H,
+            endMs: startMs + h * H + m * M,
+          })),
+        },
+      ],
+    });
+  };
+  const yesterday = day(y?.date ?? '', ys, [
+    ['Code', 9, 30],
+    ['Mail', 20, 60],
+  ]);
+  const c = day(d?.date ?? '', ds, [
+    ['Code', 9, 45],
+    ['Mail', 10, 15],
+  ]);
+  // 11:30 on the day: hours before 11 are compared (60 vs 30), not yesterday's whole 90.
+  const v = dashboardView(
+    c,
+    'all',
+    {
+      previous: yesterday,
+      slots: localHourSlots([/** @type {any} */ (d)]),
+      previousSlots: localHourSlots([/** @type {any} */ (y)]),
+      earlier: [yesterday],
+      now: ds + 11.5 * H,
+    },
+    'mac',
+  );
+  assert.equal(v.change, 100);
+  assert.equal(v.changeLabel, 'vs yesterday by 11a');
+  assert.equal(v.hours[9]?.time, '45m');
+  assert.equal(v.hours[10]?.level, 0.333);
+  assert.equal(v.peak?.label, '9a–10a');
+  assert.equal(v.weekAverage, '1h 30m');
+  assert.deepEqual(
+    v.slices.map((s) => [s.name, s.slot, s.pct]),
+    [
+      ['Code', 0, '75%'],
+      ['Mail', 1, '25%'],
+    ],
+  );
+  assert.deepEqual(
+    v.breakdown.map((r) => [r.rank, r.name, r.pct, r.sessions]),
+    [
+      ['01', 'Code', '75.0%', null],
+      ['02', 'Mail', '25.0%', null],
+    ],
+    'session counts only for this Mac alone',
+  );
+  assert.ok(
+    v.insights.every((i) => i.key !== 'change'),
+    'an unfinished day is not compared with a whole one in the insights',
+  );
+  // A finished day compares whole days.
+  const past = dashboardView(
+    c,
+    'mac',
+    {
+      previous: yesterday,
+      slots: localHourSlots([/** @type {any} */ (d)]),
+      previousSlots: localHourSlots([/** @type {any} */ (y)]),
+      now: ds + 30 * H,
+    },
+    'mac',
+  );
+  assert.equal(past.change, -33);
+  assert.equal(past.changeLabel, 'vs the day before');
+  assert.equal(past.breakdown[0]?.sessions, 0, 'no tracker sessions passed in');
+  assert.ok(past.insights.some((i) => i.key === 'change' && i.tone === 'positive'));
+  // The overview carries one dashboard per filter.
+  const o = overviewView(c, 'mac', { slots: localHourSlots([/** @type {any} */ (d)]) });
+  assert.deepEqual(Object.keys(o.dashboards), ['all', 'mac']);
+});
+
 if (failures) {
   console.log(`${failures} failed`);
   process.exit(1);

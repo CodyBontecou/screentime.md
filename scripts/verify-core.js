@@ -780,3 +780,115 @@ console.log('core: names, categories, insights ok');
   );
   console.log('core: period summary and session insights ok');
 }
+
+// Overview: app-share slices, donut arcs and the insights strip.
+{
+  const { shareSlices, donutArcs, overviewInsights, peakHour, changePct, sharePct } =
+    await import('../core/overview.js');
+  const apps = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((name, i) => ({
+    name,
+    minutes: 80 - i * 10,
+  }));
+  const slices = shareSlices([...apps, { name: 'tiny', minutes: 0.2 }]);
+  assert.deepEqual(
+    slices.map((s) => [s.name, s.slot]),
+    [
+      ['a', 0],
+      ['b', 1],
+      ['c', 2],
+      ['d', 3],
+      ['e', 4],
+      ['f', 5],
+      ['Other', 'other'],
+    ],
+    'top six by rank, the rest (not the sub-minute app) folded into Other',
+  );
+  assert.equal(slices.at(-1)?.minutes, 30, 'Other = g + h');
+  assert.ok(Math.abs(slices.reduce((a, s) => a + s.share, 0) - 1) < 1e-9, 'shares add to 1');
+  assert.deepEqual(shareSlices([]), []);
+  assert.deepEqual(shareSlices([{ name: 'x', minutes: 0.1 }]), [], 'nothing over half a minute');
+  const arcs = donutArcs([{ share: 0.5 }, { share: 0.5 }]);
+  assert.ok(arcs[0] && arcs[1] && arcs[0].end < arcs[1].start, 'gap between neighbours');
+  assert.equal(donutArcs([{ share: 1 }])[0]?.end, Math.PI * 2, 'one slice is a full ring');
+
+  assert.deepEqual(
+    peakHour([
+      { hour: 1, minutes: null },
+      { hour: 2, minutes: 5 },
+      { hour: 3, minutes: 9 },
+    ]),
+    {
+      hour: 3,
+      minutes: 9,
+    },
+  );
+  assert.equal(peakHour([{ hour: 1, minutes: null }]), null, 'unknown hours are never a peak');
+  assert.equal(peakHour([{ hour: 7, minutes: 0.2 }]), null, 'a "0m" hour is not a peak');
+  assert.equal(sharePct(0.58), '58%');
+  assert.equal(sharePct(0.004), '<1%', 'a small share is not shown as 0%');
+  assert.equal(sharePct(0), '0%');
+  assert.equal(changePct(150, 100), 50);
+  assert.equal(changePct(150, 0), null);
+  assert.equal(changePct(null, 100), null);
+
+  assert.deepEqual(
+    overviewInsights({ scope: 'day', minutes: null }),
+    [],
+    'unknown day: no insights',
+  );
+  const today = overviewInsights({
+    scope: 'day',
+    today: true,
+    minutes: 200,
+    previousMinutes: 100,
+    apps: [{ name: 'Mail', minutes: 50 }],
+    categories: [
+      { name: 'Other', minutes: 120 },
+      { name: 'Productivity', minutes: 50 },
+    ],
+    peakHour: 9,
+    peakHourMinutes: 40,
+  });
+  assert.deepEqual(
+    today.map((i) => i.key),
+    ['total', 'top-app', 'top-category', 'peak', 'apps'],
+    'today is not compared with a finished day; Other is never the top category',
+  );
+  assert.equal(today[0]?.text, '3h 20m of screen time so far today');
+  assert.equal(today[1]?.text, 'Mail is 25% of your screen time');
+  assert.equal(today[3]?.text, 'Busiest hour: 9a–10a (40m)');
+  const week = overviewInsights({
+    scope: 'period',
+    minutes: 600,
+    days: 5,
+    averageMinutes: 420,
+    previousMinutes: 800,
+    longest: { name: 'Xcode', minutes: 150 },
+    lengths: [
+      { label: 'Under 1 min', count: 40 },
+      { label: '1–5 min', count: 12 },
+    ],
+    weekdays: [60, null, 300, 0, null, null, 120],
+  });
+  assert.deepEqual(
+    week.map((i) => [i.key, i.tone]),
+    [
+      ['total', 'neutral'],
+      ['change', 'positive'],
+      ['average', 'negative'],
+      ['longest', 'negative'],
+      ['lengths', 'neutral'],
+      ['busiest-weekday', 'neutral'],
+      ['lightest-weekday', 'positive'],
+    ],
+  );
+  assert.equal(week[1]?.text, '25% less than the period before');
+  assert.equal(week[4]?.text, 'Most sessions are under 1 min long (40 sessions)');
+  assert.equal(week[5]?.text, 'Tuesdays are your busiest: 5h 00m on average');
+  assert.equal(
+    week[6]?.text,
+    'Sundays are your lightest: 1h 00m on average',
+    'zero days are skipped',
+  );
+  console.log('core: overview slices and insights ok');
+}
