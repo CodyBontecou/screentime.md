@@ -1,4 +1,4 @@
-import { Directory, File } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import { requireOptionalNativeModule } from 'expo';
 import { resolve } from './folder.js';
 import { sampleMode } from './env.js';
@@ -53,25 +53,6 @@ const freshMs = 2 * 60000;
  * @param {string[]} dates @param {boolean} [force] @returns {Promise<OtherDevices>} */
 export async function readOtherDevices(dates, force = false) {
   const state = syncState();
-  if (sampleMode) {
-    const now = Date.now();
-    const files = dates.flatMap((date) => localDays(date, 1).map((d) => sampleComputerDay(d, now)));
-    const latest = files.slice(-1);
-    return { files, latest, settings: [], invalid: 0, pending: 0, folderError: '', folder: true };
-  }
-  if (!state.folderId)
-    return {
-      files: [],
-      latest: [],
-      settings: [],
-      invalid: 0,
-      pending: 0,
-      folderError: '',
-      folder: false,
-    };
-  const key = JSON.stringify([state.folderId, state.deviceId, dates]);
-  const hit = cache.get(key);
-  if (!force && hit && Date.now() - hit.at < freshMs) return hit.value;
   /** @type {OtherDevices} */
   const value = {
     files: [],
@@ -82,13 +63,29 @@ export async function readOtherDevices(dates, force = false) {
     folderError: '',
     folder: true,
   };
+  const key = JSON.stringify([state.folderId, state.deviceId, dates]);
   let root;
-  try {
-    root = await resolve(state.folderId);
-  } catch (error) {
-    value.folderError =
-      error instanceof Error ? error.message : 'The sync folder cannot be opened. Choose it again.';
-    return value;
+  if (sampleMode) {
+    const now = Date.now();
+    value.files = dates.flatMap((date) => localDays(date, 1).map((d) => sampleComputerDay(d, now)));
+    value.latest = value.files.slice(-1);
+    // Sample mode also reads real day files from Documents/Sample sync when it exists, so QA can
+    // add a device while the app runs (.argent/e2e/phone-live-reload-sample.yaml).
+    root = new Directory(Paths.document, 'Sample sync');
+    if (!root.exists) return value;
+  } else {
+    if (!state.folderId) return { ...value, folder: false };
+    const hit = cache.get(key);
+    if (!force && hit && Date.now() - hit.at < freshMs) return hit.value;
+    try {
+      root = await resolve(state.folderId);
+    } catch (error) {
+      value.folderError =
+        error instanceof Error
+          ? error.message
+          : 'The sync folder cannot be opened. Choose it again.';
+      return value;
+    }
   }
   const base = sub(root, syncRoot);
   const devices = base ? sub(base, 'devices') : null;
@@ -145,7 +142,7 @@ export async function readOtherDevices(dates, force = false) {
     }
   }
   if (settingsDir) saveOtherAliases(settings);
-  if (!value.pending) cache.set(key, { at: Date.now(), value });
+  if (!value.pending && !sampleMode) cache.set(key, { at: Date.now(), value });
   return value;
 }
 

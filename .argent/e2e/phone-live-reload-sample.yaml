@@ -1,0 +1,36 @@
+# Phone, sample data: with Today left open and untouched, a device that starts syncing appears
+# within a minute (Today reloads every 60 s while the app is in front and the period includes
+# today). Sample mode reads extra day files from the app's Documents/Sample sync folder
+# (client/devices.js), which the scripts fill; a picked sync folder on iOS needs the system picker.
+#
+# Prerequisites:
+#   - iOS simulator; Debug build of tech.isolated.screentime with Metro started as
+#     EXPO_PUBLIC_SAMPLE_DATA=1; onboarding done (run onboarding-first-note first).
+#   - Run: argent e2e run phone-live-reload-sample --platform ios --device <simulator udid>
+# Side effects: the scripts write and then remove Documents/Sample sync/screentime.md/devices/
+#   qa-live-mac/ (a fictional "QA Live Mac") in EVERY booted simulator that has the app, since a
+#   script step gets no device id. A failed run leaves it until the next run's setup removes it.
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: 'Setup: remove the QA Live Mac from the Sample sync folder'
+  - script:
+      path: scripts/phone-live-device-remove.mjs
+  - echo: Launch (sample data, onboarded); expect Today with the device switcher
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: view-all }
+      timeout: 30000
+  - await: { idle: true }
+  - echo: "While Today stays open, write today's file for a new device (QA Live Mac) into the sync folder"
+  - script:
+      path: scripts/phone-live-device-add.mjs
+  - echo: 'No interaction: the once-a-minute reload must show the new device within 75 s'
+  - await:
+      visible: { id: view-qa-live-mac }
+      timeout: 75000
+  - echo: 'Cleanup: remove the QA Live Mac again'
+  - script:
+      path: scripts/phone-live-device-remove.mjs
