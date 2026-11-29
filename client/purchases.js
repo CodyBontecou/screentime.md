@@ -4,6 +4,7 @@ import { entitlement, saveEntitlement } from './store.js';
 import { getJSON, setJSON } from './db.js';
 import { sampleMode } from './env.js';
 import { scheduleTrialReminder } from './notify.js';
+import { copy } from './platform.js';
 
 /** @typedef {import('../core/plans.js').PlanId} PlanId */
 /** @typedef {{id:PlanId,price:string,trial:boolean,offerToken:string|null,available:boolean}} Offer */
@@ -49,7 +50,7 @@ async function connect() {
       pending = null;
     });
     if (!(await store.initConnection()))
-      throw new Error('The App Store is not reachable right now.');
+      throw new Error(`${copy.storeTitle} is not reachable right now.`);
   })().catch((error) => {
     connection = null;
     throw error;
@@ -99,6 +100,7 @@ export async function loadOffers() {
     let trial = false;
     /** @type {string|null} */
     let offerToken = null;
+    let price = product.displayPrice ?? '';
     if (id !== 'lifetime') {
       if (Platform.OS === 'ios') {
         trial =
@@ -110,11 +112,17 @@ export async function loadOffers() {
       } else {
         const offers = /** @type {any[]} */ (product.subscriptionOffers ?? []);
         const free = offers.find((o) => o.paymentMode === 'free-trial' && o.offerTokenAndroid);
+        const chosen = free ?? offers.find((o) => o.offerTokenAndroid);
         trial = !!free;
-        offerToken = (free ?? offers.find((o) => o.offerTokenAndroid))?.offerTokenAndroid ?? null;
+        offerToken = chosen?.offerTokenAndroid ?? null;
+        // Play keeps a subscription's price in its offer: the last pricing phase is the regular
+        // price (earlier phases are the free trial or an intro price).
+        const phases = /** @type {any[]} */ (chosen?.pricingPhasesAndroid?.pricingPhaseList ?? []);
+        if (!price) price = phases.at(-1)?.formattedPrice ?? chosen?.displayPrice ?? '';
       }
     }
-    return { id, price: product.displayPrice ?? '', trial, offerToken, available: true };
+    // Never offer a purchase without a price to show.
+    return { id, price, trial, offerToken, available: !!price };
   };
   return {
     yearly: await offer('yearly'),

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/screentime_widget_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/screentime_widget_background"
+  android:orientation="vertical"
+  android:padding="14dp">
+  <TextView
+    android:id="@+id/screentime_widget_scope"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:maxLines="1"
+    android:textColor="#666666"
+    android:textSize="12sp" />
+  <View
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1" />
+  <TextView
+    android:id="@+id/screentime_widget_total"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:fontFamily="monospace"
+    android:maxLines="1"
+    android:textColor="#171717"
+    android:textSize="28sp"
+    android:textStyle="bold" />
+  <TextView
+    android:id="@+id/screentime_widget_category"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:maxLines="1"
+    android:textColor="#4d4d4d"
+    android:textSize="12sp" />
+  <TextView
+    android:id="@+id/screentime_widget_updated"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:maxLines="1"
+    android:textColor="#666666"
+    android:textSize="10sp" />
+</LinearLayout>

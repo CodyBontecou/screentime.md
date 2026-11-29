@@ -56,6 +56,33 @@ assert.deepEqual(
   sessions,
   'Input order is irrelevant',
 );
+assert.equal(sessions[0]?.pickups, undefined, 'No unlock events: pickups are unknown');
+const picked = usageSessions(
+  [
+    event('unlock', 5, 'android'),
+    event('resume', 6, 'early'),
+    event('pause', 8, 'early'),
+    event('unlock', 12, 'android'),
+    event('resume', 13, 'reader'),
+    event('resume', 15, 'chat'),
+    event('pause', 16, 'chat'),
+    event('screen-off', 20),
+    event('unlock', 30, 'android'),
+    event('screen-off', 31),
+    event('resume', 32, 'chat'),
+  ],
+  10,
+  40,
+);
+assert.deepEqual(
+  picked.map((row) => [row.identifier, row.startMs, row.pickups]),
+  [
+    ['reader', 13, 1],
+    ['chat', 15, 0],
+    ['chat', 32, 0],
+  ],
+  'A pickup counts once, on the first app after an unlock inside the query',
+);
 
 // Record envelope.
 const r = record('applications', 'native-usage', { startMs: 0, endMs: 3600000, durationMs: 1 });

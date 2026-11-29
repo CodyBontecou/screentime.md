@@ -21,6 +21,7 @@ import { updateSettings } from '../../client/store.js';
 import { setScheduleEnabled, syncBackgroundTask } from '../../client/background.js';
 import { allowNotifications } from '../../client/notify.js';
 import { clock } from '../ui/time.js';
+import { copy } from '../../client/platform.js';
 
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -33,7 +34,7 @@ export default function ScheduleScreen() {
     settings.destination.kind === 'endpoint'
       ? 'your endpoint'
       : settings.destination.kind === 'documents'
-        ? 'On this iPhone'
+        ? copy.onThisPhone
         : settings.destination.folderName || 'your folder';
 
   /** @param {Partial<import('../../core/settings.js').Schedule>} change */

@@ -32,6 +32,7 @@ import { today } from '../../client/data.js';
 import { sampleMode } from '../../client/env.js';
 import { seenDevices, viewOnlyDevices } from '../../core/multi-device.js';
 import { ago as agoMs, syncHealth } from '../../core/insights.js';
+import { copy } from '../../client/platform.js';
 
 /** @param {number|null} at */
 function ago(at) {
@@ -81,7 +82,7 @@ export default function SyncScreen() {
       setMessage({
         tone: 'good',
         text: syncState().viewOnly
-          ? `Read your other devices from ${r.folder}. This iPhone can't share its own Screen Time, so it writes no days.`
+          ? `Read your other devices from ${r.folder}. ${copy.noOwnData}`
           : `Wrote ${r.written} ${r.written === 1 ? 'day' : 'days'} to ${r.folder}.`,
       });
       void syncBackgroundTask().catch(() => {});
@@ -114,10 +115,7 @@ export default function SyncScreen() {
     <Screen testID="screen-sync" edges={['top', 'bottom']}>
       <Title kicker="Export">Sync with your computer</Title>
       <Card style={{ gap: 10 }}>
-        <Text style={s.body}>
-          Pick a folder that also syncs to your Mac. iCloud Drive works best: create a folder there
-          (for example “screentime.md sync”) and choose it here.
-        </Text>
+        <Text style={s.body}>{copy.syncFolderIntro}</Text>
         <Text style={s.body}>
           On this phone: it writes its screen time there as files and reads your other devices’
           files, so Today and Trends can show all devices.
@@ -179,7 +177,7 @@ export default function SyncScreen() {
             state.lastError
               ? state.lastError
               : state.viewOnly
-                ? 'View only: this iPhone has no Screen Time data access'
+                ? copy.viewOnlyRow
                 : state.days
                   ? `${state.days} days written${state.backfilledAt ? ` · history: ${state.backfillDays} days` : ''}`
                   : ''
@@ -239,7 +237,7 @@ export default function SyncScreen() {
                 <Text style={s.small}>
                   {folderError
                     ? 'Choose the folder again to see your other devices.'
-                    : 'Install screentime.md on your Mac and choose the same folder. Its files appear here once iCloud has synced them.'}
+                    : copy.waitingForMac}
                 </Text>
               </View>
             )}
