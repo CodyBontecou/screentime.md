@@ -98,6 +98,7 @@ export class Tracker extends EventEmitter {
         .trim();
       this.front = { identifier: m.identifier, name: name || m.identifier };
       await this.record({ kind: 'focus', identifier: m.identifier, name: this.front.name, timeMs });
+      this.emit('focus');
     } else if (m.kind === 'pause' || m.kind === 'resume') {
       await this.record({ kind: m.kind, reason: String(m.reason ?? ''), timeMs });
     } else if (m.kind === 'media') {

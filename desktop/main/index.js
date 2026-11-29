@@ -229,6 +229,27 @@ let lastDate = dateKey(new Date());
 tracker.on('change', () => (dirty = true));
 tracker.on('error', (error) => console.error('tracker', error));
 
+/** Write today's file a few seconds after the app in front changes, so other devices see it
+ * without waiting for the minute tick. Debounced: quick switching writes once. */
+const focusFlushMs = 5000;
+/** @type {NodeJS.Timeout|null} */
+let focusFlush = null;
+tracker.on('focus', () => {
+  if (focusFlush) clearTimeout(focusFlush);
+  focusFlush = setTimeout(() => {
+    focusFlush = null;
+    if (!dirty) return;
+    dirty = false;
+    flush(dateKey(new Date())).then(
+      () => notifyWindow(),
+      (error) => {
+        dirty = true; // the minute tick retries
+        console.error('focus flush', error);
+      },
+    );
+  }, focusFlushMs);
+});
+
 /** Once a minute: write today's file when something changed, finish yesterday's file at
  * midnight, run the export schedule, refresh the tray. */
 async function minute() {
