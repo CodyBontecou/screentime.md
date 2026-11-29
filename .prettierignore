@@ -4,3 +4,5 @@ dist
 package-lock.json
 # Xcode-generated Safari wrapper for the browser extension
 extension/safari/
+# Wrangler local state
+website/.wrangler/

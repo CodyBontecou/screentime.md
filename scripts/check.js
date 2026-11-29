@@ -6,6 +6,7 @@ const tasks = [
   ['prettier', ['--check', '--cache', '.']],
   ['tsc', ['-p', 'jsconfig.json']],
   ['tsc', ['-p', 'core/jsconfig.json']],
+  ['tsc', ['-p', 'website/jsconfig.json']],
   ['node', ['scripts/verify-core.js']],
 ];
 const results = await Promise.all(

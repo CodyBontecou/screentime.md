@@ -1,0 +1,16 @@
+{
+  "name": "screentime-md-site",
+  "main": "worker.js",
+  "compatibility_date": "2026-08-01",
+  "assets": {
+    "directory": "./public",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none",
+  },
+  // Worker routes run in front of the time-md Pages custom domain on this zone,
+  // so time.md keeps answering until the route is live and after it is removed.
+  "routes": [
+    { "pattern": "screentime.md/*", "zone_name": "screentime.md" },
+    { "pattern": "www.screentime.md/*", "zone_name": "screentime.md" },
+  ],
+}

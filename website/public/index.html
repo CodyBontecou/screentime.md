@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script>
+      // Older time.md builds open screentime.md/#portal for license help.
+      if (location.hash === '#portal') location.replace('https://timemd.app/#portal');
+    </script>
+    <title>screentime.md · Your Screen Time, written down</title>
+    <meta
+      name="description"
+      content="screentime.md reads Screen Time on your phone and writes each day as a Markdown note in your Obsidian vault, a Files folder or your own endpoint. No account and no server."
+    />
+    <link rel="canonical" href="https://screentime.md/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="screentime.md" />
+    <meta property="og:title" content="screentime.md · Your Screen Time, written down" />
+    <meta
+      property="og:description"
+      content="Each day of Screen Time as a Markdown, JSON or CSV file you own. By hand or on a schedule. No account and no server."
+    />
+    <meta property="og:url" content="https://screentime.md/" />
+    <meta property="og:image" content="https://screentime.md/icon-512.png" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <nav class="wrap" aria-label="Main">
+        <a class="brand" href="#top">
+          <img src="/icon.svg" alt="" width="32" height="32" />
+          <span>screentime<span class="md">.md</span></span>
+        </a>
+        <div class="nav-links">
+          <a class="hide-sm" href="#note">The note</a>
+          <a class="hide-sm" href="#devices">Devices</a>
+          <a href="#privacy">Privacy</a>
+          <a href="#pricing">Pricing</a>
+          <a class="pill" href="#download">Download</a>
+        </div>
+      </nav>
+    </header>
+
+    <main>
+      <section id="top" class="wrap split hero">
+        <div class="stack">
+          <span class="chip">iPhone · Android · Mac · Windows · Linux · browser</span>
+          <h1>Your Screen Time, written down.</h1>
+          <p class="lede">
+            screentime.md reads Screen Time on your phone and writes each day as a Markdown note in
+            your Obsidian vault, a Files folder, or your own endpoint. By hand or on a schedule. No
+            account and no server.
+          </p>
+          <div class="actions">
+            <a class="btn btn-dark" href="#download">
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />
+              </svg>
+              Coming soon to the App Store
+            </a>
+            <a class="btn btn-light" href="#note">See a note</a>
+          </div>
+          <span class="fine">Free to try. iPhone app for the EU only, iOS 26.4 or later.</span>
+        </div>
+
+        <div class="phone-slot">
+          <div
+            class="phone"
+            role="img"
+            aria-label="The Today screen with sample data: 4 hours 12 minutes of screen time, minutes by hour with the early hours unknown, and top apps"
+          >
+            <div class="screen" aria-hidden="true">
+              <div class="screen-top">
+                <div class="stack">
+                  <span class="date">Thursday, Nov 27</span>
+                  <span class="title">Today</span>
+                </div>
+                <span class="device-pill">
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                  >
+                    <rect x="7" y="2" width="10" height="20" rx="2" />
+                    <path d="M11 18h2" />
+                  </svg>
+                  This iPhone
+                </span>
+              </div>
+
+              <div class="s-card">
+                <span class="s-label">Observed screen time</span>
+                <div class="s-total">
+                  <span class="big">4h 12m</span>
+                  <span class="delta">−18m vs 7-day avg</span>
+                </div>
+                <div class="s-stats">
+                  <div><span>Pickups</span><b>86</b></div>
+                  <div><span>Notifications</span><b>142</b></div>
+                  <div><span>Apps used</span><b>31</b></div>
+                </div>
+              </div>
+
+              <div class="s-card">
+                <div class="s-head">
+                  <b>By hour</b>
+                  <span>9p–10p · 39 min</span>
+                </div>
+                <div class="bars">
+                  <i class="u"></i><i class="u"></i><i class="u"></i><i class="u"></i
+                  ><i class="u"></i><i class="u"></i><i class="u"></i> <i style="height: 12px"></i
+                  ><i style="height: 37px"></i><i style="height: 45px"></i
+                  ><i style="height: 18px"></i><i style="height: 29px"></i
+                  ><i style="height: 64px"></i><i style="height: 25px"></i
+                  ><i style="height: 16px"></i><i style="height: 35px"></i
+                  ><i style="height: 23px"></i><i style="height: 41px"></i
+                  ><i style="height: 53px"></i><i style="height: 70px"></i
+                  ><i style="height: 57px"></i><i class="on" style="height: 80px"></i
+                  ><i style="height: 37px"></i><i style="height: 3px"></i>
+                </div>
+                <div class="axis">
+                  <span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>11p</span>
+                </div>
+                <div class="legend">
+                  <span><i></i>Observed</span>
+                  <span><i class="u"></i>No records (unknown)</span>
+                </div>
+              </div>
+
+              <div class="s-card apps">
+                <div class="s-head"><b>Top apps</b></div>
+                <div class="app">
+                  <span class="ini">M</span>
+                  <div class="row">
+                    <div><span>Messages</span><span class="mono">52m</span></div>
+                    <span class="track"><i style="width: 100%"></i></span>
+                  </div>
+                </div>
+                <div class="app">
+                  <span class="ini">S</span>
+                  <div class="row">
+                    <div><span>Safari</span><span class="mono">41m</span></div>
+                    <span class="track"><i style="width: 79%"></i></span>
+                  </div>
+                </div>
+                <div class="app">
+                  <span class="ini">O</span>
+                  <div class="row">
+                    <div><span>Obsidian</span><span class="mono">33m</span></div>
+                    <span class="track"><i style="width: 63%"></i></span>
+                  </div>
+                </div>
+                <div class="app">
+                  <span class="ini">M</span>
+                  <div class="row">
+                    <div><span>Mail</span><span class="mono">21m</span></div>
+                    <span class="track"><i style="width: 40%"></i></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="note" class="wrap split note">
+        <div class="stack">
+          <h2>Every day becomes a file.</h2>
+          <p class="lede">
+            One note per day, named by date. The front matter holds the numbers, so Obsidian
+            Dataview and Bases can chart them. The body holds the hours and the apps.
+          </p>
+          <div class="formats">
+            <div>
+              <span class="tag">.md</span><span>A readable note with tables, for your vault.</span>
+            </div>
+            <div>
+              <span class="tag">.json</span><span>Hours with no records are null, never 0.</span>
+            </div>
+            <div>
+              <span class="tag">.csv</span><span>For spreadsheets and your own scripts.</span>
+            </div>
+          </div>
+        </div>
+        <figure class="file">
+          <figcaption><span>Screen Time/2026-11-27.md</span><span>sample</span></figcaption>
+          <pre><span class="d">---</span>
+date: 2026-11-27
+screen_time_minutes: <span class="n">252</span>
+pickups: <span class="n">86</span>
+notifications: <span class="n">142</span>
+unknown_hours: [0, 1, 2, 3, 4, 5, 6]
+source: screentime.md
+<span class="d">---</span>
+
+<span class="h"># Thursday, Nov 27</span>
+
+**Screen time** 4h 12m · **Pickups** 86
+
+| Hour | Minutes | Top apps |
+| --- | ---: | --- |
+| 9p | 39 | Messages 18, Safari 12 |
+| 7p | 34 | Obsidian 20, Mail 9 |
+
+<span class="d">Unknown hours (no records, not zero):
+12a, 1a, 2a, 3a, 4a, 5a, 6a</span></pre>
+        </figure>
+      </section>
+
+      <section class="wrap steps" aria-label="How it works">
+        <ol class="cards">
+          <li class="card">
+            <span class="num">01</span><b>Allow Screen Time</b>
+            <p>iOS asks once. The data is read on your phone and stays there.</p>
+          </li>
+          <li class="card">
+            <span class="num">02</span><b>Pick where notes go</b>
+            <p>An Obsidian vault, any Files folder, the app's own folder, or a URL you run.</p>
+          </li>
+          <li class="card">
+            <span class="num">03</span><b>Set a schedule</b>
+            <p>Daily or weekly. Only finished days are written, and missed runs catch up.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section id="devices" class="band">
+        <div class="wrap stack devices">
+          <div class="intro">
+            <h2>Every screen, one record.</h2>
+            <p class="lede">
+              Each device writes its own files into a folder you already sync: iCloud Drive,
+              Dropbox, OneDrive, Syncthing or your vault. Every app reads them all. Devices are kept
+              apart, so time on two screens at once is never hidden.
+            </p>
+          </div>
+          <ul class="cards">
+            <li class="card">
+              <b>iPhone</b><span class="mono">hourly totals</span>
+              <p>Apps and websites, with pickups and notifications.</p>
+            </li>
+            <li class="card">
+              <b>Android</b><span class="mono">daily totals + sessions</span>
+              <p>From Usage Access, which you turn on in Settings.</p>
+            </li>
+            <li class="card">
+              <b>Mac, Windows, Linux</b><span class="mono">exact sessions</span>
+              <p>The desktop app tracks the app in front and when you step away.</p>
+            </li>
+            <li class="card">
+              <b>Browser</b><span class="mono">active-tab sites</span>
+              <p>Chrome, Firefox and Safari extensions hand sites to the desktop app.</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="privacy" class="dark">
+        <div class="wrap split privacy">
+          <h2>Nothing leaves your devices unless you send it.</h2>
+          <ul>
+            <li>No account and no server. There is nothing to sign in to.</li>
+            <li>Export history keeps dates and file counts, never your usage.</li>
+            <li>An endpoint token is stored in the Keychain.</li>
+            <li>Hours with no records say "unknown". We never fill them with zero.</li>
+            <li><a href="/privacy/">Read the privacy policy</a></li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="pricing" class="wrap stack pricing">
+        <h2>Try it free. Go Pro to automate.</h2>
+        <div class="cards">
+          <div class="card plan">
+            <span class="name">Free</span>
+            <span class="price">$0</span>
+            <ul>
+              <li>Today and Trends on your phone</li>
+              <li>One Markdown export to try</li>
+            </ul>
+          </div>
+          <div class="card plan pro">
+            <span class="name">Pro</span>
+            <span class="terms"
+              >Yearly, weekly, or once for life.<br />Prices are shown in the App Store.</span
+            >
+            <ul>
+              <li>Unlimited and scheduled exports</li>
+              <li>JSON and CSV, and your own endpoint</li>
+              <li>Refresh today, retry failed days</li>
+              <li>7-day free trial on yearly and weekly</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="download" class="wrap download">
+        <div class="cta">
+          <img src="/icon.svg" alt="" width="96" height="96" />
+          <h2>Start your first note soon.</h2>
+          <span class="soon">Coming soon to the App Store</span>
+          <p>EU only. Requires iOS 26.4 or later.</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <span>screentime.md by <a href="https://isolated.tech">Isolated Tech</a></span>
+        <nav aria-label="Footer">
+          <a href="/privacy/">Privacy</a>
+          <a href="https://isolated.tech">Support</a>
+          <a href="https://timemd.app">time.md for Mac</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

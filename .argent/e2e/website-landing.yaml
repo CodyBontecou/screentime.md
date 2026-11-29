@@ -1,0 +1,41 @@
+# screentime.md website: landing page loads, the Privacy nav link scrolls to the
+# privacy section, and "Read the privacy policy" opens /privacy/.
+#
+# Prerequisites: Chrome running with remote debugging on a CDP port Argent sees;
+# the site served at http://localhost:8787 (`cd website && wrangler dev --port 8787`).
+# Side effects: opens one tab labelled "site" and closes it at the end. No data written.
+version: 2
+requires:
+  platform: chromium
+executionPrerequisite: Chrome running with remote debugging (CDP); the website
+  served locally at http://localhost:8787 by `wrangler dev --port 8787` in
+  website/
+steps:
+  - tool: chromium-tabs
+    args:
+      action: new
+      url: http://localhost:8787/
+      label: site
+  - await:
+      visible:
+        text: Your Screen Time, written down.
+      timeout: 10000
+  - await: { idle: true }
+  - tap:
+      text: Privacy
+  - await:
+      visible:
+        text: Read the privacy policy
+      timeout: 5000
+  - await: { idle: true }
+  - tap:
+      text: Read the privacy policy
+  - await:
+      visible:
+        text: No account, no server
+      timeout: 5000
+  - await: { idle: true }
+  - tool: chromium-tabs
+    args:
+      action: close
+      tab: site

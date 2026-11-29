@@ -12,7 +12,7 @@
     "bundle": "expo export --platform all",
     "format": "prettier --write --cache .",
     "format:check": "prettier --check --cache .",
-    "typecheck": "tsc -p jsconfig.json && tsc -p core/jsconfig.json",
+    "typecheck": "tsc -p jsconfig.json && tsc -p core/jsconfig.json && tsc -p website/jsconfig.json",
     "verify:core": "node scripts/verify-core.js",
     "check": "node scripts/check.js"
   },

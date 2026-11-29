@@ -53,6 +53,12 @@ is added only when prebuilding with `SCREENTIME_WIDGET=1 npx expo prebuild` (`ap
 plain `npx expo prebuild` leaves it out so builds signed with profiles that lack the App Group keep
 working. The app writes widget data only when the build has the App Group.
 
+## Website
+
+`website/` is the screentime.md site: static pages in `website/public` served by a Cloudflare Worker (`website/worker.js`) on `screentime.md/*` and `www.screentime.md/*`. Deploy with `cd website && npx wrangler deploy`.
+
+The domain used to host time.md, and shipped time.md Mac builds still call `/appcast.xml`, `/api/*` and `/myself-claim*` here. Any path that is not a file in `website/public` is passed through to `https://timemd.app`, so keep those paths free. The e2e test `.argent/e2e/website-landing.yaml` covers the page against a local `wrangler dev --port 8787`.
+
 ## Before release
 
 - Apple must approve the Family Controls entitlements (`com.apple.developer.family-controls`, `…app-and-website-usage`) for `tech.isolated.screentime`. Reading usage also needs iOS 26.4+ and EU eligibility.
