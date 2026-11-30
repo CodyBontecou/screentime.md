@@ -40,7 +40,7 @@ import { defaultDesktopSettings, removeDir, SettingsStore } from './store.js';
 import { Tracker } from './tracker.js';
 import { freshness, overviewView, periodView, sessionsView } from './views.js';
 import { viewOnlyDevices } from '../shared/core/multi-device.js';
-import { icloudChoice, syncFolderName } from './setup.js';
+import { extensionLinks, icloudChoice, legalLinks, syncFolderName } from './setup.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appRoot = join(here, '..');
@@ -416,6 +416,8 @@ function stateView() {
     },
     browsers: s.browsers.map(({ tokenHash: _t, ...b }) => b),
     entitlement: s.entitlement,
+    // First-run setup, then the unlock screen until Pro (tracking keeps running behind both).
+    onboarded: s.onboarded,
     purchases: purchases.view(),
     trialDays,
     bridge: { port: bridgePort, error: bridge.error },
@@ -723,6 +725,17 @@ function registerIpc() {
     const seen = new Map();
     for (const s of await tracker.sessions(day, new Set())) seen.set(s.identifier, s.name);
     return [...seen].map(([identifier, name]) => ({ identifier, name }));
+  });
+  // Setup's "get the extension" links; Safari's extension is turned on in Safari itself.
+  handle('st:getExtension', (/** @type {unknown} */ browser) => {
+    if (browser === 'safari') return shell.openPath('/Applications/Safari.app');
+    if (browser === 'chrome' || browser === 'firefox')
+      return shell.openExternal(extensionLinks[browser]);
+    return undefined;
+  });
+  handle('st:openLegal', (/** @type {unknown} */ which) => {
+    if (which === 'terms' || which === 'privacy') return shell.openExternal(legalLinks[which]);
+    return undefined;
   });
   handle('st:openExternal', (/** @type {unknown} */ url) => {
     if (typeof url === 'string' && /^https:\/\/[a-z0-9.-]+\//.test(url))

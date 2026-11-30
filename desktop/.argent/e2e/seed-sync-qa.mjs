@@ -19,6 +19,9 @@ for (const d of ['data-a', 'data-b', 'icloud-empty', 'icloud'])
 await rm(join(root, 'notify-b.log'), { force: true });
 for (const d of ['data-a', 'data-b', 'icloud-empty'])
   await mkdir(join(root, d), { recursive: true });
+// Past first-run setup, so the tests open on the app (they also pass --dev-pro for the Pro gate).
+for (const d of ['data-a', 'data-b'])
+  await writeFile(join(root, d, 'settings.json'), JSON.stringify({ onboarded: true }));
 const sync = join(root, 'icloud', 'screentime.md sync', 'screentime.md');
 const dev = join(sync, 'devices', phone.id);
 await mkdir(dev, { recursive: true });

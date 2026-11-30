@@ -15,7 +15,8 @@ import { dirname, join } from 'node:path';
  *   names:{aliases:Record<string,string>,updatedAt:string,times?:Record<string,string>},
  *   nudges:{weekly:boolean,weeklySent:string|null,goals:import('../shared/core/insights.js').Goals,goalSent:string[]},
  *   entitlement:import('../shared/core/plans.js').Entitlement,
- *   purchase:{transactionId:string}
+ *   purchase:{transactionId:string},
+ *   onboarded:boolean
  * }} DesktopSettings */
 
 let writes = 0;
@@ -98,7 +99,16 @@ export function defaultDesktopSettings(id, name) {
     entitlement: { pro: false, plan: null, expiresAt: null, trialEndsAt: null, checkedAt: 0 },
     // The App Store transaction behind Pro: screentime.md Cloud's server checks it with Apple.
     purchase: { transactionId: '' },
+    // First-run setup done. A settings file from before setup existed counts as done (see load).
+    onboarded: false,
   };
+}
+
+/** Settings from a version without first-run setup belong to someone already using the app:
+ * they skip setup (only the Pro gate applies). @param {unknown} stored */
+export function migrateSettings(stored) {
+  if (isObject(stored) && !('onboarded' in stored)) return { ...stored, onboarded: true };
+  return stored;
 }
 
 /** @param {unknown} value @returns {value is Record<string,unknown>} */
@@ -138,7 +148,7 @@ export class SettingsStore {
     const text = await readText(this.file);
     if (text) {
       try {
-        this.value = mergeKnown(this.defaults, JSON.parse(text));
+        this.value = mergeKnown(this.defaults, migrateSettings(JSON.parse(text)));
       } catch {
         this.value = this.defaults;
       }

@@ -9,7 +9,16 @@ import { daySummary, formatMinutes } from '../core/summary.js';
 import { csv, dateTitle, exportFile, json, markdown } from '../core/format.js';
 import { dueWork, emptyScheduleState, nextOccurrence, occurrenceDays } from '../core/schedule.js';
 import { defaultSettings, parseSettings, safeSubfolder, validEndpoint } from '../core/settings.js';
-import { freeEntitlement, planFor, proRequired, productIds } from '../core/plans.js';
+import {
+  freeEntitlement,
+  graceMs,
+  lapseReason,
+  phoneProRequired,
+  planFor,
+  proActive,
+  proRequired,
+  productIds,
+} from '../core/plans.js';
 import { sampleRecords } from '../core/sample.js';
 
 // Session reconstruction from Android activity events.
@@ -294,6 +303,33 @@ assert.deepEqual(
   }),
   [],
 );
+// Phone: a hard paywall. Without Pro only the onboarding's first Markdown note is allowed.
+assert.deepEqual(
+  phoneProRequired(free, { first: true, formats: ['md'], destination: 'documents' }),
+  [],
+);
+assert.deepEqual(phoneProRequired(free, { formats: ['md'], destination: 'documents' }), [
+  'Exports',
+]);
+assert.deepEqual(
+  phoneProRequired(free, { first: true, formats: ['md'], destination: 'endpoint' }),
+  ['Exports'],
+);
+assert.deepEqual(
+  phoneProRequired(free, { scheduled: true, formats: ['md'], destination: 'vault' }),
+  ['Scheduled exports'],
+);
+assert.deepEqual(
+  phoneProRequired({ ...free, pro: true }, { formats: ['csv'], destination: 'endpoint' }),
+  [],
+);
+assert.ok(!proActive(free, 0));
+assert.ok(proActive({ ...free, pro: true, expiresAt: 1000 }, 1000 + graceMs));
+assert.ok(!proActive({ ...free, pro: true, expiresAt: 1000 }, 1001 + graceMs));
+assert.ok(proActive({ ...free, pro: true, plan: 'lifetime' }, Date.now()));
+assert.equal(lapseReason(null), 'none');
+assert.equal(lapseReason({ ...free, pro: true, trialEndsAt: 5 }), 'trial');
+assert.equal(lapseReason({ ...free, pro: true, plan: 'yearly' }), 'subscription');
 assert.equal(planFor(productIds.yearly), 'yearly');
 assert.equal(planFor('other'), null);
 

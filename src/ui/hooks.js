@@ -1,13 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
-import {
-  entitlement,
-  exportsUsed,
-  history,
-  scheduleState,
-  settings,
-  subscribe,
-} from '../../client/store.js';
+import { entitlement, history, scheduleState, settings, subscribe } from '../../client/store.js';
 import { loadDays } from '../../client/data.js';
 import { loadCombined } from '../../client/combined.js';
 import { prefs } from '../../client/prefs.js';
@@ -15,6 +8,7 @@ import { syncState } from '../../client/sync-state.js';
 import { aliases } from '../../client/names.js';
 import { addDays } from '../../client/data.js';
 import { dateKey } from '../../core/days.js';
+import { proActive } from '../../core/plans.js';
 
 let version = 0;
 subscribe(() => {
@@ -32,6 +26,11 @@ export function useSettings() {
 export function useEntitlement() {
   useStore();
   return entitlement();
+}
+/** Pro is active now (expiry and the offline grace period included). */
+export function usePro() {
+  useStore();
+  return proActive(entitlement(), Date.now());
 }
 export function useHistory() {
   useStore();
@@ -52,10 +51,6 @@ export function useSyncState() {
 export function useAliases() {
   useStore();
   return aliases();
-}
-export function useExportsUsed() {
-  useStore();
-  return exportsUsed();
 }
 
 const liveMs = 60000;

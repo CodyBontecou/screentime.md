@@ -12,23 +12,62 @@
       <header class="row">
         <span class="brand">
           <span class="logo" aria-hidden="true">
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2.2"
-              stroke-linecap="round"
-            >
-              <circle cx="12" cy="12" r="9"></circle>
-              <path d="M12 7v5l3 2"></path>
+            <!-- The app icon's small form (scripts/build.js SMALL). -->
+            <svg width="24" height="24" viewBox="0 0 24 24">
+              <rect x="4.3" y="16.8" width="2.4" height="1.2" rx="0.6" fill="#3d3d3d"></rect>
+              <rect x="7.9" y="11.8" width="2.4" height="6.2" rx="0.9" fill="#006bff"></rect>
+              <rect x="11.5" y="8.6" width="2.4" height="9.4" rx="0.9" fill="#006bff"></rect>
+              <rect x="15.1" y="5.4" width="2.4" height="12.6" rx="0.9" fill="#5aa2ff"></rect>
+              <rect x="18.7" y="13" width="2.4" height="5" rx="0.9" fill="#006bff"></rect>
             </svg>
           </span>
           <span class="brand-name">screentime.md</span>
         </span>
         <span class="badge" id="badge">Not linked</span>
       </header>
+
+      <section class="pair-view" id="pair-view" hidden>
+        <div class="pair-intro">
+          <h1 class="pair-title">Link to the app on this Mac</h1>
+          <p class="muted lead">
+            The screentime.md app is running. In the app, open Devices &amp; sync › Add a browser
+            and type the 6-digit code here.
+          </p>
+        </div>
+        <form class="pair" id="pair">
+          <label class="muted small" for="pair-code">Pairing code</label>
+          <div class="pair-row">
+            <input
+              id="pair-code"
+              class="code"
+              inputmode="numeric"
+              autocomplete="off"
+              maxlength="7"
+              placeholder="000000"
+              pattern="\d{3} ?\d{3}"
+              required
+            />
+            <button type="submit" class="btn btn-dark" id="pair-submit">Link</button>
+          </div>
+          <span class="error small" id="pair-error" role="alert"></span>
+        </form>
+        <div class="card counting" id="counting" hidden>
+          <span class="muted small">Counting already</span>
+          <div class="row baseline">
+            <span class="site-name" id="counting-site">—</span>
+            <span class="mono" id="counting-time"></span>
+          </div>
+          <span class="hint small">Kept in this browser and sent over once it's linked.</span>
+        </div>
+      </section>
+
+      <div class="note note-done" id="note-just-linked" role="status" hidden>
+        <svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6L9 17l-5-5" /></svg>
+        <span>
+          Linked to screentime.md on this Mac. Website time now shows in Overview and your daily
+          notes.
+        </span>
+      </div>
 
       <section class="card" id="site-card">
         <span class="muted small" id="site-label">On this site now</span>
@@ -40,7 +79,7 @@
         <button type="button" class="link-btn" id="site-never">Never track this site</button>
       </section>
 
-      <div class="row baseline">
+      <div class="row baseline" id="today-row">
         <span class="today-title" id="today-title">Today</span>
         <span class="mono today-total" id="today-total">0m</span>
       </div>
@@ -53,28 +92,6 @@
         Sending to the screentime.md app on this computer. It syncs with your other devices. Nothing
         goes to the internet.
       </div>
-
-      <form class="pair" id="pair" hidden>
-        <div class="note note-info">
-          The screentime.md app is running. In the app, open Devices &amp; sync › Add a browser and
-          type the 6-digit code here.
-        </div>
-        <div class="pair-row">
-          <input
-            id="pair-code"
-            class="code"
-            inputmode="numeric"
-            autocomplete="off"
-            maxlength="7"
-            placeholder="000000"
-            aria-label="Pairing code"
-            pattern="\d{3} ?\d{3}"
-            required
-          />
-          <button type="submit" class="btn btn-dark" id="pair-submit">Link</button>
-        </div>
-        <span class="error small" id="pair-error" role="alert"></span>
-      </form>
 
       <div class="standalone" id="standalone" hidden>
         <div class="note note-warn" id="standalone-note">
@@ -94,6 +111,16 @@
         </div>
       </div>
 
+      <div class="pair-footer small" id="pair-footer" hidden>
+        <span
+          >No Mac app?
+          <a class="accent-link" id="get-mac-app" href="#" target="_blank" rel="noreferrer"
+            >Get screentime.md</a
+          ></span
+        >
+        <span class="muted">Domain only. Never private windows.</span>
+      </div>
+
       <footer class="row small">
         <button type="button" class="link-btn accent" id="download-footer" hidden>
           Download JSON
@@ -109,8 +136,8 @@
         <span></span>
       </header>
       <p class="muted small">
-        Time on these sites (and their subdomains) is never recorded or sent. Removing a site here
-        deletes its stored time from this browser.
+        Time on these sites (and their subdomains) is never recorded or sent. Adding a site also
+        deletes the time already stored for it in this browser.
       </p>
       <form class="pair-row" id="add-excluded">
         <input

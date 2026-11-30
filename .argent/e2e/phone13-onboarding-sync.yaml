@@ -7,7 +7,10 @@
 #   - A folder "screentime.md sync" in iCloud Drive, already downloaded on this phone, that other
 #     devices sync to. Run: argent e2e run phone13-onboarding-sync --platform ios --device <udid>
 # Side effects: grants Screen Time approval to the app, sets the sync folder (view only: no day
-#   files are written), declines the trial. Does not save a note.
+#   files are written), stops at the hard paywall (nothing bought; onboarding not completed). Does
+#   not save a note.
+# Not replayed since the hard-paywall change (2026-11-30): it needs the owner's iPhone 13 and the
+#   real iCloud sync folder. Replay it before relying on it.
 # Coordinate exceptions (system UI without stable ids, cannot be changed in app code):
 #   - The Screen Time permission alert's Continue button.
 #   - The search field and the first search result in the document picker (the tree is not
@@ -60,13 +63,12 @@ steps:
   - await: { visible: { id: onboarding-continue }, timeout: 60000 }
   - await: { idle: true }
   - tap: { id: onboarding-continue }
-  - echo: First note can't be read on this phone. Continue without saving, decline the trial
-  - await: { visible: { text: Continue without saving }, timeout: 60000 }
+  - echo: First note can't be read on this phone, so step 6 shows labelled sample data. Continue
+  - await: { visible: { text: 'Sample data:' }, timeout: 60000 }
   - await: { idle: true }
-  - tap: { text: Continue without saving }
-  - await: { visible: { id: onboarding-skip-trial } }
+  - tap: { id: onboarding-continue }
+  - echo: Step 7 hard paywall (real StoreKit; the test stops here, nothing is bought)
+  - await: { visible: { id: plan-yearly }, timeout: 30000 }
   - await: { idle: true }
-  - tap: { id: onboarding-skip-trial }
-  - echo: Today. Expect the access note
-  - await: { visible: { id: screen-today }, timeout: 15000 }
-  - await: { visible: { text: Review access }, timeout: 15000 }
+  - scroll-to: { target: { id: paywall-buy } }
+  - await: { visible: { id: paywall-restore } }

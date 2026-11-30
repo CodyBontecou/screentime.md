@@ -1,0 +1,29 @@
+# Pro gate: someone past first-run setup without Pro opens straight onto the unlock screen (no
+# setup steps, no Back, no way past it), with Restore first. A development build has no App
+# Store, so the buttons are disabled and the screen says purchases work in the Mac App Store
+# version. Tracking keeps running behind the gate.
+#
+# Prerequisites, before EVERY run: from desktop/, `node .argent/e2e/seed-onboarding-qa.mjs <qa root>`.
+# It resets <qa root>/data-gate to a settings file that says setup is done, with no Pro. The
+# launch args use the QA root
+# /private/tmp/claude-501/-Users-codybontecou-dev-screentime-md/441a0dc9-e723-426a-96cf-9efc4de662fb/scratchpad/st-paywall;
+# change them together with the seed argument when running elsewhere. No --dev-pro (that grants
+# Pro and skips the gate).
+#
+# Side effects: real front-app tracking (this Mac) is recorded into <qa root>/data-gate. Adds a
+# menu bar item while running. Never touches the real app's data.
+version: 2
+requires:
+  platform: chromium
+steps:
+  - launch:
+      chromium:
+        path: ../..
+        args:
+          - --data-dir=/private/tmp/claude-501/-Users-codybontecou-dev-screentime-md/441a0dc9-e723-426a-96cf-9efc4de662fb/scratchpad/st-paywall/data-gate
+  - echo: Setup already done, no Pro. Expect the unlock screen at once, Restore first
+  - await: { visible: { id: unlock-screen }, timeout: 15000 }
+  - await: { idle: true }
+  - await: { visible: { id: unlock-restore }, timeout: 5000 }
+  - await: { visible: { id: unlock-unavailable }, timeout: 5000 }
+  - await: { visible: { id: unlock-tracking }, timeout: 5000 }

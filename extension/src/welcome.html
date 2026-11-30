@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Welcome to screentime.md</title>
+    <link rel="icon" href="icons/icon-32.png" />
+    <link rel="stylesheet" href="popup.css" />
+    <link rel="stylesheet" href="welcome.css" />
+    <script type="module" src="welcome.js"></script>
+  </head>
+  <body class="welcome">
+    <header class="top">
+      <span class="logo" aria-hidden="true">
+        <!-- The app icon's small form (scripts/build.js SMALL). -->
+        <svg width="24" height="24" viewBox="0 0 24 24">
+          <rect x="4.3" y="16.8" width="2.4" height="1.2" rx="0.6" fill="#3d3d3d"></rect>
+          <rect x="7.9" y="11.8" width="2.4" height="6.2" rx="0.9" fill="#006bff"></rect>
+          <rect x="11.5" y="8.6" width="2.4" height="9.4" rx="0.9" fill="#006bff"></rect>
+          <rect x="15.1" y="5.4" width="2.4" height="12.6" rx="0.9" fill="#5aa2ff"></rect>
+          <rect x="18.7" y="13" width="2.4" height="5" rx="0.9" fill="#006bff"></rect>
+        </svg>
+      </span>
+      <span class="top-name">screentime.md</span>
+    </header>
+
+    <div class="layout">
+      <main class="main">
+        <div class="intro">
+          <span class="ok" id="installed">
+            <svg class="tick" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 6L9 17l-5-5" />
+            </svg>
+            <span id="installed-text">Installed in your browser</span>
+          </span>
+          <h1 id="headline">Now link it to the screentime.md app on this Mac</h1>
+          <p class="lead" id="lead">
+            The extension measures time per website. The Mac app puts it next to your apps and your
+            iPhone, and writes it into your daily notes.
+          </p>
+        </div>
+
+        <ol class="steps" id="steps">
+          <li>
+            <span class="num">1</span>
+            <span class="step">
+              <span class="step-title">Open screentime.md on your Mac</span>
+              <span class="step-text"
+                >Don't have it yet?
+                <a id="app-store" href="#" target="_blank" rel="noreferrer"
+                  >Get it on the Mac App Store</a
+                >.</span
+              >
+            </span>
+          </li>
+          <li>
+            <span class="num">2</span>
+            <span class="step">
+              <span class="step-title">Go to Devices &amp; sync › Add a browser</span>
+              <span class="step-text"
+                >The app shows a 6-digit code, valid for 5 minutes. During the app's setup it shows
+                up by itself.</span
+              >
+            </span>
+          </li>
+          <li>
+            <span class="num">3</span>
+            <span class="step">
+              <span class="step-title"
+                >Click the screentime.md icon in the toolbar and type the code</span
+              >
+              <span class="step-text" id="pin-hint"
+                >Pin it from the puzzle-piece menu so it's always in reach.</span
+              >
+            </span>
+          </li>
+        </ol>
+
+        <div class="linked-card" id="linked" hidden>
+          <svg class="tick" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 6L9 17l-5-5" />
+          </svg>
+          <span>
+            Linked to screentime.md on this Mac. Website time now shows in Overview and your daily
+            notes. You can close this tab.
+          </span>
+        </div>
+      </main>
+
+      <aside class="side">
+        <section class="panel">
+          <h2>What it records</h2>
+          <div class="fact">
+            <svg class="tick" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 6L9 17l-5-5" />
+            </svg>
+            <span>The site's name (github.com) and how long its tab was in front</span>
+          </div>
+          <div class="fact">
+            <svg class="cross" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+            <span>Never full addresses, page titles or anything on the page</span>
+          </div>
+          <div class="fact">
+            <svg class="cross" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+            <span>Never private windows</span>
+          </div>
+          <div class="fact">
+            <svg class="cross" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+            <span>Never sent to the internet: only to the app on this computer</span>
+          </div>
+        </section>
+        <section class="panel panel-quiet">
+          <h2>No Mac app?</h2>
+          <span
+            >Site time stays in this browser for 30 days. You can download it as JSON from the
+            extension.</span
+          >
+        </section>
+      </aside>
+    </div>
+  </body>
+</html>

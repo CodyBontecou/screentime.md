@@ -1,6 +1,13 @@
 import { Platform } from 'react-native';
-import { freeEntitlement, planFor, productIds, subscriptionIds, trialDays } from '../core/plans.js';
-import { entitlement, saveEntitlement } from './store.js';
+import {
+  freeEntitlement,
+  planFor,
+  proActive,
+  productIds,
+  subscriptionIds,
+  trialDays,
+} from '../core/plans.js';
+import { entitlement, lastPro, saveEntitlement } from './store.js';
 import { getJSON, setJSON } from './db.js';
 import { devPro, sampleMode } from './env.js';
 import { scheduleTrialReminder } from './notify.js';
@@ -63,30 +70,19 @@ async function connect() {
 /** Prices and trial eligibility from the store, for the paywall.
  * @returns {Promise<Record<PlanId,Offer>>} */
 export async function loadOffers() {
-  if (sampleMode)
-    return {
-      yearly: {
-        id: 'yearly',
-        price: 'Sample price',
-        trial: true,
-        offerToken: null,
-        available: true,
-      },
-      weekly: {
-        id: 'weekly',
-        price: 'Sample price',
-        trial: true,
-        offerToken: null,
-        available: true,
-      },
-      lifetime: {
-        id: 'lifetime',
-        price: 'Sample price',
-        trial: false,
-        offerToken: null,
-        available: true,
-      },
-    };
+  if (sampleMode) {
+    // Like the store: a free trial only for someone who never had a subscription.
+    const trial = lastPro() === null;
+    /** @param {PlanId} id @returns {Offer} */
+    const sample = (id) => ({
+      id,
+      price: 'Sample price',
+      trial: id !== 'lifetime' && trial,
+      offerToken: null,
+      available: true,
+    });
+    return { yearly: sample('yearly'), weekly: sample('weekly'), lifetime: sample('lifetime') };
+  }
   const store = await connect();
   const subs = /** @type {any[]} */ (
     (await store.fetchProducts({ skus: subscriptionIds, type: 'subs' })) ?? []
@@ -141,6 +137,7 @@ export async function buy(offer) {
     saveEntitlement({
       pro: true,
       plan: offer.id,
+      // Simulated renewals never lapse on their own; endSamplePro() ends them for QA.
       expiresAt: offer.id === 'lifetime' ? null : now + 365 * 86400000,
       trialEndsAt: offer.trial ? now + trialDays * 86400000 : null,
       checkedAt: now,
@@ -221,6 +218,25 @@ export async function currentEntitlement() {
         return { ...cached, pro: false };
     }
   return cached;
+}
+
+/** Pro is active now, rechecking the store when the cache is stale. */
+export async function hasPro() {
+  return proActive(await currentEntitlement(), Date.now());
+}
+
+/** Sample builds only (App Review, e2e): end the simulated trial or subscription now, so the
+ * lapsed paywall can be seen without waiting a week. */
+export function endSamplePro() {
+  if (!sampleMode) return;
+  const ent = entitlement();
+  const past = Date.now() - 4 * 86400000;
+  saveEntitlement({
+    ...ent,
+    pro: false,
+    expiresAt: ent.plan === 'lifetime' ? null : past,
+    checkedAt: Date.now(),
+  });
 }
 
 export async function restore() {

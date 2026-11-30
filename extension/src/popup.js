@@ -1,5 +1,7 @@
 import { dayKey } from './lib/day.js';
 import { formatDuration } from './lib/format.js';
+import { APP_STORE_URL } from './lib/onboarding.js';
+import { popupState } from './lib/popup-state.js';
 
 /** @typedef {Awaited<ReturnType<import('./lib/tracker.js').Tracker['view']>>} View */
 /** @typedef {import('./lib/runtime.js').Message} Message */
@@ -24,6 +26,8 @@ async function send(msg) {
 let view = null;
 /** @type {{ok:boolean,pairing?:boolean}|null} */
 let status = null;
+/** This popup just linked the browser: show the one-time confirmation until it closes. */
+let justLinked = false;
 
 function renderMain() {
   if (!view) return;
@@ -78,30 +82,31 @@ function renderMain() {
     li.append(line, bar);
     list.append(li);
   }
-  el('sites-empty').hidden = view.top.length > 0;
   renderLink();
 }
 
 function renderLink() {
   if (!view) return;
-  const reachable = status?.ok === true;
-  const linked = view.linked;
+  const ui = popupState(view, status, justLinked);
   const badge = el('badge');
-  badge.classList.toggle('linked', linked && reachable);
-  if (status === null) badge.textContent = linked ? 'Linked' : 'Not linked';
-  else if (linked) badge.textContent = reachable ? 'Linked' : 'Linked · app closed';
-  else badge.textContent = 'Not linked';
+  badge.textContent = ui.badge;
+  badge.classList.toggle('linked', ui.badgeLinked);
 
-  const showPair = !linked && reachable;
-  const showStandalone = status !== null && !reachable;
-  el('note-linked').hidden = !(linked && reachable);
-  el('pair').hidden = !showPair;
-  el('standalone').hidden = !showStandalone;
-  el('download-footer').hidden = showStandalone;
-  el('standalone-note').textContent = linked
-    ? "The desktop app isn't running, so site time stays in this browser for now. It's sent over once the app opens."
-    : "The desktop app isn't running, so site time stays in this browser for now (30 days). It's sent over once you link the app.";
-  el('unlink').hidden = !linked;
+  el('pair-view').hidden = !ui.pairing;
+  el('counting').hidden = !ui.counting;
+  el('counting-site').textContent = view.current.domain ?? '';
+  el('counting-time').textContent = formatDuration(view.current.todayMs);
+  el('pair-footer').hidden = !ui.pairing;
+  el('site-card').hidden = !ui.siteCard;
+  el('today-row').hidden = !ui.today;
+  el('sites').hidden = !ui.today;
+  el('sites-empty').hidden = !ui.today || view.top.length > 0;
+  el('note-just-linked').hidden = !ui.justLinked;
+  el('note-linked').hidden = !ui.linkedNote;
+  el('standalone').hidden = !ui.standalone;
+  el('standalone-note').textContent = ui.standaloneText;
+  el('download-footer').hidden = !ui.downloadFooter;
+  el('unlink').hidden = !ui.unlink;
 }
 
 function renderExcluded() {
@@ -223,7 +228,10 @@ el('pair').addEventListener('submit', (event) => {
         unreachable: 'The desktop app stopped answering. Open it and try again.',
       };
       el('pair-error').textContent = result.ok ? '' : (errors[result.error ?? ''] ?? 'Failed.');
-      if (result.ok) input.value = '';
+      if (result.ok) {
+        input.value = '';
+        justLinked = true;
+      }
       // After a wrong code, select it so typing the next one replaces it.
       else input.select();
       await load();
@@ -233,5 +241,7 @@ el('pair').addEventListener('submit', (event) => {
       submit.disabled = false;
     });
 });
+
+/** @type {HTMLAnchorElement} */ (el('get-mac-app')).href = APP_STORE_URL;
 
 void load().then(checkStatus);

@@ -342,3 +342,95 @@ body {
 footer.row {
   justify-content: space-between;
 }
+
+/* Not linked, app running: link first (the pairing form leads). */
+
+.pair-view {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 4px;
+}
+
+.pair-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pair-title {
+  margin: 0;
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+
+.lead {
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--text-2);
+}
+
+.pair-view .code {
+  height: 44px;
+  font-size: 20px;
+}
+
+.pair-view .pair-row .btn {
+  height: 44px;
+  padding: 0 18px;
+  font-size: 14px;
+}
+
+.counting {
+  gap: 4px;
+}
+
+.counting .mono {
+  font-size: 13px;
+}
+
+.hint {
+  color: var(--text-2);
+  line-height: 17px;
+}
+
+.pair-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  color: var(--text-2);
+}
+
+.accent-link {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.accent-link:hover {
+  color: var(--accent-hover);
+}
+
+/* Shown once, right after linking. */
+
+.note-done {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  background: #ecfdec;
+  color: #003a00;
+}
+
+.tick {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: #107d32;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

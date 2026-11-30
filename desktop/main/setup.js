@@ -12,3 +12,17 @@ export function icloudChoice(picked, root) {
     ? { path: join(strip(root), syncFolderName), create: true }
     : { path: strip(picked), create: false };
 }
+
+/** Where "Get the extension" goes, per browser. No store listings exist yet, so both open the
+ * website; replace them here once the listings are live. Safari's extension ships with the app
+ * and is turned on in Safari's settings. */
+export const extensionLinks = /** @type {const} */ ({
+  chrome: 'https://screentime.md/',
+  firefox: 'https://screentime.md/',
+});
+
+/** Links on the unlock screen. */
+export const legalLinks = /** @type {const} */ ({
+  terms: 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/',
+  privacy: 'https://screentime.md/privacy/',
+});

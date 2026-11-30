@@ -4,7 +4,8 @@ import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Banner, Button, Card, Row, Screen, Title, color, mono, s } from '../ui/kit.js';
 import { useEntitlement, useHistory, useSettings } from '../ui/hooks.js';
-import { manageSubscriptions, restore } from '../../client/purchases.js';
+import { endSamplePro, manageSubscriptions, restore } from '../../client/purchases.js';
+import { sampleMode } from '../../client/env.js';
 import { trialDays } from '../../core/plans.js';
 import { clock, whenLabel } from '../ui/time.js';
 import { copy } from '../../client/platform.js';
@@ -175,6 +176,18 @@ export default function ProScreen() {
             .catch((e) => setMessage(String(e?.message ?? e)))
         }
       />
+      {sampleMode && ent.pro && (
+        // Sample builds only (App Review, e2e): see the lapsed paywall without waiting a week.
+        <Button
+          kind="quiet"
+          label="Sample: end Pro now"
+          onPress={() => {
+            endSamplePro();
+            router.replace('/lapsed');
+          }}
+          testID="sample-end-pro"
+        />
+      )}
     </Screen>
   );
 }
