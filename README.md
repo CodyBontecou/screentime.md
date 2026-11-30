@@ -55,7 +55,7 @@ working. The app writes widget data only when the build has the App Group.
 
 ## Website
 
-`website/` is the screentime.md site: static pages in `website/public` served by a Cloudflare Worker (`website/worker.js`) on `screentime.md/*` and `www.screentime.md/*`. Deploy with `cd website && npx wrangler deploy`.
+`website/` is the screentime.md site: static pages in `website/public` served by a Cloudflare Worker (`website/worker.js`) on `screentime.md/*` and `www.screentime.md/*`. Pushes to `main` that touch `website/` deploy it (`.github/workflows/deploy-website.yml`); to deploy by hand, `cd website && npx wrangler deploy`.
 
 The domain used to host time.md, and shipped time.md Mac builds still call `/appcast.xml`, `/api/*` and `/myself-claim*` here. Any path that is not a file in `website/public` is passed through to `https://timemd.app`, so keep those paths free. The e2e test `.argent/e2e/website-landing.yaml` covers the page against a local `wrangler dev --port 8787`.
 
