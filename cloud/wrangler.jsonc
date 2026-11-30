@@ -9,7 +9,7 @@
     {
       "binding": "DB",
       "database_name": "screentime-md-cloud",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "fa72a3a1-2ffd-463d-b457-4b60e52a4584",
     },
   ],
   "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "screentime-md-cloud" }],
