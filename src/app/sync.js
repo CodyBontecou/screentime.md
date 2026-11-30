@@ -159,20 +159,20 @@ function CloudSection({ busy, run, onProgress }) {
         )}
       </Card>
       {!!recovery && (
-        <Banner tone="warn">
+        <Banner tone="warn" testID="cloud-recovery">
           <Text>
             Recovery key. Save it in your password manager. It’s the only way back in if you lose
             every device, and anyone with it can read your synced screen time.
           </Text>
-          <Text selectable style={[mono, { marginTop: 6 }]} testID="cloud-recovery">
+          <Text selectable style={[mono, { marginTop: 6 }]}>
             {recovery}
           </Text>
         </Banner>
       )}
       {!!link && link.expiresAt > Date.now() && (
-        <Banner>
+        <Banner testID="cloud-link-code">
           <Text>Type this code on the other device. It works once, for 15 minutes.</Text>
-          <Text selectable style={[mono, { fontSize: 20, marginTop: 6 }]} testID="cloud-link-code">
+          <Text selectable style={[mono, { fontSize: 20, marginTop: 6 }]}>
             {link.code}
           </Text>
         </Banner>

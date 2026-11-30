@@ -1,0 +1,95 @@
+# screentime.md Cloud on the iPhone: join a sync group with its recovery key, see the other
+# device's files arrive through the cloud, show a one-time pairing code, then stop cloud sync on
+# this phone.
+#
+# Prerequisites, before EVERY run:
+#   1. A LOCAL sync server: in cloud/, `wrangler d1 execute screentime-md-cloud --local
+#      --file=schema.sql` once, then `wrangler dev --local --port 8797 --ip 0.0.0.0` (the phone
+#      reaches it as http://Mac-mini.local:8797 on the same LAN).
+#   2. From the repo root: `node desktop/.argent/e2e/seed-cloud-qa.mjs <qa root>`. It recreates
+#      the QA group (fixed test-only key, the recovery key typed below) holding a synthetic
+#      "QA Cloud iPhone" (shared with desktop-cloud-join).
+#   3. A Debug device build (not sample mode: sample builds turn sync off) with onboarding done,
+#      cloud sync off, and Metro started with
+#      `EXPO_PUBLIC_DEV_PRO=1 EXPO_PUBLIC_CLOUD_BASE=http://Mac-mini.local:8797 npx expo start`
+#      (QA-only overrides: Pro without a purchase, and the local server). Don't use CI=1.
+#   4. A physical iPhone, Argent reachable through usbmux (cable, or Wi-Fi once it was cabled).
+#      Run: argent e2e run phone-cloud-join --platform ios --device <udid>
+# The key is submitted with the keyboard's Go key: the on-screen keyboard covers the Join button.
+# Side effects: joins the LOCAL QA group, downloads the synthetic iPhone's files into the app's
+# private mirror, creates a pairing (expires in 15 min), then leaves the group (this phone's own
+# files, none on a view-only phone, are removed from the server). The phone's sync folder
+# setting ends as "Not chosen". Never touches the real server.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Restart screentime.md; expect the tab bar
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: tab-export }
+      timeout: 60000
+  - await: { idle: true }
+
+  - echo: App open. Go to Export, then Sync with your computer; expect the Cloud card, off
+  - tap: { id: tab-export }
+  - await: { visible: { id: screen-export } }
+  - await: { idle: true }
+  - tap: { id: sync-row }
+  - await: { visible: { id: cloud-code } }
+  - await: { idle: true }
+
+  - echo: Cloud card off. Type the seeded QA group's test-only recovery key and submit with Go; expect the card on
+  - tap: { id: cloud-code }
+  - tool: keyboard
+    args:
+      text: MWHAM-6BM2M-D1NPF-C62DK-XTQF8-ZXKJP-5S8Y7-QAC57-HHT7W-HFJV5-10ZE8
+  - tool: await-ui-element
+    args:
+      condition: text
+      selector:
+        identifier: cloud-code
+      expectedText: MWHAM-6BM2M-D1NPF-C62DK-XTQF8-ZXKJP-5S8Y7-QAC57-HHT7W-HFJV5-10ZE8
+      timeoutMs: 5000
+  - tool: keyboard
+    args:
+      key: enter
+  - tool: await-ui-element
+    args:
+      condition: text
+      selector:
+        identifier: cloud-last
+      expectedText: On · last synced
+      timeoutMs: 110000
+
+  # The device list is below the fold; its row id comes from the seeded device id.
+  - scroll-to:
+      target: { id: sync-seen-iphone-cloud-qa }
+  - await:
+      visible: { id: sync-seen-iphone-cloud-qa }
+      timeout: 30000
+  - assert:
+      visible: { text: QA Cloud iPhone }
+
+  - echo: Joined; the QA iPhone came in through the cloud. Tap Add a device; expect a one-time pairing code
+  - scroll-to:
+      target: { id: cloud-link }
+      direction: up
+  - tap: { id: cloud-link }
+  - await:
+      visible: { id: cloud-link-code }
+      timeout: 15000
+
+  - echo: Code shown. Stop cloud sync on this phone (confirm); expect the card back to off
+  - scroll-to:
+      target: { id: cloud-leave }
+  - tap: { id: cloud-leave }
+  - scroll-to:
+      target: { id: cloud-confirm }
+  - tap: { id: cloud-confirm }
+  - await:
+      visible: { id: cloud-start }
+      timeout: 15000
+  - await:
+      hidden: { id: cloud-last }
+      timeout: 5000

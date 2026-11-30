@@ -1,0 +1,62 @@
+# screentime.md Cloud on the Mac: join a sync group with its recovery key, see the other
+# device's files arrive through the cloud (decrypted into the private mirror), show a one-time
+# pairing code, then stop cloud sync on this Mac.
+#
+# Prerequisites, before EVERY run:
+#   1. A LOCAL sync server: in cloud/, `wrangler d1 execute screentime-md-cloud --local
+#      --file=schema.sql` once, then `wrangler dev --local --port 8797 --ip 127.0.0.1`.
+#   2. From desktop/: `node .argent/e2e/seed-cloud-qa.mjs <qa root>`. It resets
+#      <qa root>/data-cloud and recreates the QA group (fixed test-only key, the recovery key typed
+#      below) holding a synthetic "QA Cloud iPhone".
+# The launch args use the QA root
+# /private/tmp/claude-501/-Users-codybontecou-dev-screentime-md/1663ab96-edc9-4088-b047-4f62afac0d9d/scratchpad/st-qa;
+# change them together with the seed argument when running elsewhere.
+# --cloud-base points the app at the local server (test-only, ignored in the MAS build; the key
+# is then kept in the data folder instead of the Keychain). --dev-pro grants Pro.
+#
+# Side effects: writes <qa root>/data-cloud (real front-app tracking of this Mac), uploads this
+# test Mac's day file to the local QA group and removes it again on "Stop on this Mac". Adds a
+# menu bar item while running. Never touches the real server, the real app's data or iCloud.
+version: 2
+requires:
+  platform: chromium
+steps:
+  - launch:
+      chromium:
+        path: ../..
+        args:
+          - --data-dir=/private/tmp/claude-501/-Users-codybontecou-dev-screentime-md/1663ab96-edc9-4088-b047-4f62afac0d9d/scratchpad/st-qa/data-cloud
+          - --dev-pro
+          - --cloud-base=http://127.0.0.1:8797
+  - await: { visible: { id: nav-devices }, timeout: 15000 }
+  - await: { idle: true }
+  - echo: On Overview. Open Devices & sync; expect the screentime.md Cloud card, off
+  - tap: { id: nav-devices }
+  - await: { visible: { id: cloud-code }, timeout: 10000 }
+  - await: { idle: true }
+  - echo: Cloud card is off. Join the seeded QA group with its test-only recovery key; expect the card to turn on
+  - tap: { id: cloud-code }
+  - tool: keyboard
+    args:
+      text: MWHAM-6BM2M-D1NPF-C62DK-XTQF8-ZXKJP-5S8Y7-QAC57-HHT7W-HFJV5-10ZE8
+  - tap: { id: cloud-join }
+  - await: { visible: { id: cloud-link }, timeout: 15000 }
+  # The device table is below the fold, so this checks the row exists (raw: the runner tree
+  # drops off-viewport nodes).
+  - tool: await-ui-element
+    args:
+      condition: exists
+      selector:
+        text: QA Cloud iPhone
+      timeoutMs: 15000
+  - await: { visible: { text: Syncing }, timeout: 5000 }
+  - echo: Joined; sidebar says Syncing and the QA iPhone came in through the cloud. Tap Add a device; expect a one-time pairing code
+  - tap: { id: cloud-link }
+  - await: { visible: { id: cloud-link-code }, timeout: 10000 }
+  - echo: Code shown. Stop cloud sync on this Mac (confirm); expect the card back to off and the sidebar no longer syncing
+  - tap: { id: cloud-leave }
+  - await: { visible: { id: cloud-leave-confirm }, timeout: 5000 }
+  - tap: { id: cloud-leave-confirm }
+  - await: { visible: { id: cloud-start }, timeout: 15000 }
+  - await: { hidden: { id: cloud-link }, timeout: 5000 }
+  - await: { hidden: { text: Syncing }, timeout: 5000 }
