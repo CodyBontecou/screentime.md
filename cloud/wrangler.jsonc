@@ -1,0 +1,17 @@
+{
+  "name": "screentime-md-cloud",
+  "main": "worker.js",
+  "compatibility_date": "2026-08-01",
+  "routes": [{ "pattern": "sync.screentime.md", "custom_domain": true }],
+  // Create once: `npx wrangler d1 create screentime-md-cloud` and `npx wrangler r2 bucket create
+  // screentime-md-cloud`, put the database id below, then apply schema.sql.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "screentime-md-cloud",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+    },
+  ],
+  "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "screentime-md-cloud" }],
+  "observability": { "enabled": true },
+}

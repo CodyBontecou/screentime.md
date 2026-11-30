@@ -2,7 +2,7 @@ import { Platform } from 'react-native';
 import { freeEntitlement, planFor, productIds, subscriptionIds, trialDays } from '../core/plans.js';
 import { entitlement, saveEntitlement } from './store.js';
 import { getJSON, setJSON } from './db.js';
-import { sampleMode } from './env.js';
+import { devPro, sampleMode } from './env.js';
 import { scheduleTrialReminder } from './notify.js';
 import { copy } from './platform.js';
 
@@ -177,7 +177,7 @@ export async function buy(offer) {
 
 /** Ask the store which plan is active and cache it for background runs. */
 export async function refreshEntitlement() {
-  if (sampleMode) return entitlement();
+  if (sampleMode || devPro) return entitlement();
   const store = await connect();
   const now = Date.now();
   const active = (await store.getActiveSubscriptions(subscriptionIds)).filter((s) => s.isActive);

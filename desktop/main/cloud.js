@@ -1,0 +1,285 @@
+import { createHash, randomBytes, webcrypto } from 'node:crypto';
+import { cp, mkdir, readdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  cloudBase,
+  cloudClient,
+  cloudKeys,
+  emptyIndex,
+  fromBase32,
+  base32,
+  joinWithCode,
+  newPairingCode,
+  newSyncKey,
+  pairingMinutes,
+  parseIndex,
+  parseRecoveryKey,
+  recoveryKey,
+  removeOwn,
+  runMirror,
+  sealPairing,
+} from '../shared/core/cloud.js';
+import { syncRoot } from '../shared/core/sync.js';
+import { readText, writeAtomic } from './store.js';
+
+/** screentime.md Cloud on the Mac (docs/cloud-sync.md). While it is on, the sync folder is a
+ * private mirror in the app's data folder; each pass uploads this Mac's files, sealed, and
+ * downloads the other devices' files into the mirror, where the usual readers find them. */
+
+/** @typedef {{key:string,lastAt:number,error:string,pushed:number,pulled:number}} CloudSettings */
+/** @typedef {import('./store.js').Folder} Folder */
+
+const subtle = webcrypto.subtle;
+/** @type {import('../shared/core/cloud.js').CloudCrypto} */
+export const nodeCrypto = {
+  sha256: async (d) => new Uint8Array(createHash('sha256').update(d).digest()),
+  random: (n) => new Uint8Array(randomBytes(n)),
+  async seal(key, nonce, plain, aad) {
+    const k = await subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt']);
+    return new Uint8Array(
+      await subtle.encrypt({ name: 'AES-GCM', iv: nonce, additionalData: aad }, k, plain),
+    );
+  },
+  async open(key, nonce, sealed, aad) {
+    const k = await subtle.importKey('raw', key, 'AES-GCM', false, ['decrypt']);
+    return new Uint8Array(
+      await subtle.decrypt({ name: 'AES-GCM', iv: nonce, additionalData: aad }, k, sealed),
+    );
+  },
+  encode: (t) => new TextEncoder().encode(t),
+  decode: (b) => new TextDecoder().decode(b),
+};
+
+/** @type {import('../shared/core/cloud.js').FetchLike} */
+const fetchBytes = (url, init) =>
+  fetch(url, {
+    method: init.method,
+    headers: init.headers,
+    ...(init.body === undefined ? {} : { body: /** @type {BodyInit} */ (init.body) }),
+  });
+
+/** Keeps the sync key in the Keychain-backed safe storage when the system offers it.
+ * @typedef {{isEncryptionAvailable:()=>boolean,encryptString:(s:string)=>Buffer,decryptString:(b:Buffer)=>string}} SafeStorage */
+
+export class Cloud {
+  /** @param {{
+   *   dir:string,
+   *   base?:string,
+   *   ownId:()=>string,
+   *   pro:()=>boolean,
+   *   settings:()=>CloudSettings,
+   *   save:(change:(c:CloudSettings)=>void)=>Promise<void>,
+   *   safe:SafeStorage|null,
+   * }} options */
+  constructor(options) {
+    this.options = options;
+    this.base = options.base ?? cloudBase;
+    this.mirrorDir = join(options.dir, 'cloud-sync');
+    this.indexFile = join(options.dir, 'cloud-index.json');
+    /** @type {Promise<unknown>|null} */
+    this.running = null;
+  }
+
+  get on() {
+    return !!this.options.settings().key;
+  }
+
+  /** The sync folder while cloud sync is on. @returns {Folder} */
+  folder() {
+    return { path: this.mirrorDir, bookmark: null, internal: true };
+  }
+
+  /** @param {Uint8Array} key */
+  seal(key) {
+    const text = base32(key);
+    const safe = this.options.safe;
+    return safe?.isEncryptionAvailable()
+      ? `safe:${safe.encryptString(text).toString('base64')}`
+      : `plain:${text}`;
+  }
+
+  /** @returns {Uint8Array|null} */
+  syncKey() {
+    const stored = this.options.settings().key;
+    try {
+      const text = stored.startsWith('safe:')
+        ? (this.options.safe?.decryptString(Buffer.from(stored.slice(5), 'base64')) ?? '')
+        : stored.slice('plain:'.length);
+      const key = fromBase32(text);
+      return key?.length === 32 ? key : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async keys() {
+    const key = this.syncKey();
+    if (!key) throw new Error('Cloud sync lost its key on this Mac. Join again with a code.');
+    return cloudKeys(nodeCrypto, key);
+  }
+
+  requirePro() {
+    if (!this.options.pro()) throw new Error('screentime.md Cloud is part of Pro.');
+  }
+
+  /** Start a new sync group with this Mac. `history` holds this Mac's local day files, copied
+   * into the mirror so the first pass uploads them. @param {string} history */
+  async start(history) {
+    this.requirePro();
+    const key = newSyncKey(nodeCrypto);
+    await this.use(key, history);
+    return { recovery: await recoveryKey(nodeCrypto, key) };
+  }
+
+  /** Join a group with a pairing code from another device, or the recovery key.
+   * @param {string} code @param {string} history */
+  async join(code, history) {
+    this.requirePro();
+    const trimmed = code.trim();
+    const key =
+      trimmed.replace(/[\s-]/g, '').length > 20
+        ? await parseRecoveryKey(nodeCrypto, trimmed)
+        : await joinWithCode(nodeCrypto, fetchBytes, this.base, trimmed);
+    if (!key) throw new Error("That recovery key isn't right. Check it and try again.");
+    await this.use(key, history);
+  }
+
+  /** @param {Uint8Array} key @param {string} history */
+  async use(key, history) {
+    await cloudClient(fetchBytes, this.base, await cloudKeys(nodeCrypto, key)).join();
+    await rm(this.mirrorDir, { recursive: true, force: true });
+    const own = join(this.mirrorDir, syncRoot, 'devices', this.options.ownId());
+    await mkdir(own, { recursive: true });
+    // This Mac's history goes up on the first pass.
+    await cp(history, own, { recursive: true, filter: (src) => !src.endsWith('.tmp') }).catch(
+      () => {},
+    );
+    await writeAtomic(this.indexFile, JSON.stringify(emptyIndex()));
+    await this.options.save((c) => {
+      c.key = this.seal(key);
+      c.error = '';
+      c.lastAt = 0;
+      c.pushed = 0;
+      c.pulled = 0;
+    });
+  }
+
+  /** A one-time code another device types to join. */
+  async link() {
+    this.requirePro();
+    const key = this.syncKey();
+    if (!key) throw new Error('Cloud sync lost its key on this Mac. Join again with a code.');
+    const code = newPairingCode(nodeCrypto);
+    await cloudClient(fetchBytes, this.base, await this.keys()).offer(
+      await sealPairing(nodeCrypto, code, key),
+    );
+    return { code, expiresAt: Date.now() + pairingMinutes * 60000 };
+  }
+
+  async recovery() {
+    const key = this.syncKey();
+    return key ? recoveryKey(nodeCrypto, key) : null;
+  }
+
+  /** One mirror pass; concurrent calls share it. Returns how many files came in. */
+  mirror() {
+    this.running ??= this.pass().finally(() => (this.running = null));
+    return /** @type {Promise<number>} */ (this.running);
+  }
+
+  async pass() {
+    if (!this.on) return 0;
+    try {
+      this.requirePro();
+      const keys = await this.keys();
+      const root = join(this.mirrorDir, syncRoot);
+      const ownId = this.options.ownId();
+      const out = await runMirror({
+        crypto: nodeCrypto,
+        keys,
+        cloud: cloudClient(fetchBytes, this.base, keys).files,
+        folder: {
+          own: () => ownFiles(root, ownId),
+          write: (path, text) => writeAtomic(join(root, path), text),
+          remove: (path) => rm(join(root, path), { force: true }),
+        },
+        ownId,
+        index: await this.index(),
+      });
+      await writeAtomic(this.indexFile, JSON.stringify(out.index));
+      await this.options.save((c) => {
+        c.lastAt = Date.now();
+        c.error = out.result.failed ? `${out.result.failed} files didn't sync; retrying.` : '';
+        c.pushed += out.result.pushed;
+        c.pulled += out.result.pulled;
+      });
+      return out.result.pulled + out.result.removed;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Cloud sync failed.';
+      await this.options.save((c) => void (c.error = message));
+      return 0;
+    }
+  }
+
+  async index() {
+    try {
+      return parseIndex(JSON.parse((await readText(this.indexFile)) ?? '{}'));
+    } catch {
+      return emptyIndex();
+    }
+  }
+
+  /** Remove this Mac's files from the server; the other devices drop their copies. */
+  async removeOwn() {
+    if (!this.on) return;
+    const keys = await this.keys();
+    const index = await removeOwn(
+      nodeCrypto,
+      keys,
+      cloudClient(fetchBytes, this.base, keys).files,
+      await this.index(),
+    );
+    await writeAtomic(this.indexFile, JSON.stringify(index));
+  }
+
+  /** Stop cloud sync on this Mac. With `everything`, delete the whole group from the server
+   * (every device's files); otherwise only this Mac's files go. @param {boolean} everything */
+  async leave(everything) {
+    if (this.on) {
+      const keys = await this.keys().catch(() => null);
+      if (keys) {
+        const client = cloudClient(fetchBytes, this.base, keys);
+        if (everything) await client.destroy();
+        else await this.removeOwn();
+      }
+    }
+    await rm(this.mirrorDir, { recursive: true, force: true });
+    await rm(this.indexFile, { force: true });
+    await this.options.save((c) => {
+      c.key = '';
+      c.error = '';
+      c.lastAt = 0;
+    });
+  }
+
+  view() {
+    const c = this.options.settings();
+    return { on: this.on, lastAt: c.lastAt || null, error: c.error, pro: this.options.pro() };
+  }
+}
+
+/** This device's day files and settings file inside a mirror root.
+ * @param {string} root @param {string} ownId */
+async function ownFiles(root, ownId) {
+  /** @type {{path:string,text:string}[]} */
+  const out = [];
+  const days = join(root, 'devices', ownId);
+  const names = await readdir(days).catch(() => /** @type {string[]} */ ([]));
+  for (const name of names.filter((n) => /^\d{4}-\d{2}-\d{2}\.json$/.test(n)).sort()) {
+    const text = await readText(join(days, name));
+    if (text !== null) out.push({ path: `devices/${ownId}/${name}`, text });
+  }
+  const settings = await readText(join(root, 'settings', `${ownId}.json`));
+  if (settings !== null) out.push({ path: `settings/${ownId}.json`, text: settings });
+  return out;
+}

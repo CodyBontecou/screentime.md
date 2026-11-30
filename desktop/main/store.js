@@ -2,12 +2,13 @@ import { mkdir, readFile, rename, writeFile, readdir, rm } from 'node:fs/promise
 import { dirname, join } from 'node:path';
 
 /** @typedef {import('../shared/core/combined.js').DuplicateMode} DuplicateMode */
-/** @typedef {{path:string,bookmark:string|null}} Folder */
+/** `internal`: inside the app's own data folder (the cloud mirror), so no bookmark is needed.
+ * @typedef {{path:string,bookmark:string|null,internal?:boolean}} Folder */
 /** @typedef {{id:string,browser:string,name:string,tokenHash:string,pairedAt:string,lastSeen:string|null}} PairedBrowser */
 /** @typedef {{date:string,at:string,ok:boolean,files:number,message:string,reason:string}} ExportRun */
 /** @typedef {{
  *   device:{id:string,name:string},
- *   sync:{folder:Folder|null,duplicates:DuplicateMode},
+ *   sync:{folder:Folder|null,duplicates:DuplicateMode,cloud:import('./cloud.js').CloudSettings},
  *   tracking:{idleMinutes:number,countMedia:boolean,startAtLogin:boolean,excludedApps:{identifier:string,name:string}[],excludedDomains:string[],pausedUntil:number|null},
  *   export:{layout:'combined'|'split',devices:string[]|null,runsHere:boolean,folder:Folder|null,subfolder:string,formats:{md:boolean,json:boolean,csv:boolean},conflict:'replace'|'keep'|'skip',schedule:import('../shared/core/settings.js').Schedule,state:import('../shared/core/schedule.js').ScheduleState,exportsUsed:number,history:ExportRun[]},
  *   browsers:PairedBrowser[],
@@ -49,7 +50,12 @@ export async function list(dir) {
 export function defaultDesktopSettings(id, name) {
   return {
     device: { id, name },
-    sync: { folder: null, duplicates: 'computer' },
+    sync: {
+      folder: null,
+      duplicates: 'computer',
+      // screentime.md Cloud (docs/cloud-sync.md); `key` is the sealed sync key, empty when off.
+      cloud: { key: '', lastAt: 0, error: '', pushed: 0, pulled: 0 },
+    },
     tracking: {
       idleMinutes: 2,
       countMedia: true,

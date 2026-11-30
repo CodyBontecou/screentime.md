@@ -8,6 +8,16 @@ import { saveSyncState, syncState } from './sync-state.js';
 import { ownAliases } from './names.js';
 import { ownModel, whoAmI } from './own.js';
 import { clearDeviceCache } from './devices.js';
+import {
+  cloudFolderId,
+  cloudFolderName,
+  cloudOn,
+  cloudStatus,
+  joinCloud,
+  leaveCloud,
+  mirrorCloud,
+  startCloud,
+} from './cloud.js';
 import { dateKey, localDays } from '../core/days.js';
 import {
   deviceId,
@@ -23,7 +33,8 @@ export { syncState } from './sync-state.js';
 /** Sync with your computer (docs/sync-and-bridge.md): this phone writes its own day files into
  * `<folder>/screentime.md/devices/<id>/<date>.json`, in a folder the user also syncs to their
  * computer (usually iCloud Drive), plus `settings/<id>.json` with the names it gave apps.
- * Nothing is uploaded anywhere else. */
+ * With screentime.md Cloud on, the folder is a private mirror that client/cloud.js syncs,
+ * end-to-end encrypted (docs/cloud-sync.md). Nothing else is uploaded. */
 
 /** @typedef {import('./sync-state.js').SyncState} SyncState */
 /** @typedef {{done:number,total:number,date:string}} Progress */
@@ -33,19 +44,51 @@ const days = 7;
 export const backfillMax = 28;
 const backfillEmptyStop = 5;
 const minIntervalMs = 10 * 60000;
+const cloudPullMs = 60000;
 
 /** Pick the folder and run the first sync, with the one-time history backfill.
  * @param {(p:Progress)=>void} [onProgress] */
 export async function chooseSyncFolder(onProgress) {
   const folder = await pickFolder();
+  // One way to sync at a time: a folder replaces screentime.md Cloud on this phone.
+  if (cloudOn()) await leaveCloud(false);
   saveSyncState({ folderId: folder.id, folderName: folder.name, lastError: '' });
   clearDeviceCache();
   return syncState().backfilledAt === null ? syncHistory(onProgress) : syncNow();
 }
 
-export function stopSync() {
+/** @param {{everything?:boolean}} [options] with cloud sync, `everything` also deletes every
+ * device's files from screentime.md Cloud */
+export async function stopSync(options = {}) {
+  if (cloudOn()) await leaveCloud(options.everything === true);
   saveSyncState({ folderId: null, folderName: '', lastError: '' });
   clearDeviceCache();
+}
+
+/** Turn on screentime.md Cloud, starting a new group (returns the recovery key to show) or
+ * joining one with a code, and run the first sync with the history backfill: the mirror starts
+ * empty even when this phone backfilled into a folder before.
+ * @param {{code?:string,onProgress?:(p:Progress)=>void}} options */
+export async function useCloud(options) {
+  const recovery = options.code ? (await joinCloud(options.code), null) : await startCloud();
+  saveSyncState({
+    folderId: cloudFolderId,
+    folderName: cloudFolderName,
+    lastError: '',
+    backfilledAt: null,
+  });
+  clearDeviceCache();
+  const result = await syncHistory(options.onProgress);
+  return { ...result, recovery };
+}
+
+/** After writing: in cloud mode, upload this phone's files and fetch the others'. */
+async function afterWrite() {
+  if (!cloudOn()) return;
+  await mirrorCloud();
+  clearDeviceCache();
+  const error = cloudStatus().error;
+  if (error) throw new Error(error);
 }
 
 /** The Screen Time model of this device, so records about it are marked `ownDevice`. */
@@ -187,6 +230,7 @@ export async function syncNow() {
     const mine = markDays(perDay);
     const written = await write(state, mine.perDay, now, state.own && !mine.ambiguous, !state.own);
     if (mine.ambiguous) saveSyncState({ lastError: chooseOwnMessage, viewOnly: false });
+    await afterWrite();
     return { written, folder: state.folderName };
   } catch (error) {
     throw fail(error);
@@ -222,10 +266,12 @@ export async function syncHistory(onProgress) {
       // Not knowing which iPhone this is, it writes nothing of its own and backfills later.
       await write(state, [], now, false, false);
       saveSyncState({ lastError: chooseOwnMessage, viewOnly: false });
+      await afterWrite();
       return { written: 0, folder: state.folderName };
     }
     const written = await write(state, mine.perDay, now);
     saveSyncState({ backfilledAt: Date.now(), backfillDays: written });
+    await afterWrite();
     return { written, folder: state.folderName };
   } catch (error) {
     throw fail(error);
@@ -242,6 +288,12 @@ export async function syncIfDue(options = {}) {
     await syncHistory();
     return;
   }
-  if (state.lastSyncAt !== null && Date.now() - state.lastSyncAt < minIntervalMs) return;
+  if (state.lastSyncAt !== null && Date.now() - state.lastSyncAt < minIntervalMs) {
+    // Between writes, cloud sync still fetches the other devices' newest files.
+    const last = cloudStatus().lastAt;
+    if (cloudOn() && (last === null || Date.now() - last >= cloudPullMs) && (await mirrorCloud()))
+      clearDeviceCache();
+    return;
+  }
   await syncNow();
 }

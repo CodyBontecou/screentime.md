@@ -6,7 +6,7 @@ const main = /** @type {HTMLElement} */ (document.getElementById('main'));
 const toastEl = /** @type {HTMLElement} */ (document.getElementById('toast'));
 const syncEl = /** @type {HTMLElement} */ (document.getElementById('sync-status'));
 
-/** @type {{page:string,date:string,span:number,filter:string,period:Json,sessions:Json,sessionApp:string|null,sessionLimit:number,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],pairing:{code:string,expiresAt:number}|null,confirmDelete:boolean,recent:Json[],preview:Json[]|null,renaming:string|null,weekly:{title:string,body:string}|null,progress:Json[]}} */
+/** @type {{page:string,date:string,span:number,filter:string,period:Json,sessions:Json,sessionApp:string|null,sessionLimit:number,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],pairing:{code:string,expiresAt:number}|null,cloudLink:{code:string,expiresAt:number}|null,cloudRecovery:string|null,cloudConfirm:''|'leave'|'destroy',confirmDelete:boolean,recent:Json[],preview:Json[]|null,renaming:string|null,weekly:{title:string,body:string}|null,progress:Json[]}} */
 const ui = {
   page: 'overview',
   date: today(),
@@ -22,6 +22,9 @@ const ui = {
   devices: [],
   viewOnly: [],
   pairing: null,
+  cloudLink: null,
+  cloudRecovery: null,
+  cloudConfirm: '',
   confirmDelete: false,
   recent: [],
   preview: null,
@@ -378,9 +381,10 @@ function overviewPage() {
         } <a href="#devices">Change</a></div>`,
     )
     .join('');
-  const noFolder = !s?.sync.folder
-    ? `<div class="note small">Only this Mac is shown. To add your phone and other computers, <a href="#devices">set up sync</a> (one click with iCloud Drive).</div>`
-    : '';
+  const noFolder =
+    !s?.sync.folder && !s?.sync.cloud.on
+      ? `<div class="note small">Only this Mac is shown. To add your phone and other computers, <a href="#devices">set up sync</a> (one click with iCloud Drive).</div>`
+      : '';
   const dash = o.dashboards?.[ui.filter] ?? o.dashboards?.all;
   const stats = dash
     ? statTiles([
@@ -676,6 +680,41 @@ function placeBars() {
 
 // ---------- Devices & sync ----------
 
+/** screentime.md Cloud: end-to-end encrypted sync without a shared folder (docs/cloud-sync.md).
+ * @param {Json} s */
+function cloudCard(s) {
+  const c = s.sync.cloud;
+  const intro = `<p class="small">Sync your devices through screentime.md Cloud instead of a shared folder. Your devices encrypt everything before it leaves them, and only they hold the key: the server can't see device names, apps, sites or times.</p>`;
+  if (!c.on && !c.pro)
+    return `<section class="card" data-testid="cloud-card" data-state="pro"><h2>screentime.md Cloud</h2>${intro}
+      <div class="note small">Part of Pro. <a href="#pro">See Pro</a></div></section>`;
+  if (!c.on)
+    return `<section class="card" data-testid="cloud-card" data-state="off"><h2>screentime.md Cloud</h2>${intro}
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="cloud-start" data-testid="cloud-start">Start cloud sync</button></div>
+      <form data-form="cloud-join" style="display:flex;gap:6px;margin-top:10px"><input type="text" name="code" placeholder="Code from another device, or recovery key" aria-label="Pairing code or recovery key" maxlength="100" autocomplete="off" spellcheck="false" data-testid="cloud-code" style="flex:1" /><button class="btn" type="submit" data-testid="cloud-join">Join</button></form>
+      <p class="small muted">Already using cloud sync on your iPhone? There: Export › Sync with your computer › Add a device, then type the code here.${s.sync.folder ? ' Cloud sync replaces the sync folder on this Mac.' : ''}</p></section>`;
+  const link =
+    ui.cloudLink && ui.cloudLink.expiresAt > Date.now()
+      ? `<div class="row flat"><span class="label"><span>Type this code on the other device</span><span class="small muted">Works once, for 15 minutes.</span></span><span class="pair-code mono" data-testid="cloud-link-code">${esc(ui.cloudLink.code)}</span></div>`
+      : '';
+  const recovery = ui.cloudRecovery
+    ? `<div class="note small" data-testid="cloud-recovery"><strong>Recovery key.</strong> Save it in your password manager. It's the only way back in if you lose every device, and anyone with it can read your synced screen time.<div class="mono" style="margin-top:6px;user-select:all">${esc(ui.cloudRecovery)}</div><div style="margin-top:8px"><button class="btn" data-act="cloud-recovery-hide">I saved it</button></div></div>`
+    : '';
+  const confirm =
+    ui.cloudConfirm === 'leave'
+      ? `<div class="warn small">This Mac stops cloud sync and its files are removed from the cloud. Your other devices keep syncing.<div style="display:flex;gap:6px;margin-top:8px"><button class="btn danger" data-act="cloud-leave" data-testid="cloud-leave-confirm">Stop on this Mac</button><button class="btn" data-act="cloud-cancel">Cancel</button></div></div>`
+      : ui.cloudConfirm === 'destroy'
+        ? `<div class="warn small">Every device's synced files are deleted from screentime.md Cloud and the key stops working everywhere. Data on each device stays.<div style="display:flex;gap:6px;margin-top:8px"><button class="btn danger" data-act="cloud-destroy" data-testid="cloud-destroy-confirm">Delete cloud data</button><button class="btn" data-act="cloud-cancel">Cancel</button></div></div>`
+        : '';
+  return `<section class="card" data-testid="cloud-card" data-state="on"><h2>screentime.md Cloud</h2>
+    <div class="row flat"><span class="label"><span>On, end-to-end encrypted</span><span class="small muted" data-testid="cloud-last">${c.lastAt ? `Last synced ${esc(ago(new Date(c.lastAt).toISOString()))}` : 'Not synced yet'}</span></span><button class="btn" data-act="cloud-sync" data-testid="cloud-sync">Sync now</button></div>
+    ${c.error ? `<div class="warn small" data-testid="cloud-error">${esc(c.error)}</div>` : ''}
+    ${!c.pro ? `<div class="warn small">Pro has ended, so cloud sync is paused. <a href="#pro">See Pro</a></div>` : ''}
+    ${recovery}${link}${confirm}
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="cloud-link" data-testid="cloud-link">Add a device</button><button class="btn" data-act="cloud-recovery" data-testid="cloud-show-recovery">Show recovery key</button><button class="btn" data-act="cloud-ask-leave" data-testid="cloud-leave">Stop on this Mac</button><button class="btn danger" data-act="cloud-ask-destroy" data-testid="cloud-destroy">Delete cloud data</button></div>
+  </section>`;
+}
+
 function devicesPage() {
   const s = ui.state;
   const folder = s.sync.folder;
@@ -750,12 +789,16 @@ function devicesPage() {
       ? `<div class="row"><span class="label"><span>Type this code in the extension popup</span><span class="small muted">Valid for 5 minutes. Works for Chrome, Edge, Brave, Firefox and Safari.</span></span><span class="pair-code">${esc(ui.pairing.code.slice(0, 3))} ${esc(ui.pairing.code.slice(3))}</span></div>`
       : '';
   return `<div class="page">
-    <div class="head"><div><h1>Devices &amp; sync</h1><p class="lead">No account and no screentime.md server. Each device writes its own files into a folder you already sync; every app reads them all.</p></div></div>
+    <div class="head"><div><h1>Devices &amp; sync</h1><p class="lead">Each device writes its own files; every app reads them all. Sync them through a folder you already sync, or through screentime.md Cloud, end-to-end encrypted.</p></div></div>
     <div class="grid">
+      ${cloudCard(s)}
       <section class="card" data-testid="sync-card"><h2>Sync folder</h2>
         ${
-          folder
-            ? `<div class="row flat"><span class="label"><span class="small muted">Folder</span><span class="mono small" data-testid="sync-folder-path">${where}</span></span><button class="btn" data-act="sync-folder">Change</button></div>
+          s.sync.cloud.on
+            ? `<p class="small muted" data-testid="sync-folder-cloud">Not used while screentime.md Cloud is on. Choosing a folder stops cloud sync on this Mac.</p>
+               <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="icloud-folder">Use iCloud Drive instead</button><button class="btn" data-act="sync-folder">Choose a folder instead</button></div>`
+            : folder
+              ? `<div class="row flat"><span class="label"><span class="small muted">Folder</span><span class="mono small" data-testid="sync-folder-path">${where}</span></span><button class="btn" data-act="sync-folder">Change</button></div>
                ${problem ? `<div class="warn small" data-testid="folder-problem" data-state="${esc(health.state)}">${esc(health.message)}<div style="display:flex;gap:6px;margin-top:8px"><button class="btn" data-act="check-folder">Check again</button><button class="btn" data-act="sync-folder">Choose folder</button></div></div>` : ''}
                ${s.sync.downloading ? `<div class="note small" data-testid="icloud-downloading">${esc(downloadingText(s.sync.downloading))}</div>` : ''}
                ${s.sync.downloadError ? `<div class="warn small">${esc(s.sync.downloadError)}</div>` : ''}
@@ -767,7 +810,7 @@ function devicesPage() {
       &lt;your phone&gt;/
     settings/            names you give apps
     notes/</pre>`
-            : `<p class="small">Keep your iPhone and this Mac together through a folder you already sync. iCloud Drive is the easiest: one click creates “screentime.md sync” there.</p>
+              : `<p class="small">Keep your iPhone and this Mac together through a folder you already sync. iCloud Drive is the easiest: one click creates “screentime.md sync” there.</p>
                <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="icloud-folder" data-testid="use-icloud">Use iCloud Drive</button><button class="btn" data-act="sync-folder" data-testid="choose-folder">Choose another folder</button></div>
                <p class="small muted">Dropbox, OneDrive, Google Drive, Syncthing or an Obsidian vault work too.</p>`
         }
@@ -1090,11 +1133,15 @@ function render() {
       a.setAttribute('aria-current', a.getAttribute('data-nav') === ui.page ? 'page' : 'false'));
   const s = ui.state;
   const problem = s.sync.folder && s.sync.health.state !== 'ok' && s.sync.health.state !== 'none';
-  syncEl.innerHTML = !s.sync.folder
-    ? `<strong><span class="dot off"></span>This Mac only</strong><span class="muted">Set up sync</span>`
-    : problem
-      ? `<strong><span class="dot warn"></span>Sync folder problem</strong><span class="muted">${esc(s.sync.folder.path.split('/').pop())}</span>`
-      : `<strong><span class="dot"></span>Syncing</strong><span class="muted">${s.sync.downloading ? `${s.sync.downloading} downloading from iCloud` : esc(s.sync.folder.path.split('/').pop())}</span>`;
+  syncEl.innerHTML = s.sync.cloud.on
+    ? s.sync.cloud.error || !s.sync.cloud.pro
+      ? `<strong><span class="dot warn"></span>Cloud sync problem</strong><span class="muted">${esc(s.sync.cloud.pro ? s.sync.cloud.error : 'Pro has ended')}</span>`
+      : `<strong><span class="dot"></span>Syncing</strong><span class="muted">screentime.md Cloud</span>`
+    : !s.sync.folder
+      ? `<strong><span class="dot off"></span>This Mac only</strong><span class="muted">Set up sync</span>`
+      : problem
+        ? `<strong><span class="dot warn"></span>Sync folder problem</strong><span class="muted">${esc(s.sync.folder.path.split('/').pop())}</span>`
+        : `<strong><span class="dot"></span>Syncing</strong><span class="muted">${s.sync.downloading ? `${s.sync.downloading} downloading from iCloud` : esc(s.sync.folder.path.split('/').pop())}</span>`;
   if (keep)
     /** @type {HTMLElement|null} */ (main.querySelector(`[data-change="${keep}"]`))?.focus();
 }
@@ -1189,6 +1236,44 @@ document.addEventListener('click', (event) => {
       return void run(api.chooseICloudFolder());
     case 'check-folder':
       return void run(api.checkSyncFolder());
+    case 'cloud-start':
+      return void api.cloudStart().then(
+        (/** @type {Json} */ r) => {
+          ui.cloudRecovery = r.recovery;
+          toast('Cloud sync is on.');
+          return refresh();
+        },
+        (/** @type {unknown} */ e) => run(Promise.reject(e)),
+      );
+    case 'cloud-link':
+      return void run(api.cloudLink().then((/** @type {Json} */ l) => void (ui.cloudLink = l)));
+    case 'cloud-recovery':
+      return void run(
+        api.cloudRecovery().then((/** @type {string|null} */ k) => void (ui.cloudRecovery = k)),
+      );
+    case 'cloud-recovery-hide':
+      ui.cloudRecovery = null;
+      return render();
+    case 'cloud-sync':
+      return void run(api.cloudSyncNow());
+    case 'cloud-ask-leave':
+    case 'cloud-ask-destroy':
+      ui.cloudConfirm = d.act === 'cloud-ask-leave' ? 'leave' : 'destroy';
+      return render();
+    case 'cloud-cancel':
+      ui.cloudConfirm = '';
+      return render();
+    case 'cloud-leave':
+    case 'cloud-destroy': {
+      const everything = d.act === 'cloud-destroy';
+      ui.cloudConfirm = '';
+      ui.cloudLink = null;
+      ui.cloudRecovery = null;
+      return void run(
+        api.cloudLeave(everything),
+        everything ? 'Cloud data deleted.' : 'Cloud sync is off on this Mac.',
+      );
+    }
     case 'rename':
       ui.renaming = d.id ?? null;
       render();
@@ -1328,6 +1413,11 @@ document.addEventListener('submit', (event) => {
       api.rename(id, input.value),
       input.value.trim() ? 'Name saved.' : 'Name cleared.',
     );
+  }
+  if (form.dataset.form === 'cloud-join') {
+    event.preventDefault();
+    const input = /** @type {HTMLInputElement} */ (form.elements.namedItem('code'));
+    return void run(api.cloudJoin(input.value), 'Joined. Your devices sync through the cloud.');
   }
   if (form.dataset.form !== 'exclude-domain') return;
   event.preventDefault();

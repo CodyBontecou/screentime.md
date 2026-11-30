@@ -34,7 +34,7 @@ export class FolderError extends Error {
 export async function withFolder(folder, fn) {
   /** @type {unknown} */
   let stop = null;
-  if (process.mas) {
+  if (process.mas && !folder.internal) {
     if (!folder.bookmark)
       throw new FolderError('bookmark', 'This Mac lost access to the folder. Choose it again.');
     const { app } = await import('electron');

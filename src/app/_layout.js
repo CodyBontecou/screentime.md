@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { runDue, syncBackgroundTask } from '../../client/background.js';
 import { refreshEntitlement } from '../../client/purchases.js';
 import { syncIfDue } from '../../client/sync.js';
+import { cloudOn } from '../../client/cloud.js';
 import { runNudges } from '../../client/nudges.js';
 import { color } from '../ui/kit.js';
 
@@ -28,7 +29,14 @@ export default function RootLayout() {
     const sub = AppState.addEventListener('change', (next) => {
       if (next === 'active') catchUp();
     });
-    return () => sub.remove();
+    // screentime.md Cloud: fetch the other devices' newest files each minute while in front.
+    const pull = setInterval(() => {
+      if (AppState.currentState === 'active' && cloudOn()) void syncIfDue().catch(() => {});
+    }, 60000);
+    return () => {
+      sub.remove();
+      clearInterval(pull);
+    };
   }, []);
   return (
     <SafeAreaProvider>
