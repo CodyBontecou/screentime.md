@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24">
+  <!-- The app icon's small form, as in extension/scripts/build.js (SMALL). -->
+  <rect width="24" height="24" rx="5.5" fill="#171717"/>
+  <rect x="4.3" y="16.8" width="2.4" height="1.2" rx="0.6" fill="#3d3d3d"/>
+  <rect x="7.9" y="11.8" width="2.4" height="6.2" rx="0.9" fill="#006bff"/>
+  <rect x="11.5" y="8.6" width="2.4" height="9.4" rx="0.9" fill="#006bff"/>
+  <rect x="15.1" y="5.4" width="2.4" height="12.6" rx="0.9" fill="#5aa2ff"/>
+  <rect x="18.7" y="13" width="2.4" height="5" rx="0.9" fill="#006bff"/>
+</svg>

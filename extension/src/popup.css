@@ -80,9 +80,8 @@ body {
 .logo {
   width: 24px;
   height: 24px;
-  border-radius: 7px;
-  background: var(--text);
-  color: var(--surface);
+  border-radius: 6px;
+  background: #171717;
   display: flex;
   align-items: center;
   justify-content: center;
