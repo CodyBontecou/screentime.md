@@ -59,6 +59,31 @@ SHA-256) on the phone. HMAC and HKDF are built in `core/cloud.js` on the host's 
   group is started and on request. Typing it in the join field works like a code. It is the only
   way back in after losing every device.
 
+## Pro on the server
+
+Starting a group takes a current Pro purchase, and the server checks it with the store that sold
+it (`cloud/stores.js`):
+
+- **Apple** (iPhone and the Mac App Store app, one Universal Purchase): the app sends a
+  transaction id (`expo-iap` on the phone; on the Mac, the id Electron's StoreKit bridge reported
+  when Pro was bought or restored). The server asks the App Store Server API about it: a lifetime
+  purchase counts unless refunded, a subscription counts until its newest renewal ends (billing
+  grace included). Production first, then the sandbox (TestFlight, App Review).
+- **Google Play**: the app sends the purchase token and product id; the server asks the Play
+  Developer API (`subscriptionsv2` for subscriptions, `products` for lifetime).
+
+The server keeps only when that purchase ends (`paid_until`, empty for lifetime) and an HMAC of
+its stable id under `PURCHASE_SECRET` (`purchase`), which caps one purchase at 3 groups at a time
+(renewals keep the id). Never the transaction id, token or order id itself.
+
+Joining an existing group (code or recovery key) needs no purchase: the one that started the
+group covers it. When `paid_until` plus 3 days has passed, uploads and new pairings answer 402;
+listing, downloading and deleting keep working. A device that gets a 402 sends its current
+purchase (`POST /v1/group/proof`) and carries on (`renewing` in `core/cloud.js`).
+
+Group creation, pairing claims and purchase checks are rate limited per IP (`RATE`, 20 a minute
+for each kind).
+
 Removing a device ("Stop on this Mac/phone") deletes its files from the server; the other devices
 drop their copies on their next pass (tombstones). "Delete cloud data" deletes the whole group.
 Neither touches the data on any device. The key itself isn't rotated yet, so a device that once
@@ -72,17 +97,21 @@ R2 holds blobs at `<group>/<hid>`.
 
 | Method | Path                      | Auth   | Body → Response                                                        |
 | ------ | ------------------------- | ------ | ---------------------------------------------------------------------- |
-| POST   | `/v1/groups`              | none   | `{group, token}` → 201 new, 200 same token, 409 taken                  |
+| POST   | `/v1/groups`              | none   | `{group, token, proof}` → 201 new, 200 same token, 409 taken, 402, 403 |
 | GET    | `/v1/files?since=<seq>`   | bearer | → `{files:[{hid,meta,size,version,deleted}], cursor}` (2,000 per page) |
 | PUT    | `/v1/files/<hid>`         | bearer | sealed bytes, header `x-meta: <sealed path>` → `{version}`             |
 | GET    | `/v1/files/<hid>`         | bearer | → sealed bytes                                                         |
 | DELETE | `/v1/files/<hid>`         | bearer | → tombstone                                                            |
 | DELETE | `/v1/group`               | bearer | → every blob, row and pairing of the group                             |
+| POST   | `/v1/group/proof`         | bearer | `{proof}` → `{paidUntil}`; renews the group's Pro                      |
 | POST   | `/v1/pairings`            | bearer | `{id, blob}` → 201, expires in 15 minutes                              |
 | POST   | `/v1/pairings/<id>/claim` | none   | → `{blob}` once, then 404                                              |
 
 Bearer: `Authorization: Bearer <group>.<token>`. Versions are a per-group sequence, so a listing
 from a cursor never misses a write. Limits: 8 MB per file, 256 MB and 20,000 files per group.
+`proof` is `{store:'apple',transactionId}`, `{store:'google',productId,purchaseToken}` or, on a
+local test server only, `{store:'dev'}`. 402: no current Pro purchase (or it has ended); 403: the
+purchase already has 3 groups; 429: rate limited; 503: the store keys are not set.
 
 Deploy (once):
 
@@ -91,20 +120,32 @@ cd cloud
 npx wrangler d1 create screentime-md-cloud      # put the id in wrangler.jsonc
 npx wrangler r2 bucket create screentime-md-cloud
 npx wrangler d1 execute screentime-md-cloud --remote --file=schema.sql
+npx wrangler secret put PURCHASE_SECRET         # 32+ random bytes; keep it: it keys the caps
+npx wrangler secret put APPLE_ISSUER_ID         # App Store Connect › Users and Access ›
+npx wrangler secret put APPLE_KEY_ID            #   Integrations › In-App Purchase: a key
+npx wrangler secret put APPLE_PRIVATE_KEY < SubscriptionKey_XXXX.p8
+npx wrangler secret put GOOGLE_SERVICE_ACCOUNT < play-service-account.json
 npx wrangler deploy
 ```
 
-Local runs: `npx wrangler dev` in `cloud/` (apply `schema.sql` with `--local` first), then start
-the desktop app with `--cloud-base=http://127.0.0.1:8797 --dev-pro`. With `--cloud-base`, the
+The Google service account needs the Play Developer API enabled in its Google Cloud project and,
+in Play Console › Users and permissions, access to the app with "View financial data, orders and
+cancellation survey responses". Until a store's secrets are set, purchases from it get 503.
+
+Local runs: `npx wrangler dev --var ALLOW_DEV_PROOF:1` in `cloud/` (apply `schema.sql` with
+`--local` first), then start the desktop app with `--cloud-base=http://127.0.0.1:8797 --dev-pro`
+(the phone: `EXPO_PUBLIC_DEV_PRO=1`). Those send the test proof, which only a server with
+`ALLOW_DEV_PROOF=1` accepts; never set it on the real server. With `--cloud-base`, the
 Mac keeps the key in its data folder instead of the Keychain.
 
 `scripts/verify-cloud.js` runs the real Worker against `node:sqlite` (for D1) and a Map (for R2)
 and checks the whole flow: groups, pairing, push and pull, tamper checks, tombstones, deletion,
-and that no device id or date reaches the server.
+that no device id or date reaches the server, and the purchase checks (against stand-ins for the
+App Store and Play APIs, with keys made for the test): caps, lapse and renewal, rate limits.
 
 ## Not done yet
 
-- The server doesn't check Pro: the apps gate it. Server-side entitlement (App Store Server API)
-  and rate limits on group creation and pairing claims come before a wide launch.
+- Mac builds outside the Mac App Store have no purchase to show, so they can join groups but not
+  start one.
 - Key rotation when a device is removed.
 - Android: the phone code is platform-neutral, but it hasn't been run on Android yet.

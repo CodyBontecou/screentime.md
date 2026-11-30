@@ -8,7 +8,8 @@ import { planFor, productIds } from '../shared/core/plans.js';
  * Electron's StoreKit bridge reports transactions but cannot validate receipts on device;
  * Pro is granted from purchased/restored transactions and re-checked by Restore. */
 export class Purchases {
-  /** @param {{entitlement:()=>Entitlement,save:(e:Entitlement)=>Promise<void>,changed:()=>void}} options */
+  /** `saveTransaction` keeps the id of the purchase for screentime.md Cloud's server check.
+   * @param {{entitlement:()=>Entitlement,save:(e:Entitlement)=>Promise<void>,saveTransaction:(id:string)=>Promise<void>,transactionId:()=>string,changed:()=>void}} options */
   constructor(options) {
     this.options = options;
     /** @type {Record<string,{title:string,price:string}>} */
@@ -59,6 +60,8 @@ export class Purchases {
           trialEndsAt: null,
           checkedAt: Date.now(),
         });
+        const id = t.originalTransactionIdentifier || t.transactionIdentifier;
+        if (id) await this.options.saveTransaction(id);
         this.error = null;
       } else if (t.transactionState === 'failed') {
         this.error = t.errorMessage || 'The purchase did not complete.';
@@ -79,6 +82,15 @@ export class Purchases {
   restore() {
     if (!this.available) throw new Error('Purchases work in the Mac App Store version.');
     inAppPurchase.restoreCompletedTransactions();
+  }
+
+  /** Proof of Pro for screentime.md Cloud, or null (then Restore purchases records one).
+   * @returns {import('../shared/core/cloud.js').PurchaseProof|null} */
+  proof() {
+    if (process.argv.includes('--dev-pro') || process.env.SCREENTIME_DEV_PRO === '1')
+      return process.mas ? null : { store: 'dev' };
+    const id = this.options.transactionId();
+    return /^\d+$/.test(id) ? { store: 'apple', transactionId: id } : null;
   }
 
   view() {

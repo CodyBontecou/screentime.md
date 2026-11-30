@@ -2,6 +2,7 @@ import { createHash, randomBytes, webcrypto } from 'node:crypto';
 import { cp, mkdir, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  CloudError,
   cloudBase,
   cloudClient,
   cloudKeys,
@@ -16,6 +17,7 @@ import {
   parseRecoveryKey,
   recoveryKey,
   removeOwn,
+  renewing,
   runMirror,
   sealPairing,
 } from '../shared/core/cloud.js';
@@ -67,6 +69,7 @@ export class Cloud {
    *   base?:string,
    *   ownId:()=>string,
    *   pro:()=>boolean,
+   *   proof:()=>import('../shared/core/cloud.js').PurchaseProof|null,
    *   settings:()=>CloudSettings,
    *   save:(change:(c:CloudSettings)=>void)=>Promise<void>,
    *   safe:SafeStorage|null,
@@ -118,6 +121,9 @@ export class Cloud {
     return cloudKeys(nodeCrypto, key);
   }
 
+  /** Proof for renewing the group's Pro on the server. */
+  renewal = async () => this.options.proof();
+
   requirePro() {
     if (!this.options.pro()) throw new Error('screentime.md Cloud is part of Pro.');
   }
@@ -144,9 +150,20 @@ export class Cloud {
     await this.use(key, history);
   }
 
-  /** @param {Uint8Array} key @param {string} history */
+  /** Starting a group sends proof of Pro, which the server checks with the App Store.
+   * @param {Uint8Array} key @param {string} history */
   async use(key, history) {
-    await cloudClient(fetchBytes, this.base, await cloudKeys(nodeCrypto, key)).join();
+    try {
+      await cloudClient(fetchBytes, this.base, await cloudKeys(nodeCrypto, key)).join(
+        this.options.proof(),
+      );
+    } catch (error) {
+      if (error instanceof CloudError && error.status === 402 && !this.options.proof())
+        throw new Error(
+          'screentime.md Cloud needs your App Store purchase. Choose Restore purchases, then try again.',
+        );
+      throw error;
+    }
     await rm(this.mirrorDir, { recursive: true, force: true });
     const own = join(this.mirrorDir, syncRoot, 'devices', this.options.ownId());
     await mkdir(own, { recursive: true });
@@ -170,9 +187,9 @@ export class Cloud {
     const key = this.syncKey();
     if (!key) throw new Error('Cloud sync lost its key on this Mac. Join again with a code.');
     const code = newPairingCode(nodeCrypto);
-    await cloudClient(fetchBytes, this.base, await this.keys()).offer(
-      await sealPairing(nodeCrypto, code, key),
-    );
+    const client = cloudClient(fetchBytes, this.base, await this.keys());
+    const pairing = await sealPairing(nodeCrypto, code, key);
+    await renewing(client, this.renewal, () => client.offer(pairing));
     return { code, expiresAt: Date.now() + pairingMinutes * 60000 };
   }
 
@@ -194,18 +211,22 @@ export class Cloud {
       const keys = await this.keys();
       const root = join(this.mirrorDir, syncRoot);
       const ownId = this.options.ownId();
-      const out = await runMirror({
-        crypto: nodeCrypto,
-        keys,
-        cloud: cloudClient(fetchBytes, this.base, keys).files,
-        folder: {
-          own: () => ownFiles(root, ownId),
-          write: (path, text) => writeAtomic(join(root, path), text),
-          remove: (path) => rm(join(root, path), { force: true }),
-        },
-        ownId,
-        index: await this.index(),
-      });
+      const client = cloudClient(fetchBytes, this.base, keys);
+      const index = await this.index();
+      const out = await renewing(client, this.renewal, () =>
+        runMirror({
+          crypto: nodeCrypto,
+          keys,
+          cloud: client.files,
+          folder: {
+            own: () => ownFiles(root, ownId),
+            write: (path, text) => writeAtomic(join(root, path), text),
+            remove: (path) => rm(join(root, path), { force: true }),
+          },
+          ownId,
+          index,
+        }),
+      );
       await writeAtomic(this.indexFile, JSON.stringify(out.index));
       await this.options.save((c) => {
         c.lastAt = Date.now();

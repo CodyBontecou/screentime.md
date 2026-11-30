@@ -46,9 +46,10 @@ await mkdir(join(root, 'data-cloud'), { recursive: true });
 const syncKey = await c.sha256(c.encode('screentime.md desktop-cloud-join test key'));
 const keys = await cloud.cloudKeys(c, syncKey);
 const client = cloud.cloudClient((url, init) => fetch(url, init), base, keys);
-await client.join();
+// A test proof: only a local server started with ALLOW_DEV_PROOF=1 accepts it.
+await client.join({ store: 'dev' });
 await client.destroy();
-await client.join();
+await client.join({ store: 'dev' });
 
 const now = new Date();
 const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;

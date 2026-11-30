@@ -14,7 +14,8 @@ import { dirname, join } from 'node:path';
  *   browsers:PairedBrowser[],
  *   names:{aliases:Record<string,string>,updatedAt:string,times?:Record<string,string>},
  *   nudges:{weekly:boolean,weeklySent:string|null,goals:import('../shared/core/insights.js').Goals,goalSent:string[]},
- *   entitlement:import('../shared/core/plans.js').Entitlement
+ *   entitlement:import('../shared/core/plans.js').Entitlement,
+ *   purchase:{transactionId:string}
  * }} DesktopSettings */
 
 let writes = 0;
@@ -95,6 +96,8 @@ export function defaultDesktopSettings(id, name) {
       goalSent: [],
     },
     entitlement: { pro: false, plan: null, expiresAt: null, trialEndsAt: null, checkedAt: 0 },
+    // The App Store transaction behind Pro: screentime.md Cloud's server checks it with Apple.
+    purchase: { transactionId: '' },
   };
 }
 

@@ -13,5 +13,12 @@
     },
   ],
   "r2_buckets": [{ "binding": "BLOBS", "bucket_name": "screentime-md-cloud" }],
+  // Per IP and kind of request (group creation, pairing claims, purchase checks).
+  "ratelimits": [
+    { "name": "RATE", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
+  ],
+  // Secrets (`wrangler secret put`): PURCHASE_SECRET (random; keys the purchase hashes),
+  // APPLE_ISSUER_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY (App Store Connect In-App Purchase key),
+  // GOOGLE_SERVICE_ACCOUNT (the service account's JSON key). See docs/cloud-sync.md.
   "observability": { "enabled": true },
 }

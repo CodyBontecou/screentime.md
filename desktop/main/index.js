@@ -115,6 +115,7 @@ const cloud = new Cloud({
   ...(cloudBase ? { base: cloudBase } : {}),
   ownId: () => settings().device.id,
   pro: () => settings().entitlement.pro,
+  proof: () => purchases.proof(),
   settings: () => settings().sync.cloud,
   save: async (change) => void (await store.update((s) => change(s.sync.cloud))),
   // Test runs (`--cloud-base`) keep the key in the data folder, without Keychain prompts.
@@ -211,6 +212,10 @@ const purchases = new Purchases({
   save: async (e) => {
     await store.update((s) => void (s.entitlement = e));
   },
+  saveTransaction: async (id) => {
+    await store.update((s) => void (s.purchase.transactionId = id));
+  },
+  transactionId: () => settings().purchase.transactionId,
   changed: () => notifyWindow(),
 });
 

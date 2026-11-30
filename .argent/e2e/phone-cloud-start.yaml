@@ -3,8 +3,10 @@
 #
 # Prerequisites, before every run:
 #   1. A LOCAL sync server: in cloud/, `wrangler d1 execute screentime-md-cloud --local
-#      --file=schema.sql` once, then `wrangler dev --local --port 8797 --ip 0.0.0.0` (the phone
+#      --file=schema.sql` (once, and after schema changes), then
+#      `wrangler dev --local --port 8797 --ip 0.0.0.0 --var ALLOW_DEV_PROOF:1` (the phone
 #      reaches it as http://Mac-mini.local:8797 on the same LAN).
+#      ALLOW_DEV_PROOF lets the test proof (--dev-pro, EXPO_PUBLIC_DEV_PRO) start a group.
 #   2. A Debug device build (not sample mode: sample builds turn sync off) with onboarding done,
 #      cloud sync off, and Metro started with
 #      `EXPO_PUBLIC_DEV_PRO=1 EXPO_PUBLIC_CLOUD_BASE=http://Mac-mini.local:8797 npx expo start`

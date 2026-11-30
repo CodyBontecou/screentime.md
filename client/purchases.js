@@ -10,7 +10,8 @@ import { copy } from './platform.js';
 /** @typedef {{id:PlanId,price:string,trial:boolean,offerToken:string|null,available:boolean}} Offer */
 
 /** All payments go through StoreKit or Google Play. Entitlement is checked on the phone; there
- * is no account or server. */
+ * is no account. Only screentime.md Cloud asks its server to confirm a purchase with the store
+ * (purchaseProof). */
 async function iap() {
   if (Platform.OS !== 'ios' && Platform.OS !== 'android')
     throw new Error('Purchases need the iOS or Android app.');
@@ -227,6 +228,26 @@ export async function restore() {
   const store = await connect();
   if (Platform.OS === 'ios') await store.syncIOS().catch(() => {});
   return refreshEntitlement();
+}
+
+/** Proof of the Pro purchase for screentime.md Cloud: the server checks it with the App Store or
+ * Google Play. Null without one. QA builds with EXPO_PUBLIC_DEV_PRO send a test proof that only
+ * a local server accepts.
+ * @returns {Promise<import('../core/cloud.js').PurchaseProof|null>} */
+export async function purchaseProof() {
+  if (devPro) return { store: 'dev' };
+  if (sampleMode) return null;
+  const store = await connect();
+  const owned = (await store.getAvailablePurchases()).filter((p) => planFor(p.productId));
+  const p = owned.find((x) => x.productId === productIds.lifetime) ?? owned[0];
+  if (!p) return null;
+  if (Platform.OS === 'ios') {
+    const ios = /** @type {{originalTransactionIdentifierIOS?:string|null}} */ (p);
+    return { store: 'apple', transactionId: ios.originalTransactionIdentifierIOS ?? p.id };
+  }
+  return p.purchaseToken
+    ? { store: 'google', productId: p.productId, purchaseToken: p.purchaseToken }
+    : null;
 }
 
 export async function manageSubscriptions() {

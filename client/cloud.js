@@ -3,7 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import { fetch as expoFetch } from 'expo/fetch';
 import { Directory, File, Paths } from 'expo-file-system';
 import { getJSON, setJSON } from './db.js';
-import { currentEntitlement } from './purchases.js';
+import { currentEntitlement, purchaseProof } from './purchases.js';
 import { devCloudBase } from './env.js';
 import { syncState } from './sync-state.js';
 import {
@@ -22,6 +22,7 @@ import {
   parseRecoveryKey,
   recoveryKey,
   removeOwn,
+  renewing,
   runMirror,
   sealPairing,
 } from '../core/cloud.js';
@@ -107,10 +108,14 @@ async function requirePro() {
   if (!(await currentEntitlement()).pro) throw new Error('screentime.md Cloud is part of Pro.');
 }
 
-/** Store the key after the server knows the group, and start from an empty mirror.
+/** The purchase for the server, or null when the store can't say right now. */
+const proof = () => purchaseProof().catch(() => null);
+
+/** Store the key after the server knows the group, and start from an empty mirror. Starting a
+ * group sends proof of Pro, which the server checks with the store.
  * @param {Uint8Array} key */
 async function use(key) {
-  await cloudClient(fetchBytes, base, await cloudKeys(expoCrypto, key)).join();
+  await cloudClient(fetchBytes, base, await cloudKeys(expoCrypto, key)).join(await proof());
   await SecureStore.setItemAsync(keyName, base32(key), {
     keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
   });
@@ -146,9 +151,9 @@ export async function linkDevice() {
   await requirePro();
   const key = await syncKey();
   const code = newPairingCode(expoCrypto);
-  await cloudClient(fetchBytes, base, await cloudKeys(expoCrypto, key)).offer(
-    await sealPairing(expoCrypto, code, key),
-  );
+  const client = cloudClient(fetchBytes, base, await cloudKeys(expoCrypto, key));
+  const pairing = await sealPairing(expoCrypto, code, key);
+  await renewing(client, proof, () => client.offer(pairing));
   return { code, expiresAt: Date.now() + pairingMinutes * 60000 };
 }
 
@@ -199,21 +204,24 @@ async function pass() {
     const keys = await cloudKeys(expoCrypto, await syncKey());
     const root = new Directory(cloudDirectory(), syncRoot);
     root.create({ intermediates: true, idempotent: true });
-    const out = await runMirror({
-      crypto: expoCrypto,
-      keys,
-      cloud: cloudClient(fetchBytes, base, keys).files,
-      folder: {
-        own: () => ownFiles(root, ownId),
-        write: async (path, text) => fileAt(root, path).write(text),
-        remove: async (path) => {
-          const f = fileAt(root, path);
-          if (f.exists) f.delete();
+    const client = cloudClient(fetchBytes, base, keys);
+    const mirror = () =>
+      runMirror({
+        crypto: expoCrypto,
+        keys,
+        cloud: client.files,
+        folder: {
+          own: () => ownFiles(root, ownId),
+          write: async (path, text) => fileAt(root, path).write(text),
+          remove: async (path) => {
+            const f = fileAt(root, path);
+            if (f.exists) f.delete();
+          },
         },
-      },
-      ownId,
-      index: parseIndex(getJSON(indexName, null)),
-    });
+        ownId,
+        index: parseIndex(getJSON(indexName, null)),
+      });
+    const out = await renewing(client, proof, mirror);
     setJSON(indexName, out.index);
     saveStatus({
       lastAt: Date.now(),

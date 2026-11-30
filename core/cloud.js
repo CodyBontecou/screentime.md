@@ -36,6 +36,10 @@
  *   remove:(path:string)=>Promise<void>,
  * }} MirrorFolder */
 /** @typedef {{pushed:number,pulled:number,removed:number,failed:number}} MirrorResult */
+/** Proof of a Pro purchase, checked by the server with the store that sold it. Apple: any
+ * transaction id of the purchase. Google: the purchase token. `dev` works only on a local test
+ * server.
+ * @typedef {{store:'apple',transactionId:string}|{store:'google',productId:string,purchaseToken:string}|{store:'dev'}} PurchaseProof */
 /** Minimal fetch, so core needs no environment types.
  * @typedef {(url:string,init:{method:string,headers:Record<string,string>,body?:Uint8Array|string})=>Promise<{ok:boolean,status:number,json:()=>Promise<unknown>,arrayBuffer:()=>Promise<ArrayBuffer>}>} FetchLike */
 
@@ -398,13 +402,18 @@ export function cloudClient(fetch, base, keys) {
   };
   const json = { 'content-type': 'application/json' };
   return {
-    /** Create the group, or confirm it exists with this key. */
-    async join() {
+    /** Create the group, or confirm it exists with this key. Creating one takes proof of Pro;
+     * joining an existing group doesn't. @param {PurchaseProof|null} [proof] */
+    async join(proof) {
       await call('POST', '/v1/groups', {
-        body: JSON.stringify({ group: keys.group, token: keys.token }),
+        body: JSON.stringify({ group: keys.group, token: keys.token, proof: proof ?? null }),
         headers: json,
         auth: false,
       });
+    },
+    /** Renew the group's Pro with a current purchase. @param {PurchaseProof} proof */
+    async prove(proof) {
+      await call('POST', '/v1/group/proof', { body: JSON.stringify({ proof }), headers: json });
     },
     /** @type {CloudFiles} */
     files: {
@@ -449,6 +458,25 @@ export async function joinWithCode(c, fetch, base, code) {
   const body = /** @type {{blob?:unknown}} */ (await res.json());
   if (typeof body.blob !== 'string') throw new Error('Invalid pairing code.');
   return openPairing(c, code, body.blob);
+}
+
+/** Run `fn`; when the server answers that the group's Pro has lapsed (402), renew it with a
+ * current purchase and run `fn` once more.
+ * @template T
+ * @param {{prove:(proof:PurchaseProof)=>Promise<void>}} client
+ * @param {()=>Promise<PurchaseProof|null>} proof
+ * @param {()=>Promise<T>} fn
+ * @returns {Promise<T>} */
+export async function renewing(client, proof, fn) {
+  try {
+    return await fn();
+  } catch (error) {
+    if (!(error instanceof CloudError) || error.status !== 402) throw error;
+    const current = await proof();
+    if (!current) throw error;
+    await client.prove(current);
+    return fn();
+  }
 }
 
 export class CloudError extends Error {

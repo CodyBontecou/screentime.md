@@ -1,13 +1,20 @@
 -- screentime.md Cloud (cloud/worker.js). Apply with:
 --   npx wrangler d1 execute screentime-md-cloud --remote --file=schema.sql
+-- A database made before groups had paid_until and purchase (2026-11-30) needs once:
+--   alter table groups add column paid_until integer;
+--   alter table groups add column purchase text not null default '';
+--   create index groups_by_purchase on groups (purchase);
 create table if not exists groups (
   id text primary key,          -- derived from the sync key; says nothing about the user
   auth_hash text not null,      -- sha256 of the auth token derived from the sync key
   seq integer not null,         -- bumped on every change; file versions and list cursors
   bytes integer not null,
   files integer not null,
-  created_at integer not null
+  created_at integer not null,
+  paid_until integer,           -- when the purchase behind the group ends; null: it doesn't
+  purchase text not null default ''  -- keyed hash of the purchase id, to cap groups per purchase
 );
+create index if not exists groups_by_purchase on groups (purchase);
 create table if not exists files (
   group_id text not null,
   hid text not null,            -- HMAC of the path under a key the server never sees

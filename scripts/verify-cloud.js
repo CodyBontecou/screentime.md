@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, createHmac, randomBytes, webcrypto } from 'node:crypto';
+import { createHash, createHmac, generateKeyPairSync, randomBytes, webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import {
@@ -18,10 +18,12 @@ import {
   pathOwner,
   recoveryKey,
   removeOwn,
+  renewing,
   runMirror,
   sealFile,
   sealPairing,
 } from '../core/cloud.js';
+import { productIds } from '../core/plans.js';
 import worker from '../cloud/worker.js';
 
 /** End-to-end check of screentime.md Cloud: core/cloud.js against the real cloud/worker.js,
@@ -109,7 +111,10 @@ const statement = (sql, values = []) => ({
 });
 /** @type {Map<string,ArrayBuffer>} */
 const blobs = new Map();
+/** @type {Record<string,any>} */
 const env = {
+  // Test proofs (`{store:'dev'}`) are accepted only where this is set: local test servers.
+  ALLOW_DEV_PROOF: '1',
   DB: {
     prepare: (/** @type {string} */ sql) => statement(sql),
     async batch(/** @type {any[]} */ list) {
@@ -186,12 +191,14 @@ const macDay = JSON.stringify({ device: 'mac-1', minutes: 42 });
 mac.files.set('devices/mac-1/2026-11-26.json', macDay);
 mac.files.set('settings/mac-1.json', '{"aliases":{}}');
 
+const dev = /** @type {const} */ ({ store: 'dev' });
 const client = cloudClient(fetch, base, keys);
 await assert.rejects(client.files.list(0), /no longer in the sync group/, 'Unknown group is 401');
-await client.join();
+await assert.rejects(client.join(), /part of Pro/, 'Starting a group takes a purchase');
+await client.join(dev);
 await client.join();
 await assert.rejects(
-  cloudClient(fetch, base, { ...keys, token: other.token }).join(),
+  cloudClient(fetch, base, { ...keys, token: other.token }).join(dev),
   /Taken|409/,
   'A group id cannot be taken over with another token',
 );
@@ -238,5 +245,314 @@ await client.destroy();
 assert.equal(blobs.size, 0);
 assert.equal(sqlite.prepare('select count(*) as n from files').get()?.n, 0);
 await assert.rejects(client.files.list(0), /no longer in the sync group/);
+
+// Purchases -----------------------------------------------------------------------------------
+// The real store checks (cloud/stores.js) against stand-ins for the App Store Server API and the
+// Play Developer API, with keys made here.
+
+/** @param {string|Uint8Array} v */
+const b64url = (v) => Buffer.from(v).toString('base64url');
+/** An unsigned JWS like the ones the stores return. @param {object} payload */
+const jws = (payload) => `${b64url('{"alg":"ES256"}')}.${b64url(JSON.stringify(payload))}.sig`;
+/** @param {string} token */
+const jwtParts = (token) => {
+  const [h, p, sig] = token.split('.');
+  return {
+    header: JSON.parse(Buffer.from(String(h), 'base64url').toString()),
+    payload: JSON.parse(Buffer.from(String(p), 'base64url').toString()),
+    input: `${h}.${p}`,
+    sig: Buffer.from(String(sig), 'base64url'),
+  };
+};
+
+const apple = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+const google = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const now = Date.now();
+const day = 86400000;
+/** Transactions the App Store stand-in knows, by id; `sandbox` ones only in the sandbox. */
+/** @type {Record<string,{tx:Record<string,unknown>,sandbox?:boolean,renewals?:Record<string,unknown>[],status?:number}>} */
+const appleTx = {
+  1000: { tx: { productId: productIds.lifetime, originalTransactionId: '1000' } },
+  2000: {
+    tx: { productId: productIds.yearly, originalTransactionId: '2000', expiresDate: now - day },
+    renewals: [{ productId: productIds.yearly, expiresDate: now + 300 * day }],
+  },
+  3000: {
+    tx: { productId: productIds.weekly, originalTransactionId: '3000', expiresDate: now - day },
+    renewals: [{ productId: productIds.weekly, expiresDate: now - 2 * day }],
+  },
+  4000: { tx: { productId: productIds.lifetime, originalTransactionId: '4000' }, sandbox: true },
+  5000: {
+    tx: { productId: productIds.lifetime, originalTransactionId: '5000', revocationDate: now },
+  },
+  6000: { tx: { productId: 'com.other.app.pro', originalTransactionId: '6000' } },
+};
+/** @type {Record<string,{kind:'sub'|'product',body:Record<string,unknown>}>} */
+const playTokens = {
+  'token-sub-active-1': {
+    kind: 'sub',
+    body: {
+      subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE',
+      latestOrderId: 'GPA.1111-2222-3333-44444..3',
+      lineItems: [
+        { productId: productIds.yearly, expiryTime: new Date(now + 100 * day).toISOString() },
+      ],
+    },
+  },
+  'token-sub-expired-1': {
+    kind: 'sub',
+    body: {
+      subscriptionState: 'SUBSCRIPTION_STATE_EXPIRED',
+      latestOrderId: 'GPA.5555-6666-7777-88888',
+      lineItems: [{ productId: productIds.yearly, expiryTime: new Date(now - day).toISOString() }],
+    },
+  },
+  'token-lifetime-1': {
+    kind: 'product',
+    body: { purchaseState: 0, orderId: 'GPA.9999-0000-1111-22222' },
+  },
+};
+/** @type {string[]} */
+const storeCalls = [];
+/** @param {unknown} body @param {number} [status] */
+const reply = (body, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+env.storeFetch = async (/** @type {string} */ url, /** @type {RequestInit} */ init = {}) => {
+  storeCalls.push(url);
+  const auth = String(new Headers(init.headers).get('authorization') ?? '').replace('Bearer ', '');
+  const u = new URL(url);
+  if (u.hostname.startsWith('api.storekit')) {
+    // The request is signed with the In-App Purchase key, for this app.
+    const t = jwtParts(auth);
+    assert.equal(t.header.alg, 'ES256');
+    assert.equal(t.header.kid, 'KEYID12345');
+    assert.equal(t.payload.iss, 'issuer-uuid');
+    assert.equal(t.payload.aud, 'appstoreconnect-v1');
+    assert.equal(t.payload.bid, 'tech.isolated.screentime');
+    const verifier = await subtle.importKey(
+      'spki',
+      apple.publicKey.export({ type: 'spki', format: 'der' }),
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify'],
+    );
+    assert.ok(
+      await subtle.verify(
+        { name: 'ECDSA', hash: 'SHA-256' },
+        verifier,
+        t.sig,
+        Buffer.from(t.input),
+      ),
+      'The App Store request is signed with the key',
+    );
+    const sandbox = u.hostname.includes('sandbox');
+    const m = /^\/inApps\/v1\/(transactions|subscriptions)\/(\d+)$/.exec(u.pathname);
+    const known = m ? appleTx[Number(m[2])] : undefined;
+    if (!m || !known || !!known.sandbox !== sandbox) return reply({ errorCode: 4040010 }, 404);
+    const tx = { bundleId: 'tech.isolated.screentime', ...known.tx };
+    if (m[1] === 'transactions') return reply({ signedTransactionInfo: jws(tx) });
+    return reply({
+      data: [
+        {
+          lastTransactions: (known.renewals ?? []).map((r) => ({
+            status: known.status ?? 1,
+            signedTransactionInfo: jws({ ...tx, ...r }),
+          })),
+        },
+      ],
+    });
+  }
+  if (u.hostname === 'oauth2.googleapis.com') {
+    const form = new URLSearchParams(String(init.body));
+    assert.equal(form.get('grant_type'), 'urn:ietf:params:oauth:grant-type:jwt-bearer');
+    const t = jwtParts(String(form.get('assertion')));
+    assert.equal(t.payload.iss, 'play@screentime-qa.iam.gserviceaccount.com');
+    assert.equal(t.payload.scope, 'https://www.googleapis.com/auth/androidpublisher');
+    const verifier = await subtle.importKey(
+      'spki',
+      google.publicKey.export({ type: 'spki', format: 'der' }),
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['verify'],
+    );
+    assert.ok(
+      await subtle.verify('RSASSA-PKCS1-v1_5', verifier, t.sig, Buffer.from(t.input)),
+      'The Google sign-in assertion is signed with the service account key',
+    );
+    return reply({ access_token: 'play-access', expires_in: 3600 });
+  }
+  if (u.hostname === 'androidpublisher.googleapis.com') {
+    assert.equal(auth, 'play-access');
+    const m =
+      /\/applications\/tech\.isolated\.screentime\/purchases\/(?:subscriptionsv2|products\/[\w.]+)\/tokens\/([\w.-]+)$/.exec(
+        u.pathname,
+      );
+    const known = m ? playTokens[String(m[1])] : undefined;
+    if (!known || (known.kind === 'sub') !== u.pathname.includes('subscriptionsv2'))
+      return reply({ error: { code: 400 } }, 400);
+    return reply(known.body);
+  }
+  throw new Error(`Unexpected store call ${url}`);
+};
+
+/** A fresh group's client. */
+async function freshGroup() {
+  return cloudClient(fetch, base, await cloudKeys(c, newSyncKey(c)));
+}
+/** @param {string} id */
+const applePurchase = (id) => ({ store: /** @type {const} */ ('apple'), transactionId: id });
+
+// Without the server's secrets a real purchase can't be checked.
+await assert.rejects((await freshGroup()).join(applePurchase('1000')), /not set up/);
+env.APPLE_ISSUER_ID = 'issuer-uuid';
+env.APPLE_KEY_ID = 'KEYID12345';
+// As `wrangler secret put` stores a pasted .p8 file.
+env.APPLE_PRIVATE_KEY = String(apple.privateKey.export({ type: 'pkcs8', format: 'pem' }));
+env.GOOGLE_SERVICE_ACCOUNT = JSON.stringify({
+  type: 'service_account',
+  client_email: 'play@screentime-qa.iam.gserviceaccount.com',
+  private_key: google.privateKey.export({ type: 'pkcs8', format: 'pem' }),
+});
+await assert.rejects(
+  (await freshGroup()).join(applePurchase('1000')),
+  /not set up/,
+  'Needs PURCHASE_SECRET',
+);
+env.PURCHASE_SECRET = 'test-secret-for-purchase-hashes';
+delete env.ALLOW_DEV_PROOF;
+await assert.rejects(
+  (await freshGroup()).join(dev),
+  /part of Pro/,
+  'Test proofs only on test servers',
+);
+await assert.rejects(
+  (await freshGroup()).join(/** @type {any} */ ({ store: 'apple', transactionId: '12; drop' })),
+  /part of Pro/,
+);
+
+// Apple: lifetime, a renewed subscription (an old transaction id still finds the renewal), a
+// sandbox purchase; not an ended subscription, a refund or another app's purchase.
+await (await freshGroup()).join(applePurchase('1000'));
+const yearly = await freshGroup();
+await yearly.join(applePurchase('2000'));
+await (await freshGroup()).join(applePurchase('4000'));
+assert.ok(
+  storeCalls.some((u) => u.includes('sandbox') && u.endsWith('/4000')),
+  'Sandbox fallback',
+);
+await assert.rejects((await freshGroup()).join(applePurchase('3000')), /subscription has ended/);
+await assert.rejects((await freshGroup()).join(applePurchase('5000')), /refunded/);
+await assert.rejects((await freshGroup()).join(applePurchase('6000')), /not screentime\.md Pro/);
+await assert.rejects((await freshGroup()).join(applePurchase('7777')), /does not know/);
+
+// Google: an active subscription and a lifetime purchase; not an expired one.
+/** @param {string} token @param {string} productId */
+const play = (token, productId) => ({
+  store: /** @type {const} */ ('google'),
+  productId,
+  purchaseToken: token,
+});
+await (await freshGroup()).join(play('token-sub-active-1', productIds.yearly));
+await (await freshGroup()).join(play('token-lifetime-1', productIds.lifetime));
+await assert.rejects(
+  (await freshGroup()).join(play('token-sub-expired-1', productIds.yearly)),
+  /subscription has ended/,
+);
+await assert.rejects(
+  (await freshGroup()).join(play('token-unknown-1', productIds.yearly)),
+  /does not know/,
+);
+
+// The server keeps when Pro ends and a keyed hash, never the purchase id itself.
+const groupRows = JSON.stringify(sqlite.prepare('select * from groups').all());
+for (const raw of ['1000', '2000', 'GPA.', 'token-'])
+  assert.ok(!groupRows.includes(`"${raw}`) && !groupRows.includes(raw + '"'), `No ${raw} stored`);
+assert.equal(
+  sqlite.prepare('select count(distinct purchase) as n from groups where purchase != ?').get('dev')
+    ?.n,
+  5,
+);
+
+// Three groups per purchase; a renewed Google subscription (order id `..N`) is the same purchase.
+const third = await freshGroup();
+await third.join(applePurchase('1000'));
+await (await freshGroup()).join(applePurchase('1000'));
+await assert.rejects((await freshGroup()).join(applePurchase('1000')), /already has 3 sync groups/);
+await third.destroy();
+await (await freshGroup()).join(applePurchase('1000'));
+playTokens['token-sub-renewed-2'] = {
+  kind: 'sub',
+  body: { ...playTokens['token-sub-active-1']?.body, latestOrderId: 'GPA.1111-2222-3333-44444..4' },
+};
+await (await freshGroup()).join(play('token-sub-renewed-2', productIds.yearly));
+await (await freshGroup()).join(play('token-sub-renewed-2', productIds.yearly));
+await assert.rejects(
+  (await freshGroup()).join(play('token-sub-active-1', productIds.yearly)),
+  /already has 3/,
+  'Renewals of one subscription share the cap',
+);
+
+// Joining an existing group needs no purchase.
+const yearlyKeys = await cloudKeys(c, newSyncKey(c));
+const owner = cloudClient(fetch, base, yearlyKeys);
+await owner.join(applePurchase('2000'));
+await cloudClient(fetch, base, yearlyKeys).join(null);
+
+// After Pro ends (plus 3 days' grace), uploads and pairings stop; reading still works. A device
+// renews with a current purchase and carries on.
+const lapsedDevice = device('mac-9');
+lapsedDevice.files.set('devices/mac-9/2026-11-30.json', '{"m":1}');
+/** @param {number} until */
+const setPaid = (until) =>
+  sqlite.prepare('update groups set paid_until = ? where id = ?').run(until, yearlyKeys.group);
+setPaid(now - 2 * day);
+assert.equal((await pass(lapsedDevice, yearlyKeys)).pushed, 1, 'Within the grace period');
+setPaid(now - 4 * day);
+lapsedDevice.files.set('devices/mac-9/2026-11-30.json', '{"m":2}');
+await assert.rejects(pass(lapsedDevice, yearlyKeys), /Pro has ended/);
+await assert.rejects(
+  owner.offer(await sealPairing(c, newPairingCode(c), newSyncKey(c))),
+  /Pro has ended/,
+);
+assert.equal((await owner.files.list(0)).files.length, 1, 'Reading works after Pro ends');
+let asked = 0;
+const renewed = await renewing(
+  owner,
+  async () => (asked++, applePurchase('2000')),
+  () => pass(lapsedDevice, yearlyKeys),
+);
+assert.equal(renewed.pushed, 1);
+assert.equal(asked, 1, 'Renewed once, then the upload went through');
+const paidUntil = sqlite
+  .prepare('select paid_until from groups where id = ?')
+  .get(yearlyKeys.group);
+assert.equal(paidUntil?.paid_until, now + 300 * day, 'Paid until the renewal ends');
+setPaid(now - 4 * day);
+lapsedDevice.files.set('devices/mac-9/2026-11-30.json', '{"m":3}');
+await assert.rejects(
+  renewing(
+    owner,
+    async () => applePurchase('3000'),
+    () => pass(lapsedDevice, { ...yearlyKeys }),
+  ),
+  /subscription has ended/,
+  'An ended subscription cannot renew',
+);
+await assert.rejects(
+  renewing(
+    owner,
+    async () => null,
+    () => owner.offer({ id: 'x', blob: 'X' }),
+  ),
+  /Pro has ended/,
+);
+
+// Rate limits on group creation and pairing claims.
+env.RATE = { limit: async () => ({ success: false }) };
+await assert.rejects((await freshGroup()).join(applePurchase('4000')), /Too many requests/);
+await assert.rejects(joinWithCode(c, fetch, base, newPairingCode(c)), /429/);
+await cloudClient(fetch, base, yearlyKeys).join(null);
+delete env.RATE;
 
 console.log('cloud sync verified');

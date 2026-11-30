@@ -4,7 +4,9 @@
 #
 # Prerequisites, before EVERY run:
 #   1. A LOCAL sync server: in cloud/, `wrangler d1 execute screentime-md-cloud --local
-#      --file=schema.sql` once, then `wrangler dev --local --port 8797 --ip 127.0.0.1`.
+#      --file=schema.sql` (once, and after schema changes), then
+#      `wrangler dev --local --port 8797 --ip 127.0.0.1 --var ALLOW_DEV_PROOF:1`.
+#      ALLOW_DEV_PROOF lets the test proof (--dev-pro, EXPO_PUBLIC_DEV_PRO) start a group.
 #   2. From desktop/: `node .argent/e2e/seed-cloud-qa.mjs <qa root>`. It resets
 #      <qa root>/data-cloud and recreates the QA group (fixed test-only key, the recovery key typed
 #      below) holding a synthetic "QA Cloud iPhone".
