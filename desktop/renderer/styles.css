@@ -141,9 +141,8 @@ select {
 .mark {
   width: 28px;
   height: 28px;
-  border-radius: 8px;
-  background: var(--inverse);
-  color: var(--inverse-text);
+  border-radius: 7px;
+  background: #171717;
   display: inline-flex;
   align-items: center;
   justify-content: center;

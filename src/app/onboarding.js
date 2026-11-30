@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, AppState, Platform, Pressable, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import Svg, { Rect } from 'react-native-svg';
 import {
   Badge,
   Banner,
@@ -118,22 +119,40 @@ function Heading({ children, body }) {
   );
 }
 
+/** Hourly minutes drawn in the app icon (assets/icon/icon.svg); null = an hour with no records. */
+const ICON_BARS = [null, null, null, 43, 287, 165, 308, 179, 222, 430, 480, 129];
+
+/** The app icon, drawn from the same bars as assets/icon/icon.svg.
+ * @param {{size:number}} props */
+function AppMark({ size }) {
+  return (
+    <View
+      style={{ width: size, height: size, borderRadius: size * 0.225, overflow: 'hidden' }}
+      accessible={false}
+    >
+      <Svg width={size} height={size} viewBox="0 0 1024 1024">
+        <Rect width={1024} height={1024} fill="#171717" />
+        {ICON_BARS.map((h, i) => (
+          <Rect
+            key={i}
+            x={158 + 60 * i}
+            y={h === null ? 740 : 760 - h}
+            width={48}
+            height={h ?? 20}
+            rx={h === null ? 10 : 12}
+            fill={h === null ? '#3d3d3d' : i === 10 ? '#5aa2ff' : '#006bff'}
+          />
+        ))}
+      </Svg>
+    </View>
+  );
+}
+
 /** @param {{onNext:()=>void}} props */
 function Welcome({ onNext }) {
   return (
     <View style={{ gap: 26, paddingTop: 24 }}>
-      <View
-        style={{
-          width: 56,
-          height: 56,
-          borderRadius: 14,
-          backgroundColor: color.ink,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Ionicons name="time-outline" size={28} color="#fff" />
-      </View>
+      <AppMark size={56} />
       <Heading body={copy.welcome}>Your screen time, written down every day</Heading>
       <View style={{ gap: 14 }}>
         <Point
