@@ -1,3 +1,28 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+  <!-- App names for usage rows: apps with a launcher entry are visible without QUERY_ALL_PACKAGES. -->
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.MAIN" />
+      <category android:name="android.intent.category.LAUNCHER" />
+    </intent>
+    <!-- Home screen apps, left out of usage like Screen Time does. -->
+    <intent>
+      <action android:name="android.intent.action.MAIN" />
+      <category android:name="android.intent.category.HOME" />
+    </intent>
+  </queries>
+  <application>
+    <receiver
+      android:name="md.screentime.usage.TodayWidgetProvider"
+      android:exported="false"
+      android:label="@string/screentime_widget_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/screentime_today_widget_info" />
+    </receiver>
+  </application>
 </manifest>

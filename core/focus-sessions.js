@@ -3,12 +3,18 @@ import { sorted } from './collections.js';
 /** @typedef {{kind:'focus',timeMs:number,identifier:string,name:string}|{kind:'pause'|'resume',timeMs:number,reason:string}} FocusEvent */
 /** @typedef {{identifier:string,name:string,startMs:number,endMs:number,durationMs:number,endReason:string,granularity:string}} FocusSession */
 
+/** Screens that are in front when nobody is using the computer: the lock screen / login window
+ * and the screen saver. They are never app use, whatever the idle state says. */
+export const notUse = new Set(['com.apple.loginwindow', 'com.apple.ScreenSaver.Engine']);
+
 /** Rebuild exact sessions from "what is in front" events.
  * `focus` starts a session for one identifier and closes the previous one. `pause`
  * (idle, sleep, lock, browser lost focus) closes the open session; `resume` reopens the last
  * focused identifier. Only one identifier is in front at a time, so sessions never overlap.
  * Sessions are clipped to [start, end); one still open at `end` closes with endReason "open".
- * Identifiers in `excluded` are recorded as "excluded" with no name.
+ * Identifiers in `excluded` are recorded as "excluded" with no name. The lock screen and screen
+ * saver (`notUse`) close the open session like a pause, and a later `resume` does not reopen
+ * anything until another app comes to the front.
  * @param {FocusEvent[]} events @param {number} start @param {number} end
  * @param {{granularity:string,excluded?:Set<string>,minMs?:number}} options
  * @returns {FocusSession[]} */
@@ -46,6 +52,11 @@ export function focusSessions(events, start, end, options) {
   for (const event of ordered) {
     if (event.kind === 'focus') {
       if (!event.identifier) continue;
+      if (notUse.has(event.identifier)) {
+        close(event.timeMs, 'lock');
+        last = null;
+        continue;
+      }
       const hidden = options.excluded?.has(event.identifier);
       const next = hidden
         ? { identifier: 'excluded', name: 'Excluded' }

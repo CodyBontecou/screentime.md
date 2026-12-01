@@ -1,7 +1,19 @@
 import { localDays } from '../shared/core/days.js';
 import { syncHealth } from '../shared/core/insights.js';
 import { displayName, unnamed } from '../shared/core/names.js';
-import { periodChange, periodSummary, sessionInsights } from '../shared/core/period.js';
+import {
+  deviceHours,
+  periodChange,
+  periodSummary,
+  sessionInsights,
+} from '../shared/core/period.js';
+import {
+  changePct,
+  overviewInsights,
+  peakHour,
+  sharePct,
+  shareSlices,
+} from '../shared/core/overview.js';
 import { formatMinutes, hourLabel } from '../shared/core/summary.js';
 
 /** @typedef {import('../shared/core/combined.js').CombinedDay} CombinedDay */
@@ -20,7 +32,130 @@ const platformLabel = /** @type {Record<string,string>} */ ({
   linux: 'Linux',
 });
 
-/** @typedef {{aliases?:Record<string,string>,synced?:Record<string,string>,downloading?:number,now?:number}} OverviewExtras */
+/** @typedef {{aliases?:Record<string,string>,synced?:Record<string,string>,downloading?:number,now?:number,previous?:CombinedDay|null,slots?:import('../shared/core/days.js').HourSlot[],previousSlots?:import('../shared/core/days.js').HourSlot[],sessions?:import('../shared/core/focus-sessions.js').FocusSession[],earlier?:CombinedDay[]}} OverviewExtras */
+
+/** Pie slices, formatted. @param {{name:string,identifier?:string|null,minutes:number}[]} list */
+const slicesView = (list) =>
+  shareSlices(list).map((s) => ({
+    name: s.name,
+    identifier: s.identifier,
+    slot: s.slot,
+    share: Math.round(s.share * 1000) / 1000,
+    pct: sharePct(s.share),
+    time: formatMinutes(s.minutes),
+  }));
+
+/** The time.md-style dashboard for one day and one device filter (`all` or a device key):
+ * minutes per clock hour (null = unknown), peak hour, the change against yesterday (by the
+ * same hour when the day is today), app shares, insights and the ranked breakdown.
+ * @param {CombinedDay} c @param {string} key @param {OverviewExtras} extras @param {string} ownId */
+export function dashboardView(c, key, extras, ownId) {
+  const slots = extras.slots ?? [];
+  const now = extras.now ?? Date.now();
+  /** @param {CombinedDay|null|undefined} day @param {import('../shared/core/days.js').HourSlot[]} daySlots */
+  const pick = (day, daySlots) => {
+    const devices = (day?.devices ?? []).filter(
+      (d) => !d.duplicate && (key === 'all' || d.key === key),
+    );
+    /** @type {(number|null)[]} */
+    const hours = Array(24).fill(null);
+    for (const d of devices)
+      deviceHours(d, daySlots).forEach((m, h) => {
+        if (m !== null) hours[h] = (hours[h] ?? 0) + m;
+      });
+    const minutes = devices.length ? devices.reduce((a, d) => a + d.minutes, 0) : null;
+    return { devices, hours, minutes };
+  };
+  const day = pick(c, slots);
+  const before = pick(extras.previous, extras.previousSlots ?? []);
+  const lastSlot = slots[slots.length - 1];
+  const today = !!lastSlot && now < lastSlot.end;
+  const nowHour = new Date(now).getHours();
+  /** @param {(number|null)[]} hours */
+  const upTo = (hours) => {
+    const known = hours.flatMap((m, h) => (h < nowHour && m !== null ? [m] : []));
+    return known.length ? known.reduce((a, m) => a + m, 0) : null;
+  };
+  const change = today
+    ? changePct(upTo(day.hours), upTo(before.hours))
+    : changePct(day.minutes, before.minutes);
+  const one = key === 'all' ? null : c.devices.find((d) => d.key === key);
+  const apps =
+    key === 'all'
+      ? c.apps.map((a) => ({ name: a.name, identifier: a.identifier, minutes: a.minutes }))
+      : (one?.apps?.apps ?? []).map((a) => ({
+          name: a.name,
+          identifier: a.identifier,
+          minutes: a.minutes,
+        }));
+  const categories =
+    key === 'all'
+      ? c.categories.map((x) => ({ name: x.name, minutes: x.minutes }))
+      : (one?.apps?.categories ?? []);
+  const hourly = day.hours.map((minutes, hour) => ({ hour, minutes }));
+  const peak = peakHour(hourly);
+  // Exact sessions exist for this Mac only; they feed the longest session and session lengths.
+  const own = key === 'all' || key === ownId;
+  const s = own && extras.sessions?.length ? sessionInsights(extras.sessions) : null;
+  /** @type {Map<string,number>} */
+  const sessionCounts = new Map();
+  if (key === ownId) for (const a of s?.byApp ?? []) sessionCounts.set(a.identifier, a.count);
+  const max = Math.max(0, ...day.hours.map((m) => m ?? 0));
+  const total = day.minutes ?? 0;
+  const ranked = apps.filter((a) => a.minutes >= 0.5);
+  // Earlier days of the week (not today), for the 7-day average.
+  const week = (extras.earlier ?? []).map((d) => pick(d, []).minutes);
+  return {
+    hours: day.hours.map((m, hour) => ({
+      hour,
+      minutes: m,
+      time: m === null ? null : formatMinutes(m),
+      level: m === null || !max ? 0 : Math.round((m / max) * 1000) / 1000,
+    })),
+    hourMax: formatMinutes(max),
+    peak: peak
+      ? {
+          label: `${hourLabel(peak.hour)}–${hourLabel((peak.hour + 1) % 24)}`,
+          time: formatMinutes(peak.minutes),
+        }
+      : null,
+    change,
+    changeLabel: today ? `vs yesterday by ${hourLabel(nowHour)}` : 'vs the day before',
+    yesterday: before.minutes === null ? null : formatMinutes(before.minutes),
+    weekAverage: (() => {
+      const known = week.flatMap((m) => (m !== null && m > 0 ? [m] : []));
+      return known.length ? formatMinutes(known.reduce((a, m) => a + m, 0) / known.length) : null;
+    })(),
+    topApp: ranked[0] ? { name: ranked[0].name, time: formatMinutes(ranked[0].minutes) } : null,
+    longest:
+      s?.longest && s.longest.durationMs >= 60000
+        ? { name: s.longest.name, time: formatMinutes(s.longest.durationMs / 60000) }
+        : null,
+    slices: slicesView(ranked),
+    insights: overviewInsights({
+      scope: 'day',
+      today,
+      minutes: day.minutes,
+      previousMinutes: before.minutes,
+      apps: ranked,
+      categories,
+      peakHour: peak?.hour ?? null,
+      peakHourMinutes: peak?.minutes ?? 0,
+      longest: s?.longest ? { name: s.longest.name, minutes: s.longest.durationMs / 60000 } : null,
+      lengths: s ? s.lengths.filter((b) => b.count > 0) : [],
+    }),
+    breakdown: ranked.map((a, i) => ({
+      rank: String(i + 1).padStart(2, '0'),
+      name: a.name,
+      identifier: a.identifier,
+      slot: i < 6 ? i : 'other',
+      time: formatMinutes(a.minutes),
+      pct: total ? `${((a.minutes / total) * 100).toFixed(1)}%` : '—',
+      share: total ? Math.round((a.minutes / total) * 1000) / 1000 : 0,
+      sessions: key === ownId ? (sessionCounts.get(a.identifier) ?? 0) : null,
+    })),
+  };
+}
 
 /** Bars for a ranked list: each entry's share of the largest one.
  * @template {{minutes:number}} T @param {T[]} list */
@@ -148,6 +283,13 @@ export function overviewView(c, ownId, extras = {}) {
     downloading: extras.downloading ?? 0,
     duplicates: c.duplicates,
     partial: c.partial,
+    // One dashboard per device filter, so switching filters needs no new fetch.
+    dashboards: Object.fromEntries(
+      ['all', ...c.devices.filter((d) => !d.duplicate).map((d) => d.key)].map((key) => [
+        key,
+        dashboardView(c, key, extras, ownId),
+      ]),
+    ),
   };
 }
 
@@ -172,6 +314,18 @@ export function periodView(days, previous, slots, filter) {
   const labels = new Map();
   for (const d of days) for (const v of d.devices) if (!v.duplicate) labels.set(v.key, v.label);
   const cells = p.heatmap.flat().filter((/** @type {number|null} */ m) => m !== null);
+  const insights = overviewInsights({
+    scope: 'period',
+    minutes: p.activeDays ? p.totalMinutes : null,
+    days: p.activeDays,
+    averageMinutes: p.averageMinutes,
+    previousMinutes: before.activeDays ? before.totalMinutes : null,
+    apps: p.apps,
+    peakHour: p.peakHour,
+    peakHourMinutes: p.peakHourMinutes,
+    // A weekday needs a few occurrences before "Tuesdays are your busiest" means anything.
+    weekdays: days.length >= 28 ? p.weekdays : [],
+  });
   const hot = Math.max(0, ...cells);
   return {
     from: days[0]?.date ?? '',
@@ -228,6 +382,8 @@ export function periodView(days, previous, slots, filter) {
       ),
     ),
     heatmapMax: formatMinutes(hot),
+    insights,
+    slices: slicesView(p.apps),
     weekdays: (() => {
       const top = Math.max(0, ...p.weekdays.map((m) => m ?? 0));
       return p.weekdays.map((m, weekday) => ({

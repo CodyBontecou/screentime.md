@@ -1,0 +1,33 @@
+# Phone Trends week dashboard on a physical phone with real data (iPhone or Android): the week
+# insights strip and the week distribution donut. Checks structure only, never values.
+#
+# Prerequisites:
+#   - Release (or Debug on Metro) device build of tech.isolated.screentime, onboarding done.
+#   - At least one app with half a minute this week in the selected view: this phone's own
+#     (Android with Usage Access), or, on an iPhone without Screen Time data access, the other
+#     devices in the sync folder.
+#   - Run: argent e2e run phone-trends-dashboard-device --platform <ios|android> --device <id>
+# Side effects: none (read-only screen; the app's automatic sync on launch still runs).
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform:
+    - ios
+    - android
+steps:
+  - echo: Launch the onboarded device build and open Trends; expect week insights
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: tab-trends }
+      timeout: 30000
+  - tap:
+      id: tab-trends
+  - await:
+      visible: { id: trends-insight-total }
+      timeout: 30000
+  - await: { idle: true }
+  - echo: Expect the week distribution donut below the daily chart
+  - scroll-to:
+      target: { id: trends-distribution-ring }
+  - assert:
+      visible: { id: trends-distribution-ring }

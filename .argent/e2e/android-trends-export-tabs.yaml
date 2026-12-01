@@ -1,0 +1,38 @@
+# Android Trends and Export tabs with real usage data: Trends shows the week's top apps, and
+# Export names the destinations in Android terms ("Any folder on this phone", "In the app").
+#
+# Prerequisites: an Android phone or emulator with a Debug build of tech.isolated.screentime,
+#   Metro reachable (`adb reverse tcp:8081 tcp:8081`), onboarding done and Usage Access on (run
+#   android-onboarding-usage-access first). English locale.
+# Side effects: none (reads only; no export is run).
+# Coordinate exceptions: none. The tab taps were recorded as points because the tab labels sit in
+#   unlabelled child views; they are replayed through the tabs' own ids (tab-trends, tab-export).
+version: 2
+requires:
+  platform: android
+steps:
+  - echo: Restart screentime.md (onboarded, Usage Access on). Expect Today
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: today-total }
+      timeout: 30000
+  - await: { idle: true }
+
+  - echo: Open Trends. Expect the week's top apps (Android has no website data)
+  - tap: { id: tab-trends }
+  # Trends opens on the daily chart, insights and distribution donut; the top apps sit below.
+  - await:
+      visible: { id: trends-insight-total }
+      timeout: 20000
+  - await: { idle: true }
+  - scroll-to:
+      target: { text: Top apps this week }
+  - assert:
+      visible: { text: Top apps this week }
+
+  - echo: Open Export. Expect Android destination names (Folder, In the app)
+  - tap: { id: tab-export }
+  - await:
+      text: { in: { id: dest-files }, contains: Any folder on this phone }
+  - await:
+      text: { in: { id: dest-documents }, contains: In the app }

@@ -11,7 +11,8 @@
 #   name for com.example.tally is set and then removed; Export scope set to All devices for one
 #   export and back to This iPhone; 3 combined files for yesterday written to
 #   Documents/Sample exports/Screen Time/ (replacing that day's files); one History entry.
-# Coordinate exceptions: none.
+# Coordinate exceptions: none. The two `idle` settles in the Name this app sheet warn about a
+#   small moving part: the text field's caret (it is focused on open), not loading.
 version: 2
 requires:
   platform: ios
@@ -25,9 +26,12 @@ steps:
 
   - echo: Choose All devices. Expect combined time with the sample Mac listed
   - tap: { id: view-all }
-  - await: { visible: { id: device-sample-macbook-0001 } }
+  # The Devices card sits below the Overview tiles, under the tab bar.
+  - scroll-to: { target: { id: device-sample-macbook-0001 } }
+  - assert: { visible: { id: device-sample-macbook-0001 } }
 
   - echo: Switch to the sample Mac alone
+  - scroll-to: { target: { id: view-sample-macbook-0001 }, direction: up }
   - tap: { id: view-sample-macbook-0001 }
   - await: { visible: { text: Sample Editor } }
   # Raw wait kept: the checked state is in the accessibility value, which the runner's tree omits.
@@ -64,8 +68,15 @@ steps:
 
   - echo: Open Trends. Expect the name in the week's top apps and weekly categories
   - tap: { id: tab-trends }
-  - await: { visible: { text: Top apps this week } }
+  # Trends opens on the daily chart, insights and distribution donut; the top apps sit below.
+  - await:
+      visible: { id: trends-insight-total }
+      timeout: 20000
   - await: { idle: true }
+  - scroll-to:
+      target: { text: Top apps this week }
+  - assert:
+      visible: { text: Top apps this week }
   - scroll-to: { target: { text: Categories this week } }
   - assert:
       text: { in: { id: name-com.example.tally }, contains: 'Tally, Utilities' }

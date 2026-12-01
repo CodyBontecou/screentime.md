@@ -1,4 +1,4 @@
-/** Adds the Home/Lock Screen widget (expo-widgets) when SCREENTIME_WIDGET=1. The widget needs an
+/** Adds the iOS Home/Lock Screen widget (expo-widgets) when SCREENTIME_WIDGET=1. The widget needs an
  * App Group (group.tech.isolated.screentime) and its own extension bundle id
  * (tech.isolated.screentime.ExpoWidgetsTarget), each with a provisioning profile, so builds
  * signed with a profile that lacks them leave it out (the default).
@@ -29,6 +29,9 @@ export default ({ config }) => {
                         'accessoryInline',
                       ],
                     },
+                    // Android's widget ships with modules/screen-time (TodayWidgetProvider);
+                    // expo-widgets 57 only draws a placeholder there.
+                    android: null,
                   },
                 ],
               },

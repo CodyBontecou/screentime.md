@@ -1,0 +1,38 @@
+# Phone Today dashboard on a physical phone with real data (iPhone or Android). Checks structure
+# only, never values, so it passes at any hour once today has records: Today shows its total,
+# insights and stat tiles, and tapping the 12a column of the hourly trend names that hour (12a
+# is always in the past, known or not). The week view is phone-trends-dashboard-device.
+#
+# Prerequisites:
+#   - Release (or Debug on Metro) device build of tech.isolated.screentime, onboarding done.
+#   - Records for today in the selected view: this phone's own (Android with Usage Access), or,
+#     on an iPhone without Screen Time data access, another device that has synced today.
+#     With no records today the screen shows "—" and no insights or tiles, by design.
+#   - Run: argent e2e run phone-today-dashboard-device --platform <ios|android> --device <id>
+# Side effects: none (read-only screen; the app's automatic sync on launch still runs).
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform:
+    - ios
+    - android
+steps:
+  - echo: Launch the onboarded device build; expect Today with the total, insights
+      and stat tiles
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: today-total }
+      timeout: 30000
+  - await: { idle: true }
+  - assert:
+      visible: { id: insight-total }
+  - assert:
+      visible: { id: tile-peak }
+
+  - echo: Tap the 12a column of the hourly trend; expect the hour detail to name 12a
+  - scroll-to:
+      target: { id: hour-0 }
+  - tap:
+      id: hour-0
+  - await:
+      text: { in: { id: hour-detail }, matches: '^12a · ' }

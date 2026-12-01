@@ -1,0 +1,93 @@
+# Android onboarding with real usage data: the Android data choices (Pickups, no Websites), Usage
+# Access granted on Android's own App usage data page for screentime.md (one Back returns to the
+# app, which notices the grant by itself), the In the app destination, sync skipped, yesterday's
+# note read from this phone and saved, the trial step with no Play products ("Plans unavailable"),
+# and Today.
+#
+# Prerequisites: an Android phone or emulator (Android 10+, English locale: the Settings steps use
+#   Android's own labels) with a Debug build of tech.isolated.screentime and Metro reachable
+#   (`adb reverse tcp:8081 tcp:8081`). Reset before each run:
+#     adb shell pm clear tech.isolated.screentime
+#     adb shell appops set tech.isolated.screentime GET_USAGE_STATS default
+#   The Play products don't exist yet, so the trial step shows "Plans unavailable"; once they do,
+#   step "onboarding-trial" changes and this check must be updated.
+# Side effects (app data only): Usage Access turned on for screentime.md; onboarding completed;
+#   one Markdown note for yesterday written to the app's private Exports/Screen Time folder; one
+#   History entry. Reads this device's real usage; no numbers are checked or stored in the test.
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: android
+steps:
+  - echo: Restart screentime.md (data cleared, Usage Access off). Expect the onboarding welcome
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: onboarding-start }
+      timeout: 30000
+  - await: { idle: true }
+
+  - echo: Get started. Expect "What should your notes include?" with Pickups offered
+  - tap: { id: onboarding-start }
+  - await: { visible: { id: include-pickups } }
+  - await: { idle: true }
+
+  - echo: Continue. Expect the Allow Usage Access step
+  - tap: { id: onboarding-continue }
+  - await: { visible: { id: onboarding-allow } }
+  - await: { idle: true }
+
+  - echo: Allow Usage Access. Expect Android's App usage data page for screentime.md itself
+  - tap: { id: onboarding-allow }
+  - await: { visible: { text: Permit access to app usage data } }
+  - await: { idle: true }
+
+  - echo: Turn on "Permit access to app usage data", then press Back. Expect screentime.md to
+      notice access on its own (no Check again tap)
+  - tap: { text: Permit access to app usage data }
+  - tool: button
+    args:
+      button: back
+  - await: { visible: { id: onboarding-continue } }
+  - await: { visible: { text: Screen time access is allowed. } }
+  - await: { idle: true }
+
+  - echo: Continue. Expect "Where should notes go?" with the In the app destination
+  - tap: { id: onboarding-continue }
+  - await:
+      text: { in: { id: dest-folder }, contains: In the app }
+  - await: { idle: true }
+
+  - echo: Continue. Expect the sync step (choose folder or skip)
+  - tap: { id: onboarding-continue }
+  - await: { visible: { id: onboarding-skip-sync } }
+  - await: { idle: true }
+
+  - echo: Skip sync. Expect yesterday's note read from this phone's real usage
+  - tap: { id: onboarding-skip-sync }
+  - await:
+      visible: { id: onboarding-save }
+      timeout: 20000
+  - await: { visible: { text: Read from this phone just now } }
+  - await: { idle: true }
+
+  - echo: Save my first note. Expect the confirmation that 1 file was written in the app
+  - tap: { id: onboarding-save }
+  - await:
+      visible: { text: 1 file written to In the app/Exports/Screen Time/ }
+      timeout: 20000
+
+  - echo: Continue. Expect the trial step; no Play products yet, so no price and no purchase
+  - tap: { id: onboarding-continue }
+  - await:
+      visible: { id: onboarding-skip-trial }
+      timeout: 15000
+  - await: { idle: true }
+  - await:
+      text: { in: { id: onboarding-trial }, contains: Plans unavailable }
+
+  - echo: Not now. Expect the Today tab with this phone's usage
+  - tap: { id: onboarding-skip-trial }
+  - await:
+      visible: { id: today-total }
+      timeout: 20000
+  - await: { visible: { id: tab-today } }

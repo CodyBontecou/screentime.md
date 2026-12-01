@@ -10,6 +10,7 @@ import { combineDay } from '../core/combined.js';
 import { aliasRecords, markOwn } from '../core/multi-device.js';
 import { ownModel, whoAmI } from './own.js';
 import { deviceDayFormat } from '../core/sync.js';
+import { copy } from './platform.js';
 
 /** All devices for a range of days: this phone read live from Screen Time, the others from the
  * sync folder, combined by `core/combined.js` (each device its own series, duplicates once). */
@@ -21,9 +22,7 @@ export function ownDevice() {
   const s = syncState();
   return {
     id: s.deviceId ?? 'this-phone',
-    name: sampleMode
-      ? prefs().ownDeviceName || 'Sample iPhone'
-      : s.deviceName || (Platform.OS === 'ios' ? 'This iPhone' : 'This phone'),
+    name: sampleMode ? prefs().ownDeviceName || 'Sample iPhone' : s.deviceName || copy.thisPhone,
     platform: /** @type {'ios'|'android'} */ (Platform.OS === 'android' ? 'android' : 'ios'),
     kind: /** @type {const} */ ('phone'),
   };

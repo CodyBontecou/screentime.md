@@ -58,9 +58,14 @@ steps:
   - await: { idle: true }
   - tap: { id: onboarding-skip-trial }
   - await:
-      visible: { id: hour-0 }
+      visible: { id: today-total }
       timeout: 15000
   - await: { idle: true }
+  # The hourly chart sits below the insights and stat tiles.
+  - scroll-to:
+      target: { id: hour-0 }
+  - assert:
+      visible: { id: hour-0 }
 
   - echo: History shows the first note
   - tap: { id: tab-history }

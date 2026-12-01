@@ -21,6 +21,11 @@ export const color = {
   warnSoft: '#fff6de',
   warnInk: '#561900',
 };
+/** Categorical slots for app shares, in fixed order (validated for colour-vision deficiency on
+ * white); "Other" is grey. Rows next to these marks carry the name and value, so identity is
+ * never colour alone. */
+export const series = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'];
+export const seriesOther = '#a8a8a8';
 export const mono = {
   fontFamily: 'Menlo',
   fontVariant: /** @type {['tabular-nums']} */ (['tabular-nums']),

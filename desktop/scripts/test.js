@@ -14,7 +14,7 @@ import { Exporter, exportFiles } from '../main/exporter.js';
 import { clipToActive, parseSiteSession } from '../main/sites.js';
 import { defaultDesktopSettings, mergeKnown, SettingsStore } from '../main/store.js';
 import { Tracker } from '../main/tracker.js';
-import { overviewView, periodView, sessionsView } from '../main/views.js';
+import { dashboardView, overviewView, periodView, sessionsView } from '../main/views.js';
 import { Icons } from '../main/icons.js';
 import { localDays, localHourSlots, dateKey } from '../shared/core/days.js';
 import {
@@ -187,6 +187,67 @@ await test('tracker records events, survives restarts and handles idle', async (
     (await t.events(dateKey(new Date(now)))).length,
     1,
     'recording continues after the folder is deleted',
+  );
+  await t.stop();
+});
+
+await test('tracker: the lock screen is never app use; activity never ends a lock or a pause', async () => {
+  let now = Date.parse('2026-03-03T09:00:00');
+  let idleSeconds = 0;
+  let pausedUntil = /** @type {number|null} */ (null);
+  /** @type {Record<string,()=>void>} */
+  const handlers = {};
+  const t = new Tracker({
+    dir: join(tmp, 'events-lock'),
+    helper: '/bin/cat',
+    power: {
+      getSystemIdleTime: () => idleSeconds,
+      on: (/** @type {string} */ e, /** @type {()=>void} */ f) => (handlers[e] = f),
+    },
+    idleMinutes: () => 2,
+    countMedia: () => true,
+    pausedUntil: () => pausedUntil,
+    now: () => now,
+  });
+  /** @param {string} identifier @param {string} name */
+  const focus = (identifier, name) =>
+    t.fromHelper(JSON.stringify({ kind: 'focus', identifier, name, timeMs: now }));
+  // Started while the Mac sits locked and an app keeps the display awake ("media"): the lock
+  // screen is in front and tracking runs, but loginwindow is not counted.
+  await t.start();
+  await t.fromHelper(JSON.stringify({ kind: 'media', active: true, timeMs: now }));
+  await focus('com.apple.loginwindow', 'loginwindow');
+  now += 45 * M;
+  await t.poll();
+  await focus('com.code', 'Code');
+  await t.fromHelper(JSON.stringify({ kind: 'media', active: false, timeMs: now }));
+  now += 10 * M;
+  // Idle for 5 minutes, then locked: input on the lock screen (idle → active) must not resume.
+  idleSeconds = 5 * 60;
+  await t.poll();
+  handlers['lock-screen']?.();
+  idleSeconds = 0;
+  await t.poll();
+  now += 20 * M;
+  handlers['unlock-screen']?.();
+  now += 5 * M;
+  // A manual pause also survives coming back from idle.
+  pausedUntil = now + H;
+  await t.poll();
+  idleSeconds = 5 * 60;
+  await t.poll();
+  idleSeconds = 0;
+  await t.poll();
+  now += 30 * M;
+  const day = /** @type {{date:string,start:string,end:string}} */ (localDays('2026-03-03', 1)[0]);
+  const sessions = await t.sessions(day, new Set());
+  assert.deepEqual(
+    sessions.map((s) => [s.name, Math.round(s.durationMs / M)]),
+    [
+      ['Code', 5], // until input stopped (idle is back-dated)
+      ['Code', 5], // unlock until the manual pause
+    ],
+    'no loginwindow; nothing counted while locked or paused',
   );
   await t.stop();
 });
@@ -1008,6 +1069,122 @@ await test('app icons: looked up once, unknown apps remembered, bad ids never re
 });
 
 await rm(tmp, { recursive: true, force: true });
+await test('day dashboard: hourly trend, change by the same hour, shares, breakdown', () => {
+  const days = localDays('2026-11-25', 2);
+  const [y, d] = [days[0], days[1]];
+  const ys = Date.parse(/** @type {string} */ (y?.start));
+  const ds = Date.parse(/** @type {string} */ (d?.start));
+  const device = /** @type {any} */ ({
+    id: 'mac',
+    name: 'Mac',
+    kind: 'computer',
+    platform: 'macos',
+  });
+  /** @param {string} date @param {number} startMs @param {[string,number,number][]} sessions name, start hour, minutes */
+  const day = (date, startMs, sessions) => {
+    const total = sessions.reduce((a, s) => a + s[2], 0);
+    /** @type {Map<string,number>} */
+    const apps = new Map();
+    for (const [n, , m] of sessions) apps.set(n, (apps.get(n) ?? 0) + m);
+    const list = [...apps].map(([name, minutes]) => ({ identifier: name, name, minutes }));
+    list.sort((a, b) => b.minutes - a.minutes);
+    return /** @type {any} */ ({
+      date,
+      combinedMinutes: total,
+      apps: list.map((a) => ({ ...a, perDevice: [] })),
+      sites: [],
+      categories: [],
+      duplicates: [],
+      partial: false,
+      devices: [
+        {
+          key: 'mac',
+          label: 'Mac',
+          device,
+          duplicate: false,
+          minutes: total,
+          granularity: 'foreground-session',
+          apps: { apps: list, hours: [], categories: [] },
+          sites: null,
+          siteSessions: [],
+          via: null,
+          updatedAt: '',
+          partial: false,
+          sessions: sessions.map(([, h, m]) => ({
+            startMs: startMs + h * H,
+            endMs: startMs + h * H + m * M,
+          })),
+        },
+      ],
+    });
+  };
+  const yesterday = day(y?.date ?? '', ys, [
+    ['Code', 9, 30],
+    ['Mail', 20, 60],
+  ]);
+  const c = day(d?.date ?? '', ds, [
+    ['Code', 9, 45],
+    ['Mail', 10, 15],
+  ]);
+  // 11:30 on the day: hours before 11 are compared (60 vs 30), not yesterday's whole 90.
+  const v = dashboardView(
+    c,
+    'all',
+    {
+      previous: yesterday,
+      slots: localHourSlots([/** @type {any} */ (d)]),
+      previousSlots: localHourSlots([/** @type {any} */ (y)]),
+      earlier: [yesterday],
+      now: ds + 11.5 * H,
+    },
+    'mac',
+  );
+  assert.equal(v.change, 100);
+  assert.equal(v.changeLabel, 'vs yesterday by 11a');
+  assert.equal(v.hours[9]?.time, '45m');
+  assert.equal(v.hours[10]?.level, 0.333);
+  assert.equal(v.peak?.label, '9a–10a');
+  assert.equal(v.weekAverage, '1h 30m');
+  assert.deepEqual(
+    v.slices.map((s) => [s.name, s.slot, s.pct]),
+    [
+      ['Code', 0, '75%'],
+      ['Mail', 1, '25%'],
+    ],
+  );
+  assert.deepEqual(
+    v.breakdown.map((r) => [r.rank, r.name, r.pct, r.sessions]),
+    [
+      ['01', 'Code', '75.0%', null],
+      ['02', 'Mail', '25.0%', null],
+    ],
+    'session counts only for this Mac alone',
+  );
+  assert.ok(
+    v.insights.every((i) => i.key !== 'change'),
+    'an unfinished day is not compared with a whole one in the insights',
+  );
+  // A finished day compares whole days.
+  const past = dashboardView(
+    c,
+    'mac',
+    {
+      previous: yesterday,
+      slots: localHourSlots([/** @type {any} */ (d)]),
+      previousSlots: localHourSlots([/** @type {any} */ (y)]),
+      now: ds + 30 * H,
+    },
+    'mac',
+  );
+  assert.equal(past.change, -33);
+  assert.equal(past.changeLabel, 'vs the day before');
+  assert.equal(past.breakdown[0]?.sessions, 0, 'no tracker sessions passed in');
+  assert.ok(past.insights.some((i) => i.key === 'change' && i.tone === 'positive'));
+  // The overview carries one dashboard per filter.
+  const o = overviewView(c, 'mac', { slots: localHourSlots([/** @type {any} */ (d)]) });
+  assert.deepEqual(Object.keys(o.dashboards), ['all', 'mac']);
+});
+
 if (failures) {
   console.log(`${failures} failed`);
   process.exit(1);

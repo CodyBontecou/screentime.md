@@ -1,0 +1,59 @@
+# Phone Today dashboard (after time.md's home view), fictional sample data: change badge,
+# insights strip and stat tiles; the hourly area trend picks an hour; the app-share donut; the
+# Detailed breakdown opens to ranked rows; Trends shows week insights and the week donut.
+#
+# Prerequisites:
+#   - iOS simulator, Debug build on Metro started with EXPO_PUBLIC_SAMPLE_DATA=1.
+#   - Onboarding finished (e.g. run onboarding-first-note on a fresh install first).
+#   - Run: argent e2e run phone-today-dashboard-sample --platform ios --device <simulator udid>
+# Side effects: none beyond the sample database (Today/Trends are read-only here).
+# Coordinate exceptions: none. The breakdown and Trends taps were recorded as points while the
+#   dev "Refreshing…" banner hid the tree; describe showed today-breakdown and tab-trends there.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Launch onboarded sample app; expect Today with change badge, insights and
+      stat tiles
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: today-change }
+      timeout: 30000
+  - await: { idle: true }
+  - assert:
+      visible: { id: insight-total }
+  - assert:
+      visible: { id: tile-peak }
+
+  - echo: Scroll to the hourly trend; tap 9a; expect the hour detail to name 9a
+  - scroll-to:
+      target: { id: hour-9 }
+  - tap:
+      id: hour-9
+  - await:
+      visible: { text: 9a · }
+
+  - echo: Distribution donut, then open the Detailed breakdown; expect ranked rows
+  - scroll-to:
+      target: { id: today-distribution-ring }
+  - assert:
+      visible: { id: today-distribution-ring }
+  - scroll-to:
+      target: { id: today-breakdown }
+  - tap:
+      id: today-breakdown
+  - await:
+      visible: { id: breakdown-row-1 }
+      timeout: 10000
+
+  - echo: Open Trends; expect week insights and the week distribution donut
+  - tap:
+      id: tab-trends
+  - await:
+      visible: { id: trends-insight-total }
+      timeout: 15000
+  - await: { idle: true }
+  - scroll-to:
+      target: { id: trends-distribution-ring }
+  - assert:
+      visible: { id: trends-distribution-ring }

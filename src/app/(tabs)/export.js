@@ -40,6 +40,7 @@ import { nextOccurrence } from '../../../core/schedule.js';
 import { freeExports } from '../../../core/plans.js';
 import { validEndpoint } from '../../../core/settings.js';
 import { whenLabel } from '../../ui/time.js';
+import { copy } from '../../../client/platform.js';
 
 export default function ExportScreen() {
   const settings = useSettings();
@@ -280,8 +281,7 @@ export default function ExportScreen() {
           <Label>What to export</Label>
           {viewOnly ? (
             <Text style={s.small} testID="export-view-only">
-              All devices. This iPhone can't share its own Screen Time, so exports hold your other
-              devices.
+              {copy.noOwnDataExport}
             </Text>
           ) : (
             <Segmented
@@ -289,7 +289,7 @@ export default function ExportScreen() {
               value={scope}
               onChange={(v) => updatePrefs({ exportScope: v })}
               options={[
-                { value: 'phone', label: 'This iPhone' },
+                { value: 'phone', label: copy.thisPhone },
                 { value: 'all', label: 'All devices' },
               ]}
             />
@@ -383,16 +383,16 @@ export default function ExportScreen() {
           mark="radio"
           checked={dest.kind === 'files'}
           onPress={() => void chooseDestination('files')}
-          title="Files folder"
-          hint={dest.kind === 'files' ? folderLabel : 'iCloud Drive or any folder'}
+          title={copy.folderShortTitle}
+          hint={dest.kind === 'files' ? folderLabel : copy.folderShortHint}
           testID="dest-files"
         />
         <Choice
           mark="radio"
           checked={dest.kind === 'documents'}
           onPress={() => void chooseDestination('documents')}
-          title="On this iPhone"
-          hint="Files › On My iPhone › screentime.md"
+          title={copy.onThisPhone}
+          hint={copy.documentsPath}
           testID="dest-documents"
         />
         <Choice
@@ -445,7 +445,7 @@ export default function ExportScreen() {
             )}
             <Text style={s.small}>
               Each day is sent as one complete JSON snapshot; resending a day should replace it. The
-              token is kept in the Keychain.
+              token is kept in the {copy.secretStore}.
             </Text>
           </View>
         )}

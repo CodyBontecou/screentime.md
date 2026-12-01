@@ -7,6 +7,7 @@ import { buy, loadOffers, restore } from '../../client/purchases.js';
 import { setScheduleEnabled } from '../../client/background.js';
 import { updateSettings } from '../../client/store.js';
 import { sampleMode } from '../../client/env.js';
+import { copy } from '../../client/platform.js';
 
 const termsUrl = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
 const rows = [
@@ -59,7 +60,7 @@ export default function PaywallScreen() {
     try {
       const ent = await restore();
       if (ent.pro) router.replace('/pro');
-      else setError('No purchase was found for this Apple ID.');
+      else setError(`No purchase was found for this ${copy.storeAccount}.`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Restore failed.');
     } finally {
@@ -78,7 +79,7 @@ export default function PaywallScreen() {
     ? ''
     : plan === 'lifetime'
       ? 'One-time purchase. No renewals.'
-      : `${offer.trial ? `7 days free, then ${offer.price} per ${period}` : `${offer.price} per ${period}`}. Auto-renews; cancel anytime in Settings › Apple ID › Subscriptions.`;
+      : `${offer.trial ? `7 days free, then ${offer.price} per ${period}` : `${offer.price} per ${period}`}. Auto-renews; cancel anytime in ${copy.manageSubscriptions}.`;
 
   return (
     <Screen testID="screen-paywall" edges={['top', 'bottom']}>

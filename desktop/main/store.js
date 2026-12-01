@@ -16,11 +16,13 @@ import { dirname, join } from 'node:path';
  *   entitlement:import('../shared/core/plans.js').Entitlement
  * }} DesktopSettings */
 
-/** Write via a temp file and rename, so a crash never leaves half a JSON file.
+let writes = 0;
+/** Write via a temp file and rename, so a crash never leaves half a JSON file. Each write has
+ * its own temp file: two writes of one file in the same millisecond must not share one.
  * @param {string} file @param {string} text */
 export async function writeAtomic(file, text) {
   await mkdir(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  const tmp = `${file}.${process.pid}.${Date.now()}.${++writes}.tmp`;
   await writeFile(tmp, text);
   await rename(tmp, file);
 }

@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { requireOptionalNativeModule } from 'expo';
 import { getJSON, setJSON } from './db.js';
 import { sampleMode } from './env.js';
+import { copy } from './platform.js';
 
 /** @typedef {{name:string,uri:string,bookmark:string|null}} Folder */
 /** @type {{bookmark:(uri:string)=>Promise<string>,restore:(bookmark:string)=>Promise<{uri:string,bookmark:string}>}|null} */
@@ -29,10 +30,11 @@ export async function pickFolder() {
 
 /** How the app's own export folder appears in Files. */
 export function documentsLabel() {
-  return `On this iPhone/${documents().name}`;
+  return `${copy.documentsRoot}/${documents().name}`;
 }
 
-/** The app's own Documents folder, visible in Files under On My iPhone › screentime.md. */
+/** The app's own Documents folder, visible in Files under On My iPhone › screentime.md. Android
+ * keeps it private to the app; a picked folder is how notes reach other apps there. */
 function documents() {
   return new Directory(Paths.document, sampleMode ? 'Sample exports' : 'Exports');
 }
@@ -57,6 +59,20 @@ export async function resolve(id) {
   const directory = new Directory(uri);
   if (!directory.exists) throw new Error('The export folder is unavailable. Choose it again.');
   return directory;
+}
+
+/** Replace a file's text. Android document URIs must be truncated in place rather than deleted
+ * and recreated, and a plain write may leave the old tail when the new text is shorter.
+ * @param {File} target @param {string} text */
+export function writeText(target, text) {
+  if (Platform.OS === 'android' && target.uri.startsWith('content://')) {
+    const handle = target.open(FileMode.Truncate);
+    try {
+      handle.writeBytes(new TextEncoder().encode(text));
+    } finally {
+      handle.close();
+    }
+  } else target.write(text);
 }
 
 /** Write files into the destination folder (plus an optional subfolder).
@@ -96,15 +112,7 @@ export async function writeFiles(destination, files, conflict) {
     const existing = entries.find((i) => i.name === name);
     if (existing instanceof Directory) throw new Error(`A folder named ${name} is in the way.`);
     const target = existing instanceof File ? existing : directory.createFile(name, file.mime);
-    // Android document URIs must be truncated in place rather than deleted and recreated.
-    if (Platform.OS === 'android' && target.uri.startsWith('content://')) {
-      const handle = target.open(FileMode.Truncate);
-      try {
-        handle.writeBytes(new TextEncoder().encode(file.content));
-      } finally {
-        handle.close();
-      }
-    } else target.write(file.content);
+    writeText(target, file.content);
     written.push(name);
   }
   return {

@@ -58,14 +58,8 @@ export class Tracker extends EventEmitter {
       'resume',
       () => void this.record({ kind: 'resume', reason: 'wake', timeMs: this.now() }),
     );
-    power.on('lock-screen', () => {
-      this.locked = true;
-      void this.record({ kind: 'pause', reason: 'lock', timeMs: this.now() });
-    });
-    power.on('unlock-screen', () => {
-      this.locked = false;
-      void this.record({ kind: 'resume', reason: 'unlock', timeMs: this.now() });
-    });
+    power.on('lock-screen', () => void this.setPaused({ locked: true }, 'lock', this.now()));
+    power.on('unlock-screen', () => void this.setPaused({ locked: false }, 'unlock', this.now()));
     this.spawnHelper();
     this.timer = setInterval(() => void this.poll(), idlePollMs);
     await this.poll();
@@ -104,6 +98,7 @@ export class Tracker extends EventEmitter {
         .trim();
       this.front = { identifier: m.identifier, name: name || m.identifier };
       await this.record({ kind: 'focus', identifier: m.identifier, name: this.front.name, timeMs });
+      this.emit('focus');
     } else if (m.kind === 'pause' || m.kind === 'resume') {
       await this.record({ kind: m.kind, reason: String(m.reason ?? ''), timeMs });
     } else if (m.kind === 'media') {
@@ -117,25 +112,28 @@ export class Tracker extends EventEmitter {
     const now = this.now();
     const pausedUntil = this.options.pausedUntil();
     const manual = pausedUntil !== null && pausedUntil > now;
-    if (manual !== this.manual) {
-      this.manual = manual;
-      await this.record(
-        manual
-          ? { kind: 'pause', reason: 'manual', timeMs: now }
-          : { kind: 'resume', reason: 'manual-end', timeMs: now },
-      );
-    }
+    if (manual !== this.manual)
+      await this.setPaused({ manual }, manual ? 'manual' : 'manual-end', now);
     const idleSeconds = this.options.power.getSystemIdleTime();
     const threshold = this.options.idleMinutes() * 60;
     const idle = idleSeconds >= threshold && !(this.options.countMedia() && this.media);
-    if (idle !== this.idle) {
-      this.idle = idle;
-      await this.record(
-        idle
-          ? { kind: 'pause', reason: 'idle', timeMs: now - idleSeconds * 1000 }
-          : { kind: 'resume', reason: 'active', timeMs: now },
+    if (idle !== this.idle)
+      await this.setPaused(
+        { idle },
+        idle ? 'idle' : 'active',
+        idle ? now - idleSeconds * 1000 : now,
       );
-    }
+  }
+
+  /** Idle, lock and a manual pause each keep tracking paused; tracking resumes only when none
+   * is left, so coming back from idle never ends a lock or a pause the user asked for.
+   * @param {{idle?:boolean,locked?:boolean,manual?:boolean}} change @param {string} reason
+   * @param {number} timeMs */
+  async setPaused(change, reason, timeMs) {
+    const was = this.idle || this.locked || this.manual;
+    Object.assign(this, change);
+    const now = this.idle || this.locked || this.manual;
+    if (now !== was) await this.record({ kind: now ? 'pause' : 'resume', reason, timeMs });
   }
 
   heartbeatFile() {

@@ -14,6 +14,7 @@ import { prefs } from '../../client/prefs.js';
 import { syncState } from '../../client/sync-state.js';
 import { aliases } from '../../client/names.js';
 import { addDays } from '../../client/data.js';
+import { dateKey } from '../../core/days.js';
 
 let version = 0;
 subscribe(() => {
@@ -57,7 +58,36 @@ export function useExportsUsed() {
   return exportsUsed();
 }
 
-/** Load days from Screen Time; reloads on foreground. @param {string} last @param {number} count */
+const liveMs = 60000;
+
+/** Reload when the app returns to the foreground, and every minute while it is in front and
+ * the range ends today or later (past days rarely change). Returns a cleanup function.
+ * @param {() => unknown} reload @param {string} last */
+function liveReload(reload, last) {
+  /** @type {ReturnType<typeof setInterval>|null} */
+  let timer = null;
+  const start = () => {
+    if (timer === null && last >= dateKey(new Date()))
+      timer = setInterval(() => void reload(), liveMs);
+  };
+  const stop = () => {
+    if (timer !== null) clearInterval(timer);
+    timer = null;
+  };
+  if (AppState.currentState === 'active') start();
+  const sub = AppState.addEventListener('change', (next) => {
+    if (next === 'active') {
+      void reload();
+      start();
+    } else stop();
+  });
+  return () => {
+    stop();
+    sub.remove();
+  };
+}
+
+/** Load days from Screen Time; reloads on foreground and each minute for today. @param {string} last @param {number} count */
 export function useDays(last, count) {
   const s = useSettings();
   // Which iPhone this is decides the "This iPhone" series; reload when it is chosen.
@@ -91,12 +121,10 @@ export function useDays(last, count) {
   useEffect(() => {
     alive.current = true;
     void load();
-    const sub = AppState.addEventListener('change', (next) => {
-      if (next === 'active') void load(true);
-    });
+    const stop = liveReload(() => load(true), last);
     return () => {
       alive.current = false;
-      sub.remove();
+      stop();
     };
   }, [load, s.devices, nameKey, own]);
   return { ...state, reload: () => load(true) };
@@ -140,13 +168,11 @@ export function useCombined(last, count, enabled) {
   useEffect(() => {
     alive.current = true;
     void load();
-    const sub = AppState.addEventListener('change', (next) => {
-      if (next === 'active') void load(true);
-    });
+    const stop = liveReload(() => load(true), last);
     return () => {
       alive.current = false;
-      sub.remove();
+      stop();
     };
-  }, [load]);
+  }, [load, last]);
   return { ...state, reload: () => load(true) };
 }

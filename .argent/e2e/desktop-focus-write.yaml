@@ -1,0 +1,36 @@
+# Desktop: switching the front app writes this Mac's day file to the sync folder within seconds
+# (debounced 5 s), not only on the once-a-minute tick.
+#
+# Prerequisites: this Mac's console session logged in and UNLOCKED (no monitor needed; set Lock
+#   Screen › Require password to Never on a headless host). The setup script fails at once when
+#   the screen is locked. No permission prompts: apps are switched with `open -a` and the front
+#   app is read with `lsappinfo`.
+#   Run: argent e2e run desktop-focus-write --platform chromium
+# Side effects: rewrites /tmp/screentime-md-e2e/desktop-focus-write (fictional sample profile;
+#   idle detection set to 24 h, since scripted app switches are not input). Brings Calculator,
+#   then Finder, to the front and quits Calculator. Real front-app tracking is recorded only into
+#   that profile. Notifications go to its notify.log. No real sync folder or data dir is touched.
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: chromium
+steps:
+  - echo: 'Setup: fresh sample profile (idle after 24 h); fails at once if the screen is locked'
+  - script:
+      path: scripts/desktop-focus-write-setup.mjs
+      timeout: 120000
+  - launch:
+      chromium:
+        path: ../../desktop
+        args:
+          - --data-dir=/tmp/screentime-md-e2e/desktop-focus-write/data
+          - --notify-log=/tmp/screentime-md-e2e/desktop-focus-write/notify.log
+  - echo: App started on the test profile; expect the Overview
+  - await:
+      visible: { id: nav-overview }
+      timeout: 20000
+  - await: { idle: true }
+  - echo: "Switch the front app twice ~20 s apart; each switch must reach this Mac's day file within 8 s"
+  - script:
+      path: scripts/desktop-focus-write-check.mjs
+      timeout: 90000
