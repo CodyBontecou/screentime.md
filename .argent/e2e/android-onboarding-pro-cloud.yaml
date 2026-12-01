@@ -1,0 +1,143 @@
+# Android onboarding with Pro, ending in screentime.md Cloud: the Android data choices, Usage
+# Access granted on Android's own page, In the app destination, screentime.md Cloud chosen at step
+# 5, yesterday's note read from this phone and saved, step 7 with Pro active ("Finish setup"),
+# "You're all set" with the Cloud offer, then a new sync group started on a LOCAL server (recovery
+# key shown, card on) and deleted again.
+#
+# Prerequisites, before every run:
+#   1. A LOCAL sync server reachable from the phone over the LAN: in cloud/,
+#      `wrangler d1 execute screentime-md-cloud --local --file=schema.sql` (once), then
+#      `wrangler dev --local --port 8797 --ip 0.0.0.0 --var ALLOW_DEV_PROOF:1`.
+#   2. An Android phone (Android 10+, English locale; same LAN as the Mac) with a Debug build of
+#      tech.isolated.screentime, and Metro started with
+#      `EXPO_PUBLIC_DEV_PRO=1 EXPO_PUBLIC_CLOUD_BASE=http://Mac-mini.local:8797 npx expo start`
+#      (QA-only: Pro without a Play purchase, and the local server). Not with CI=1 (stale code).
+#      `adb reverse tcp:8081 tcp:8081`.
+#   3. Reset:
+#        adb shell pm clear tech.isolated.screentime
+#        adb shell appops set tech.isolated.screentime GET_USAGE_STATS default
+#        adb shell pm grant tech.isolated.screentime android.permission.ACCESS_LOCAL_NETWORK
+#      (Android 17 Debug builds ask for "Nearby devices" at launch otherwise; see
+#      android-onboarding-usage-access.)
+#   Run: argent e2e run android-onboarding-pro-cloud --platform android --device <serial>
+# Side effects: app data only: Usage Access on, onboarding completed, daily schedule on, one
+#   Markdown note for yesterday in the app's Exports/Screen Time folder. This phone's real days
+#   are uploaded (encrypted) to the LOCAL server, then deleted with the group. Never touches the
+#   real sync server.
+# Coordinate exceptions: none. The Usage Access switch was recorded as a tap on Android's
+#   description text (android:id/title); it is replayed as a tap on the switch row's own label.
+version: 2
+requires:
+  platform: android
+steps:
+  - echo: Restart screentime.md (data cleared, Usage Access off, QA Pro). Expect the
+      onboarding welcome
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: onboarding-start }
+      timeout: 60000
+  - await: { idle: true }
+
+  - echo: Get started. Expect the data choices
+  - tap: { id: onboarding-start }
+  - await: { visible: { id: include-pickups } }
+  - await: { idle: true }
+
+  - echo: Continue. Expect the Allow Usage Access step
+  - tap: { id: onboarding-continue }
+  - await: { visible: { id: onboarding-allow } }
+  - await: { idle: true }
+
+  - echo: Allow Usage Access. Expect Android's App usage data page for screentime.md
+  - tap: { id: onboarding-allow }
+  - await:
+      visible: { text: Permit access to app usage data }
+      timeout: 10000
+  - await: { idle: true }
+
+  - echo: Turn on "Permit access to app usage data", then press Back. Expect
+      screentime.md to notice access on its own
+  - tap: { text: Permit access to app usage data }
+  - tool: button
+    args:
+      button: back
+  - await:
+      visible: { text: Screen time access is allowed. }
+      timeout: 10000
+  - await: { idle: true }
+
+  - echo: Continue. Expect the destination step (In the app)
+  - tap: { id: onboarding-continue }
+  - await:
+      text: { in: { id: dest-folder }, contains: In the app }
+  - await: { idle: true }
+
+  - echo: Continue. Expect the sync step with screentime.md Cloud offered
+  - tap: { id: onboarding-continue }
+  - await: { visible: { id: sync-option-cloud } }
+  - await: { idle: true }
+
+  - echo: Choose screentime.md Cloud; expect its Continue button
+  - tap: { id: sync-option-cloud }
+  - await: { visible: { id: onboarding-sync-cloud } }
+
+  - echo: Use screentime.md Cloud. Expect yesterday's note read from this phone
+  - tap: { id: onboarding-sync-cloud }
+  - await:
+      visible: { id: onboarding-save }
+      timeout: 20000
+  - await: { idle: true }
+
+  - echo: Save my first note. Expect 1 file written in the app
+  - tap: { id: onboarding-save }
+  - await:
+      visible: { text: 1 file written to In the app/Exports/Screen Time/ }
+      timeout: 20000
+
+  - echo: Continue. Expect step 7 with Pro active (QA Pro build)
+  - tap: { id: onboarding-continue }
+  - await:
+      visible: { id: onboarding-finish }
+      timeout: 15000
+  - await: { idle: true }
+  - await: { visible: { text: Pro is active on this Google account. } }
+
+  - echo: Finish setup. Expect the "You're all set" screen with the Cloud setup offer
+  - tap: { id: onboarding-finish }
+  - await:
+      visible: { id: started-cloud }
+      timeout: 15000
+  - await: { idle: true }
+
+  - echo: Set up screentime.md Cloud. Expect the sync screen with the Cloud card, off
+  - tap: { id: started-cloud }
+  - await:
+      visible: { id: cloud-start }
+      timeout: 15000
+  - await: { idle: true }
+
+  - echo: Start cloud sync against the local server. Expect the recovery key and the
+      card on
+  - tap: { id: cloud-start }
+  - await:
+      visible: { id: cloud-recovery }
+      timeout: 110000
+  - await:
+      text: { in: { id: cloud-last }, contains: On · last synced }
+      timeout: 10000
+
+  - echo: 'Cloud on. Clean up: Delete cloud data (confirm); expect the card back to
+      off'
+  - scroll-to:
+      target: { id: cloud-destroy }
+  - tap: { id: cloud-destroy }
+  - await:
+      visible: { id: cloud-confirm }
+      timeout: 5000
+  - tap: { id: cloud-confirm }
+  - await:
+      visible: { id: cloud-start }
+      timeout: 15000
+  - await:
+      hidden: { id: cloud-last }
+      timeout: 5000

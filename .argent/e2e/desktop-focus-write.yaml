@@ -25,6 +25,8 @@ steps:
         args:
           - --data-dir=/tmp/screentime-md-e2e/desktop-focus-write/data
           - --notify-log=/tmp/screentime-md-e2e/desktop-focus-write/notify.log
+          # Pro (test-only switch): without it the hard paywall's unlock screen covers the app.
+          - --dev-pro
   - echo: App started on the test profile; expect the Overview
   - await:
       visible: { id: nav-overview }
