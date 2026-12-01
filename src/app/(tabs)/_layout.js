@@ -7,7 +7,10 @@ import { color } from '../../ui/kit.js';
 const icon = (name) =>
   /** @param {{color:import('react-native').ColorValue,size:number}} p */
   function TabIcon({ color: c, size }) {
-    return <Ionicons name={/** @type {any} */ (name)} color={c} size={size} />;
+    // RN 0.88's ColorValue is wider than @expo/vector-icons' color prop; tabs pass a string.
+    return (
+      <Ionicons name={/** @type {any} */ (name)} color={/** @type {string} */ (c)} size={size} />
+    );
   };
 
 export default function TabsLayout() {
