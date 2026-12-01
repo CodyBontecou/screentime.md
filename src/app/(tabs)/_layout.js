@@ -1,6 +1,6 @@
 import { Redirect, Tabs } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useSettings } from '../../ui/hooks.js';
+import { usePro, useSettings } from '../../ui/hooks.js';
 import { color } from '../../ui/kit.js';
 
 /** @param {string} name */
@@ -12,7 +12,10 @@ const icon = (name) =>
 
 export default function TabsLayout() {
   const settings = useSettings();
+  const pro = usePro();
   if (!settings.onboarded) return <Redirect href="/onboarding" />;
+  // A hard paywall: the tabs need Pro. Without it the app opens to the lapsed paywall.
+  if (!pro) return <Redirect href="/lapsed" />;
   return (
     <Tabs
       screenOptions={{

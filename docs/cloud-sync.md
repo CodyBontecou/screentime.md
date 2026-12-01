@@ -1,8 +1,8 @@
 # screentime.md Cloud
 
-An optional way to sync devices without a shared folder. It is part of Pro. The folder sync in
-[sync-and-bridge.md](sync-and-bridge.md) stays free and keeps working; a device uses one or the
-other.
+An optional way to sync devices without a shared folder. Like everything in the apps, it needs Pro
+(the apps are a free download with a hard paywall). The folder sync in
+[sync-and-bridge.md](sync-and-bridge.md) keeps working; a device uses one or the other.
 
 The server is end-to-end blind: every device in a sync group holds the same 32-byte **sync key**,
 and everything the server stores is derived from it or sealed with it. The server never sees a

@@ -1,0 +1,52 @@
+# First-run onboarding of the Chrome extension: the welcome tab opened on install, then the
+# popup's "link first" state (not linked, desktop app running).
+#
+# Prerequisites (fragment; run with --platform chromium --device chromium-cdp-9222):
+#   1. npm run build (dist/chrome).
+#   2. Google Chrome with a fresh profile and CDP on 9222:
+#        "Google Chrome" --remote-debugging-port=9222 --user-data-dir=<scratch>/profile \
+#          --no-first-run --no-default-browser-check --enable-unsafe-extension-debugging about:blank
+#   3. Install dist/chrome over CDP (browser target): Extensions.loadUnpacked { path: <abs>/dist/chrome }.
+#      That is a real "install", so the extension opens welcome.html and it becomes the active tab.
+#      Stable Chrome ignores --load-extension; and with it the install happens before a window
+#      exists, so no welcome tab opens. Chrome blocks open-url to chrome-extension:// pages, so
+#      the popup is opened with chromium-tabs `new`.
+#   4. The screentime.md desktop app is running (bridge on 127.0.0.1:47615), and this browser is
+#      not linked.
+# The extension id below is derived by Chrome from the dist/chrome path of the worktree it was
+# recorded in (~/dev/screentime.md-paywall); for another checkout, replace it with the id
+# Extensions.loadUnpacked returns.
+# Side effects: opens a popup.html tab. Nothing is paired and nothing is sent to the app.
+version: 2
+requires:
+  platform: chromium
+executionPrerequisite: Google Chrome on CDP port 9222, fresh profile, dist/chrome just installed
+  via CDP Extensions.loadUnpacked (id njknppojmicppflhigmodgeahehcafcl), so the welcome tab it
+  opened on install is the active tab; not linked; screentime.md desktop app running (bridge
+  127.0.0.1:47615)
+steps:
+  - echo: Welcome tab opened by the install
+  - await: { visible: { id: headline } }
+  - assert:
+      { text: { in: { id: headline }, equals: Now link it to the screentime.md app on this Mac } }
+  - assert: { text: { in: { id: installed-text }, equals: Installed in Chrome } }
+  - assert: { visible: { id: steps } }
+  - assert: { visible: { text: What it records } }
+  - assert: { visible: { text: No Mac app? } }
+  # Not linked: the linked confirmation stays hidden (the steps above prove the screen).
+  - assert: { hidden: { id: linked } }
+
+  - echo: Popup, not linked, app running
+  - tool: chromium-tabs
+    args:
+      action: new
+      label: popup
+      url: chrome-extension://njknppojmicppflhigmodgeahehcafcl/popup.html
+  - await: { visible: { id: pair-view }, timeout: 8000 }
+  - await: { idle: true }
+  - assert: { text: { in: { id: badge }, equals: Not linked } }
+  - assert: { visible: { id: pair-code } }
+  - assert: { text: { in: { id: get-mac-app }, equals: Get screentime.md } }
+  - assert: { visible: { text: Domain only. Never private windows. } }
+  # Link first: the site card and Today list give way to the pairing form.
+  - assert: { hidden: { id: site-card } }

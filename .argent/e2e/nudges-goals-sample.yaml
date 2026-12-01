@@ -2,8 +2,9 @@
 # background-time note, see the goal progress on Today, then turn the goal off again.
 #
 # Prerequisites: iOS simulator; Debug build of tech.isolated.screentime on Metro started with
-#   EXPO_PUBLIC_SAMPLE_DATA=1; onboarding done and notifications allowed (onboarding-first-note then
-#   pro-schedule-export leave it so). The sample day is well over 1 h after ~9 AM local time.
+#   EXPO_PUBLIC_SAMPLE_DATA=1; onboarding done with Pro (onboarding-first-note) and notifications
+#   allowed: the onboarding trial no longer asks, so allow them once (the first goal shows the iOS
+#   prompt) or pre-grant with argent's settings-permissions; the daily goal must start Off. The sample day is well over 1 h after ~9 AM local time.
 # Side effects (sample database only): the daily goal is set to 1 h and back to off; the sent-alert
 #   keys for today are stored, and a local "over your goal" notification is posted once a day
 #   (it is a system banner, not asserted here).

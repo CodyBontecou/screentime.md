@@ -2,12 +2,12 @@ import { Platform } from 'react-native';
 import { dateKey, localDays, localHourSlots } from '../core/days.js';
 import { daySummary } from '../core/summary.js';
 import { exportFile, json } from '../core/format.js';
-import { proRequired } from '../core/plans.js';
+import { phoneProRequired } from '../core/plans.js';
 import { readRange } from './usage.js';
 import { whoAmI } from './own.js';
 import { documentsLabel, writeFiles } from './folder.js';
 import { postDay } from './endpoint.js';
-import { addHistory, countExport, exportsUsed, settings } from './store.js';
+import { addHistory, settings } from './store.js';
 import { currentEntitlement } from './purchases.js';
 import { aliases } from './names.js';
 import { syncState } from './sync-state.js';
@@ -128,9 +128,13 @@ function consecutive(dates) {
 
 /** Export the given dates with the current settings. Throws ProRequiredError before reading
  * anything when the request needs Pro. Records one history entry either way.
- * @param {string[]} dates @param {HistoryEntry['kind']} kind @returns {Promise<HistoryEntry>} */
-export async function runExport(dates, kind) {
-  const s = settings();
+ * @param {string[]} dates @param {HistoryEntry['kind']} kind
+ * @param {{destination?:import('../core/settings.js').Settings['destination']}} [options]
+ *   destination: write this run somewhere else without changing the setting (onboarding's first
+ *   note, while an endpoint has no URL yet).
+ * @returns {Promise<HistoryEntry>} */
+export async function runExport(dates, kind, options = {}) {
+  const s = options.destination ? { ...settings(), destination: options.destination } : settings();
   const formatList = /** @type {import('../core/format.js').Format[]} */ (
     Object.entries(s.formats)
       .filter(([, on]) => on)
@@ -141,7 +145,8 @@ export async function runExport(dates, kind) {
     ? /** @type {import('../core/format.js').Format[]} */ (['json'])
     : formatList;
   const ent = await currentEntitlement();
-  const missing = proRequired(ent, kind === 'first' ? 0 : exportsUsed(), {
+  const missing = phoneProRequired(ent, {
+    first: kind === 'first',
     scheduled: kind === 'scheduled' || kind === 'retry' || kind === 'refresh',
     formats: isEndpoint ? ['md'] : usedFormats,
     destination: s.destination.kind,
@@ -174,7 +179,6 @@ export async function runExport(dates, kind) {
       throw new Error('Choose a folder for exports first.');
     if (exportScope() === 'all') {
       await exportCombined(sortedDates, s, usedFormats, isEndpoint, destinationLabel, entry);
-      if (!ent.pro && (kind === 'manual' || kind === 'first')) countExport();
       addHistory(entry);
       return entry;
     }
@@ -211,7 +215,6 @@ export async function runExport(dates, kind) {
     }
     if (unknown > 0)
       entry.message += ` ${unknown} hours had no records and are marked unknown, not zero.`;
-    if (!ent.pro && (kind === 'manual' || kind === 'first')) countExport();
   } catch (error) {
     entry.status = 'failed';
     entry.message = error instanceof Error ? error.message : 'The export failed.';

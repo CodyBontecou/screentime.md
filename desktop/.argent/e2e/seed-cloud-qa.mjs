@@ -5,7 +5,7 @@
 // does. The group's key is a fixed test-only key, so the test can join it with its recovery key
 // (printed). Synthetic data only; never point this at the real server.
 import { createHash, randomBytes, webcrypto } from 'node:crypto';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as cloud from '../../shared/core/cloud.js';
 
@@ -42,6 +42,8 @@ const c = {
 
 await rm(join(root, 'data-cloud'), { recursive: true, force: true });
 await mkdir(join(root, 'data-cloud'), { recursive: true });
+// Past first-run setup, so the test opens on the app (it also passes --dev-pro for the Pro gate).
+await writeFile(join(root, 'data-cloud', 'settings.json'), JSON.stringify({ onboarded: true }));
 
 const syncKey = await c.sha256(c.encode('screentime.md desktop-cloud-join test key'));
 const keys = await cloud.cloudKeys(c, syncKey);

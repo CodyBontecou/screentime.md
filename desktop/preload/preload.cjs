@@ -40,6 +40,8 @@ contextBridge.exposeInMainWorld('screentime', {
   deleteData: call('st:deleteData'),
   recentApps: call('st:recentApps'),
   openExternal: call('st:openExternal'),
+  getExtension: call('st:getExtension'),
+  openLegal: call('st:openLegal'),
   /** @param {(detail:unknown)=>void} listener */
   onChanged: (listener) => {
     /** @param {unknown} _e @param {unknown} detail */

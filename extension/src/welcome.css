@@ -1,0 +1,228 @@
+/* The welcome tab. Tokens, .logo, .tick and base type come from popup.css. */
+
+body.welcome {
+  background: var(--surface-2);
+  font-size: 14px;
+  min-height: 100vh;
+}
+
+a {
+  color: #005ff2;
+}
+
+a:hover {
+  color: var(--text);
+}
+
+.top {
+  height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 56px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.top-name {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.layout {
+  display: flex;
+  gap: 56px;
+  padding: 56px 56px 40px;
+  max-width: 1200px;
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.intro {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ok {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #107d32;
+}
+
+.cross {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--text-2);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+h1 {
+  margin: 0;
+  font-size: 36px;
+  line-height: 40px;
+  font-weight: 700;
+  letter-spacing: -0.6px;
+}
+
+.lead {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--text-2);
+  max-width: 560px;
+}
+
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 620px;
+}
+
+.steps li {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  padding: 16px 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.num {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.step {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.step-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.step-text {
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--text-2);
+}
+
+.linked-card {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  max-width: 620px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: #ecfdec;
+  color: #003a00;
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.linked-card .tick {
+  margin-top: 3px;
+}
+
+.side {
+  width: 340px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 4px;
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--text-2);
+}
+
+.panel h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.panel-quiet {
+  background: var(--divider);
+  border-color: var(--divider);
+  padding: 16px 18px;
+  gap: 6px;
+}
+
+.panel-quiet h2 {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fact {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.fact svg {
+  margin-top: 2px;
+}
+
+@media (max-width: 860px) {
+  .top {
+    padding: 0 16px;
+  }
+
+  .layout {
+    flex-direction: column;
+    gap: 24px;
+    padding: 32px 16px;
+  }
+
+  .side {
+    width: auto;
+  }
+
+  h1 {
+    font-size: 28px;
+    line-height: 32px;
+  }
+}

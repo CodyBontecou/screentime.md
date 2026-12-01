@@ -76,13 +76,13 @@ export function entitlement() {
 /** @param {import('../core/plans.js').Entitlement} value */
 export function saveEntitlement(value) {
   setJSON('entitlement', value);
+  // Kept after Pro ends, so the lapsed paywall can say whether a trial or a subscription ended.
+  if (value.pro) setJSON('last-pro', value);
   emit();
 }
 
-export function exportsUsed() {
-  return getJSON('exports-used', 0);
-}
-export function countExport() {
-  setJSON('exports-used', exportsUsed() + 1);
-  emit();
+/** The last Pro entitlement this phone saw, or null if it never had Pro.
+ * @returns {import('../core/plans.js').Entitlement|null} */
+export function lastPro() {
+  return getJSON('last-pro', null);
 }

@@ -18,19 +18,35 @@ import {
   s,
 } from '../ui/kit.js';
 import { useSettings } from '../ui/hooks.js';
-import { settings as currentSettings, updateSettings } from '../../client/store.js';
+import { usePro } from '../ui/hooks.js';
+import { entitlement, settings as currentSettings, updateSettings } from '../../client/store.js';
 import { requestUsageAccess } from '../../client/access.js';
 import { pickFolder } from '../../client/folder.js';
-import { loadDays, addDays, today } from '../../client/data.js';
+import { loadDays, addDays, sampleDay, today } from '../../client/data.js';
 import { runExport } from '../../client/exporter.js';
-import { buy, loadOffers } from '../../client/purchases.js';
+import { manageSubscriptions, restore } from '../../client/purchases.js';
 import { setScheduleEnabled, syncBackgroundTask } from '../../client/background.js';
-import { chooseSyncFolder, syncState } from '../../client/sync.js';
+import { chooseSyncFolder, syncIfDue, syncState } from '../../client/sync.js';
+import { prefs, updatePrefs } from '../../client/prefs.js';
 import { sampleMode } from '../../client/env.js';
 import { dateTitle } from '../../core/format.js';
 import { formatMinutes, hourLabel } from '../../core/summary.js';
-import { clock } from '../ui/time.js';
+import { nextOccurrence } from '../../core/schedule.js';
+import { proActive, trialDays } from '../../core/plans.js';
+import { clock, whenLabel } from '../ui/time.js';
+import {
+  BuyFooter,
+  PlanList,
+  ProPoints,
+  TrialTimeline,
+  notesPlace,
+  usePlans,
+} from '../ui/plans.js';
 import { copy } from '../../client/platform.js';
+
+/** @typedef {import('../../client/purchases.js').Offer} Offer */
+/** The saved first note, shown again on the paywall.
+ * @typedef {{path:string,minutes:string,pickups:string,unknown:string,sample:boolean}} SavedNote */
 
 const steps = 7;
 
@@ -38,12 +54,31 @@ export default function Onboarding() {
   const params = useLocalSearchParams();
   const only = params.step === '3' && currentSettings().onboarded;
   const [step, setStep] = useState(only ? 3 : 1);
-  const finish = () => {
+  // Screen Time / Usage Access as step 3 left it: without it, step 6 shows sample data.
+  const [access, setAccess] = useState('');
+  const [note, setNote] = useState(/** @type {SavedNote|null} */ (null));
+  const [started, setStarted] = useState(
+    /** @type {{offer:Offer|null,warning:string}|null} */ (null),
+  );
+  /** Pro is active (trial, purchase or restore): finish setup and turn the schedule on, as
+   * onboarding promised a note every morning. @param {Offer|null} offer */
+  const finish = async (offer) => {
     updateSettings((x) => ({ ...x, onboarded: true }));
-    router.replace('/');
+    const warning = await setScheduleEnabled(true).catch((e) =>
+      e instanceof Error ? e.message : String(e),
+    );
+    // Folder sync chosen in step 5 starts now that Pro is on.
+    void syncIfDue({ foreground: true }).catch(() => {});
+    setStarted({ offer, warning });
   };
   const next = () => (only ? router.back() : setStep((n) => Math.min(steps, n + 1)));
   const back = () => (only ? router.back() : setStep((n) => Math.max(1, n - 1)));
+  if (started)
+    return (
+      <Screen testID="onboarding-started" edges={['top', 'bottom']}>
+        <Started offer={started.offer} warning={started.warning} />
+      </Screen>
+    );
   return (
     <Screen testID={`onboarding-${step}`} edges={['top', 'bottom']}>
       {step > 1 && !only && (
@@ -52,6 +87,7 @@ export default function Onboarding() {
             onPress={back}
             accessibilityRole="button"
             accessibilityLabel="Back"
+            testID="onboarding-back"
             hitSlop={8}
             style={{ width: 32, height: 44, justifyContent: 'center' }}
           >
@@ -65,11 +101,18 @@ export default function Onboarding() {
       )}
       {step === 1 && <Welcome onNext={next} />}
       {step === 2 && <ChooseData onNext={next} />}
-      {step === 3 && <Access onNext={next} only={only} />}
+      {step === 3 && <Access onNext={next} only={only} status={access} onStatus={setAccess} />}
       {step === 4 && <Destination onNext={next} />}
       {step === 5 && <SyncStep onNext={next} />}
-      {step === 6 && <FirstNote onNext={next} />}
-      {step === 7 && <Trial onDone={finish} />}
+      {step === 6 && (
+        <FirstNote
+          onNext={next}
+          sample={!sampleMode && access !== 'authorized'}
+          saved={note}
+          onSaved={setNote}
+        />
+      )}
+      {step === 7 && <Paywall note={note} onPro={finish} />}
     </Screen>
   );
 }
@@ -150,6 +193,25 @@ function AppMark({ size }) {
 
 /** @param {{onNext:()=>void}} props */
 function Welcome({ onNext }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(
+    /** @type {{tone:'good'|'warn',text:string}|null} */ (null),
+  );
+  // Restoring here only checks the purchase: setup still runs, and step 7 then just finishes.
+  const doRestore = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const ent = await restore();
+      if (proActive(ent, Date.now())) onNext();
+      else
+        setMessage({ tone: 'warn', text: `No purchase was found for this ${copy.storeAccount}.` });
+    } catch (e) {
+      setMessage({ tone: 'warn', text: e instanceof Error ? e.message : 'Restore failed.' });
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <View style={{ gap: 26, paddingTop: 24 }}>
       <AppMark size={56} />
@@ -157,8 +219,8 @@ function Welcome({ onNext }) {
       <View style={{ gap: 14 }}>
         <Point
           icon="lock-closed-outline"
-          title="No account, no cloud."
-          body="It all runs on this phone."
+          title="Private by design."
+          body="No account. Usage stays on your devices; Cloud sync is optional and end-to-end encrypted."
         />
         <Point
           icon="bar-chart-outline"
@@ -168,6 +230,7 @@ function Welcome({ onNext }) {
         <Point icon="time-outline" title="On a schedule." body="Yesterday's note, every morning." />
       </View>
       {sampleMode && <Banner>Sample data build — every number is fictional.</Banner>}
+      {!!message && <Banner tone={message.tone}>{message.text}</Banner>}
       <View style={{ gap: 6, paddingTop: 12 }}>
         <Button
           label="Get started"
@@ -175,10 +238,15 @@ function Welcome({ onNext }) {
           onPress={onNext}
           testID="onboarding-start"
         />
+        <Text style={[s.small, { textAlign: 'center' }]}>
+          Set up takes a minute. Then try everything free for 7 days.
+        </Text>
         <Button
           kind="quiet"
-          label="I already have Pro — restore"
-          onPress={() => router.push('/paywall')}
+          label={busy ? 'Checking…' : 'I already have Pro: restore'}
+          disabled={busy}
+          onPress={() => void doRestore()}
+          testID="onboarding-restore"
         />
       </View>
     </View>
@@ -260,20 +328,27 @@ function ChooseData({ onNext }) {
   );
 }
 
-/** @param {{onNext:()=>void,only:boolean}} props */
-function Access({ onNext, only }) {
-  const [state, setState] = useState(/** @type {{status:string,message:string}|null} */ (null));
+/** @param {{onNext:()=>void,only:boolean,status:string,onStatus:(status:string)=>void}} props */
+function Access({ onNext, only, status, onStatus }) {
+  const [state, setState] = useState(
+    /** @type {{status:string,message:string}|null} */ (
+      status === 'authorized' ? { status, message: 'Screen time access is allowed.' } : null
+    ),
+  );
   const [busy, setBusy] = useState(false);
   /** @param {boolean} [again] Only re-read the status; don't open Settings again. */
   const ask = async (again = false) => {
     setBusy(true);
     try {
-      setState(await requestUsageAccess(again));
+      const result = await requestUsageAccess(again);
+      setState(result);
+      onStatus(result.status);
     } catch (e) {
       setState({
         status: 'denied',
         message: e instanceof Error ? e.message : 'Access was not granted.',
       });
+      onStatus('denied');
     } finally {
       setBusy(false);
     }
@@ -345,7 +420,14 @@ function Access({ onNext, only }) {
             testID="onboarding-allow"
           />
         )}
-        {!granted && <Button kind="quiet" label="Skip for now" onPress={onNext} />}
+        {!granted && (
+          <Button
+            kind="quiet"
+            label="Skip for now"
+            onPress={onNext}
+            testID="onboarding-skip-access"
+          />
+        )}
       </View>
     </View>
   );
@@ -356,7 +438,7 @@ function Destination({ onNext }) {
   const st = useSettings();
   const [error, setError] = useState('');
   const kind = st.destination.kind;
-  /** @param {'vault'|'files'|'documents'} k */
+  /** @param {import('../../core/settings.js').DestinationKind} k */
   const choose = async (k) => {
     setError('');
     if (k === 'documents') {
@@ -364,6 +446,11 @@ function Destination({ onNext }) {
         ...x,
         destination: { ...x.destination, kind: k, subfolder: 'Screen Time' },
       }));
+      return;
+    }
+    // Everyone who finishes setup has Pro, so an endpoint is fine here; its URL is set in Export.
+    if (k === 'endpoint') {
+      updateSettings((x) => ({ ...x, destination: { ...x.destination, kind: k } }));
       return;
     }
     try {
@@ -385,7 +472,9 @@ function Destination({ onNext }) {
   const folder =
     kind === 'documents'
       ? copy.documentsPath
-      : `${st.destination.folderName}/${st.destination.subfolder}`;
+      : kind === 'endpoint'
+        ? st.destination.endpoint || 'Set up in Export'
+        : `${st.destination.folderName}/${st.destination.subfolder}`;
   return (
     <View style={{ gap: 18 }}>
       <Heading body="One Markdown note per day. Add JSON or CSV later in Export.">
@@ -418,18 +507,18 @@ function Destination({ onNext }) {
           testID="dest-documents"
         />
         <Choice
-          title="Your own endpoint"
-          hint="POST JSON to a URL you control. Set up in Export."
-          locked
-          checked={false}
           mark="radio"
-          onPress={() =>
-            setError('Endpoints are part of Pro. You can set one up in Export after setup.')
-          }
+          checked={kind === 'endpoint'}
+          onPress={() => void choose('endpoint')}
+          title="Your own endpoint"
+          hint="POST JSON to a URL you control. You set the URL in Export after setup."
+          testID="dest-endpoint"
         />
       </Card>
       <Card style={{ gap: 2 }}>
-        <Text style={{ fontSize: 12, color: color.muted }}>Saving to</Text>
+        <Text style={{ fontSize: 12, color: color.muted }}>
+          {kind === 'endpoint' ? 'Endpoint' : 'Saving to'}
+        </Text>
         <Text style={[mono, { fontSize: 13, color: color.ink }]} testID="dest-folder">
           {folder}
         </Text>
@@ -440,10 +529,54 @@ function Destination({ onNext }) {
   );
 }
 
-/** Optional: share a folder with the Mac so both apps show every device.
+/** A radio box for step 5.
+ * @param {{checked:boolean,onPress:()=>void,title:string,badge?:string,hint:string,testID:string}} props */
+function Option({ checked, onPress, title, badge, hint, testID }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ checked }}
+      accessibilityLabel={title}
+      testID={testID}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: 12,
+        padding: 14,
+        borderRadius: 14,
+        backgroundColor: color.card,
+        borderWidth: checked ? 2 : 1,
+        borderColor: checked ? color.accent : color.line,
+      }}
+    >
+      <View
+        style={{
+          width: 20,
+          height: 20,
+          marginTop: 1,
+          borderRadius: 10,
+          borderWidth: checked ? 6 : 2,
+          borderColor: checked ? color.accent : '#949494',
+        }}
+      />
+      <View style={{ flex: 1, gap: 3 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Text style={{ fontSize: 16, fontWeight: '600', color: color.ink }}>{title}</Text>
+          {!!badge && <Badge tone="accent">{badge}</Badge>}
+        </View>
+        <Text style={{ fontSize: 13, lineHeight: 18, color: color.text2 }}>{hint}</Text>
+      </View>
+    </Pressable>
+  );
+}
+
+/** Optional: see the Mac here too, through a shared folder or screentime.md Cloud. Cloud is Pro,
+ * so choosing it is only recorded here; its setup opens right after the trial or purchase.
  * @param {{onNext:()=>void}} props */
 function SyncStep({ onNext }) {
   const [state, setState] = useState(syncState());
+  const [kind, setKind] = useState(prefs().cloudChosen ? 'cloud' : 'folder');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const choose = async () => {
@@ -451,6 +584,7 @@ function SyncStep({ onNext }) {
     setError('');
     try {
       await chooseSyncFolder();
+      updatePrefs({ cloudChosen: false });
       void syncBackgroundTask().catch(() => {});
     } catch (e) {
       if (e instanceof Error && !/cancel/i.test(e.message)) setError(e.message);
@@ -459,38 +593,39 @@ function SyncStep({ onNext }) {
       setBusy(false);
     }
   };
+  const cloud = kind === 'cloud';
   return (
     <View style={{ gap: 18 }}>
-      <View
-        style={{
-          width: 56,
-          height: 56,
-          borderRadius: 14,
-          backgroundColor: color.ink,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Ionicons name="laptop-outline" size={28} color="#fff" />
+      <Heading body="Install screentime.md on your Mac and both apps show all your devices. Pick how they meet.">
+        See your Mac here too
+      </Heading>
+      <View style={{ gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Sync">
+        <Option
+          checked={!cloud}
+          onPress={() => setKind('folder')}
+          title={copy.syncOptionFolder}
+          hint={copy.syncOptionFolderHint}
+          testID="sync-option-folder"
+        />
+        <Option
+          checked={cloud}
+          onPress={() => setKind('cloud')}
+          title="screentime.md Cloud"
+          badge="No folder needed"
+          hint="Pair your Mac with a code. Turns on with your trial."
+          testID="sync-option-cloud"
+        />
       </View>
-      <Heading body={copy.syncStepBody}>See your Mac here too</Heading>
-      <Card style={{ gap: 8 }}>
-        <Point
-          icon="cloud-outline"
-          title={copy.syncStepFolderTitle}
-          body={copy.syncStepFolderBody}
-        />
-        <Point
-          icon="desktop-outline"
-          title="On your Mac."
-          body="Install screentime.md and choose the same folder in Devices & sync."
-        />
-        <Point
-          icon="lock-closed-outline"
-          title="Still no server."
-          body="Files move only through your folder."
-        />
-      </Card>
+      <View
+        style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start', paddingHorizontal: 2 }}
+      >
+        <Ionicons name="lock-closed-outline" size={16} color={color.text2} />
+        <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, color: color.text2 }}>
+          {cloud
+            ? 'End-to-end encrypted: the server never sees an app, a site, a date or a minute.'
+            : 'Files move only through your folder. No server.'}
+        </Text>
+      </View>
       {!!state.folderId && (
         <Banner tone="good">
           {state.viewOnly
@@ -502,6 +637,15 @@ function SyncStep({ onNext }) {
       <View style={{ gap: 6 }}>
         {state.folderId ? (
           <Button label="Continue" onPress={onNext} testID="onboarding-continue" />
+        ) : cloud ? (
+          <Button
+            label="Use screentime.md Cloud"
+            onPress={() => {
+              updatePrefs({ cloudChosen: true });
+              onNext();
+            }}
+            testID="onboarding-sync-cloud"
+          />
         ) : (
           <Button
             label={busy ? 'Syncing…' : 'Choose sync folder'}
@@ -514,34 +658,50 @@ function SyncStep({ onNext }) {
           <Button
             kind="quiet"
             label="Skip, I only use this phone"
-            onPress={onNext}
+            onPress={() => {
+              updatePrefs({ cloudChosen: false });
+              onNext();
+            }}
             testID="onboarding-skip-sync"
           />
         )}
       </View>
       <Text style={[s.small, { textAlign: 'center' }]}>
-        {sampleMode
-          ? 'Sample data build: sync is off.'
+        {sampleMode && !cloud
+          ? 'Sample data build: folder sync is off.'
           : 'You can set this up later in Export › Sync with your computer.'}
       </Text>
     </View>
   );
 }
 
-/** @param {{onNext:()=>void}} props */
-function FirstNote({ onNext }) {
+/** Where the first note goes, as "Screen Time/2026-11-29.md".
+ * @param {import('../../core/settings.js').Settings['destination']} d @param {string} date */
+function notePath(d, date) {
+  return `${d.subfolder || d.folderName || copy.documentsRoot}/${date}.md`;
+}
+
+/** The first note: the free proof before the paywall. Without Screen Time access it shows
+ * fictional sample data, labelled, instead of an empty card, and saves nothing.
+ * @param {{onNext:()=>void,sample:boolean,saved:SavedNote|null,onSaved:(note:SavedNote)=>void}} props */
+function FirstNote({ onNext, sample, saved, onSaved }) {
+  const st = useSettings();
   const date = addDays(today(), -1);
   const [data, setData] = useState(
     /** @type {import('../../client/data.js').Loaded|null} */ (null),
   );
   const [error, setError] = useState('');
-  const [saved, setSaved] = useState('');
+  const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
+    if (sample) {
+      setData(sampleDay(date));
+      return;
+    }
     loadDays(date, 1)
       .then(setData)
       .catch((e) => setError(e instanceof Error ? e.message : 'Screen time could not be read.'));
-  }, [date]);
+  }, [date, sample]);
   const main = data?.apps[0]?.series[0];
   const top = main
     ? [...main.hours]
@@ -549,38 +709,50 @@ function FirstNote({ onNext }) {
         .sort((a, b) => (b.minutes ?? 0) - (a.minutes ?? 0))
         .slice(0, 3)
     : [];
+  const stats = {
+    minutes: main ? formatMinutes(main.minutes) : '—',
+    pickups: main?.pickups === null || main?.pickups === undefined ? '—' : String(main.pickups),
+    unknown: main ? String(main.unknownHours.length) : '24',
+  };
+  // An endpoint has no URL yet during setup, so the first note goes to the app's own folder
+  // for this one run; the endpoint stays the destination.
+  const endpoint = st.destination.kind === 'endpoint';
+  const target = endpoint
+    ? { ...st.destination, kind: /** @type {const} */ ('documents'), subfolder: 'Screen Time' }
+    : st.destination;
   const save = async () => {
     setBusy(true);
     setError('');
     try {
-      // The first note always goes to a folder; endpoints are a Pro destination.
-      const st = currentSettings();
-      if (
-        st.destination.kind === 'endpoint' ||
-        ((st.destination.kind === 'vault' || st.destination.kind === 'files') &&
-          !st.destination.folderId)
-      )
+      // Vault or folder without a picked folder: fall back to the app's own folder.
+      if ((target.kind === 'vault' || target.kind === 'files') && !target.folderId)
         updateSettings((x) => ({ ...x, destination: { ...x.destination, kind: 'documents' } }));
       updateSettings((x) => ({ ...x, formats: { ...x.formats, md: true } }));
-      const entry = await runExport([date], 'first');
-      setSaved(entry.message);
+      const entry = await runExport([date], 'first', endpoint ? { destination: target } : {});
+      setMessage(
+        endpoint ? `${entry.message} Your endpoint takes over once its URL is set.` : entry.message,
+      );
+      onSaved({
+        path: notePath(endpoint ? target : currentSettings().destination, date),
+        ...stats,
+        sample: sampleMode,
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The note could not be saved.');
     } finally {
       setBusy(false);
     }
   };
+  const labelled = sample || sampleMode;
   return (
     <View style={{ gap: 16 }}>
-      <View style={{ alignSelf: 'flex-start' }}>
-        <Badge tone="good">Free</Badge>
-      </View>
       <Heading body={copy.readJustNow}>Here's yesterday, as a note</Heading>
       <Card padded={false}>
         <View
           style={{
             flexDirection: 'row',
             justifyContent: 'space-between',
+            alignItems: 'center',
             paddingHorizontal: 14,
             paddingVertical: 10,
             borderBottomWidth: 1,
@@ -588,22 +760,18 @@ function FirstNote({ onNext }) {
           }}
         >
           <Text style={[mono, { fontSize: 11, color: color.muted }]}>{date}.md</Text>
+          {labelled && <Badge tone="warn">Sample</Badge>}
         </View>
         {!data && !error && <ActivityIndicator style={{ margin: 24 }} />}
         {data && (
-          <View style={{ padding: 14, gap: 10 }}>
+          <View style={{ padding: 14, gap: 10 }} testID="first-note-card">
             <Text style={{ fontSize: 18, fontWeight: '700', color: color.ink }}>
               {dateTitle(date)}
             </Text>
             <View style={{ flexDirection: 'row', gap: 8 }}>
-              <Mini label="Screen time" value={main ? formatMinutes(main.minutes) : '—'} />
-              <Mini
-                label="Pickups"
-                value={
-                  main?.pickups === null || main?.pickups === undefined ? '—' : String(main.pickups)
-                }
-              />
-              <Mini label="Unknown hours" value={main ? String(main.unknownHours.length) : '24'} />
+              <Mini label="Screen time" value={stats.minutes} />
+              <Mini label="Pickups" value={stats.pickups} />
+              <Mini label="Unknown hours" value={stats.unknown} />
             </View>
             {top.map((h) => (
               <View
@@ -638,9 +806,18 @@ function FirstNote({ onNext }) {
           </View>
         )}
       </Card>
-      {!!saved && <Banner tone="good">{saved}</Banner>}
+      {sample ? (
+        <Banner testID="first-note-sample">
+          Sample data: this phone can't read its own screen time yet, so these numbers aren't yours.
+        </Banner>
+      ) : (
+        <Text style={[mono, { fontSize: 12, color: color.text2 }]} testID="first-note-path">
+          {endpoint ? `${copy.documentsRoot}/Screen Time` : notePath(st.destination, date)}
+        </Text>
+      )}
+      {!!message && <Banner tone="good">{message}</Banner>}
       {!!error && <Banner tone="warn">{error}</Banner>}
-      {saved ? (
+      {sample || saved ? (
         <Button label="Continue" onPress={onNext} testID="onboarding-continue" />
       ) : (
         <Button
@@ -650,7 +827,14 @@ function FirstNote({ onNext }) {
           testID="onboarding-save"
         />
       )}
-      {!saved && <Button kind="quiet" label="Continue without saving" onPress={onNext} />}
+      {!sample && !saved && (
+        <Button
+          kind="quiet"
+          label="Continue without saving"
+          onPress={onNext}
+          testID="onboarding-skip-save"
+        />
+      )}
     </View>
   );
 }
@@ -665,69 +849,137 @@ function Mini({ label, value }) {
   );
 }
 
-/** @param {{onDone:()=>void}} props */
-function Trial({ onDone }) {
+/** Step 7: the hard paywall. No close button and no "not now": the ways forward are a trial or
+ * purchase, Restore, or Back to an earlier step.
+ * @param {{note:SavedNote|null,onPro:(offer:Offer|null)=>Promise<void>}} props */
+function Paywall({ note, onPro }) {
   const st = useSettings();
-  const [offer, setOffer] = useState(
-    /** @type {import('../../client/purchases.js').Offer|null} */ (null),
-  );
-  const [error, setError] = useState('');
+  const pro = usePro();
+  const plans = usePlans(onPro);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    loadOffers()
-      .then((o) => setOffer(o.yearly))
-      .catch((e) => setError(e instanceof Error ? e.message : 'Plans could not be loaded.'));
-  }, []);
-  const folder =
-    st.destination.kind === 'documents'
-      ? copy.onThisPhone
-      : `${st.destination.folderName}/${st.destination.subfolder}`;
-  const start = async () => {
-    if (!offer) return;
-    setBusy(true);
-    setError('');
-    try {
-      await buy(offer);
-      updateSettings((x) => ({ ...x, onboarded: true }));
-      await setScheduleEnabled(true).catch((e) =>
-        setError(e instanceof Error ? e.message : String(e)),
-      );
-      onDone();
-    } catch (e) {
-      if (!(e instanceof Error && e.message === 'cancelled'))
-        setError(e instanceof Error ? e.message : 'The trial could not start.');
-    } finally {
-      setBusy(false);
-    }
-  };
-  const timeline = [
+  const at = clock(st.schedule.minuteOfDay);
+  const body =
+    st.destination.kind === 'endpoint'
+      ? `Yesterday's screen time goes to your endpoint at ${at}, once you set its URL in Export. No tapping.`
+      : `Yesterday's screen time lands in ${notesPlace(st)} at ${at}. No tapping.`;
+  return (
+    <View style={{ gap: 18 }}>
+      <View style={{ gap: 6 }}>
+        <Text style={{ fontSize: 13, fontWeight: '600', color: color.accentInk }}>
+          screentime.md Pro
+        </Text>
+        <Heading body={body}>A note like that, every morning</Heading>
+      </View>
+      {note && (
+        <Card style={{ gap: 10, paddingVertical: 12, paddingHorizontal: 14 }} padded={false}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Ionicons name="checkmark" size={16} color={color.good} />
+            <Text style={{ flex: 1, fontSize: 13, fontWeight: '600', color: color.goodInk }}>
+              Your first note is saved
+            </Text>
+            {note.sample && <Badge tone="warn">Sample</Badge>}
+          </View>
+          <Text style={[mono, { fontSize: 12, color: color.text2 }]}>{note.path}</Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Mini label="Observed" value={note.minutes} />
+            <Mini label="Pickups" value={note.pickups} />
+            <Mini label="Unknown hours" value={note.unknown} />
+          </View>
+        </Card>
+      )}
+      <ProPoints />
+      {pro ? (
+        <View style={{ gap: 10 }}>
+          <Banner tone="good">{`Pro is active on this ${copy.storeAccount}.`}</Banner>
+          <Button
+            label={busy ? 'Finishing…' : 'Finish setup'}
+            disabled={busy}
+            onPress={() => {
+              setBusy(true);
+              void onPro(null).finally(() => setBusy(false));
+            }}
+            testID="onboarding-finish"
+          />
+        </View>
+      ) : (
+        <>
+          <PlanList offers={plans.offers} plan={plans.plan} onPick={plans.setPlan} />
+          {!!plans.offer?.trial && <TrialTimeline />}
+          <BuyFooter plans={plans} />
+        </>
+      )}
+    </View>
+  );
+}
+
+/** "Dec 5". @param {number} ms */
+const day = (ms) =>
+  new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric' }).toUpperCase();
+
+/** After the trial or purchase: what happens next, with real dates.
+ * @param {{offer:Offer|null,warning:string}} props */
+function Started({ offer, warning }) {
+  const st = useSettings();
+  const ent = entitlement();
+  const cloud = prefs().cloudChosen;
+  const now = Date.now();
+  const trialEnds = ent.trialEndsAt ?? (offer?.trial ? now + trialDays * 86400000 : null);
+  const inTrial = trialEnds !== null && trialEnds > now;
+  const next = nextOccurrence(st.schedule, now);
+  const weekly = st.schedule.repeat === 'weekly';
+  const endpoint = st.destination.kind === 'endpoint';
+  const needsUrl = endpoint && !st.destination.endpoint;
+  const period = (offer?.id ?? ent.plan) === 'weekly' ? 'week' : 'year';
+  /** @type {[string,string,string,string][]} icon, when, title, body */
+  const rows = [
     [
-      'checkmark',
-      'Today',
-      'Trial starts',
-      `Scheduled exports turn on. Your first daily note arrives tomorrow at ${clock(st.schedule.minuteOfDay)}.`,
-    ],
-    [
-      'notifications-outline',
-      'Day 5',
-      'A reminder',
-      "We'll send a notification two days before the trial ends.",
-    ],
-    [
-      'time-outline',
-      'Day 7',
-      'Trial ends',
-      `You are charged ${offer?.price || 'the yearly price'} unless you cancel before then.`,
+      'document-text-outline',
+      next === null ? 'SOON' : whenLabel(next).toUpperCase(),
+      weekly ? 'First weekly note' : 'First daily note',
+      needsUrl
+        ? "Set your endpoint's URL in Export, then every day is sent there."
+        : endpoint
+          ? 'Yesterday’s screen time is sent to your endpoint.'
+          : `Yesterday's screen time lands in ${notesPlace(st)}.`,
     ],
   ];
+  if (inTrial && trialEnds !== null) {
+    rows.push([
+      'notifications-outline',
+      day(trialEnds - 2 * 86400000),
+      'A reminder',
+      'A notification two days before the trial ends.',
+    ]);
+    rows.push([
+      'time-outline',
+      day(trialEnds),
+      'Trial ends',
+      `${offer?.price ? `${offer.price} for the ${period}` : 'Your plan starts'}, unless you cancel before then.`,
+    ]);
+  }
+  const see = () => router.replace('/');
   return (
-    <View style={{ gap: 16 }}>
-      <Heading body={`Yesterday's screen time lands in ${folder} every morning. No tapping.`}>
-        A note like that, every morning
+    <View style={{ gap: 22, paddingTop: 48 }}>
+      <View
+        style={{
+          width: 56,
+          height: 56,
+          borderRadius: 28,
+          backgroundColor: color.goodSoft,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Ionicons name="checkmark" size={28} color={color.good} />
+      </View>
+      <Heading
+        body={`${inTrial ? 'Your trial is on' : 'Pro is active'} and ${weekly ? 'weekly' : 'daily'} notes are scheduled.${needsUrl || cloud ? '' : ' Nothing else to do.'}`}
+      >
+        You're all set
       </Heading>
       <Card>
-        {timeline.map(([icon, when, title, body], i) => (
-          <View key={when} style={{ flexDirection: 'row', gap: 14 }}>
+        {rows.map(([icon, when, title, body], i) => (
+          <View key={title} style={{ flexDirection: 'row', gap: 14 }}>
             <View style={{ alignItems: 'center', width: 28 }}>
               <View
                 style={{
@@ -745,53 +997,54 @@ function Trial({ onDone }) {
                   color={i ? color.text2 : '#fff'}
                 />
               </View>
-              {i < timeline.length - 1 && (
+              {i < rows.length - 1 && (
                 <View
                   style={{ width: 2, flex: 1, backgroundColor: color.line, marginVertical: 4 }}
                 />
               )}
             </View>
-            <View style={{ flex: 1, gap: 2, paddingBottom: 14 }}>
-              <Text style={s.label}>{when}</Text>
+            <View style={{ flex: 1, gap: 2, paddingBottom: i < rows.length - 1 ? 14 : 0 }}>
+              <Text style={{ fontSize: 12, fontWeight: '600', color: color.muted }}>{when}</Text>
               <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>{title}</Text>
               <Text style={{ fontSize: 13, lineHeight: 18, color: color.text2 }}>{body}</Text>
             </View>
           </View>
         ))}
       </Card>
-      {!!error && <Banner tone="warn">{error}</Banner>}
-      <Button
-        label={
-          busy
-            ? 'Starting…'
-            : offer?.trial
-              ? 'Start 7-day free trial'
-              : offer?.available
-                ? `Subscribe · ${offer.price}/year`
-                : 'Plans unavailable'
-        }
-        onPress={() => void start()}
-        disabled={busy || !offer?.available}
-        testID="onboarding-trial"
-      />
-      {!!offer?.available && (
-        <Text style={[s.small, { textAlign: 'center' }]}>
-          {offer.trial ? `7 days free, then ${offer.price}/year. ` : ''}Cancel anytime in{' '}
-          {copy.manageSubscriptions}.
-        </Text>
-      )}
-      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16, flexWrap: 'wrap' }}>
+      {!!warning && <Banner tone="warn">{warning}</Banner>}
+      <View style={{ gap: 6 }}>
+        {cloud ? (
+          <Button
+            label="Set up screentime.md Cloud"
+            onPress={() => {
+              // Cloud was chosen in step 5; start or join it now that Pro is on.
+              updatePrefs({ cloudChosen: false });
+              router.replace('/');
+              router.push('/sync');
+            }}
+            testID="started-cloud"
+          />
+        ) : needsUrl ? (
+          <Button
+            label="Set up your endpoint"
+            onPress={() => router.replace('/export')}
+            testID="started-endpoint"
+          />
+        ) : null}
         <Button
-          kind="quiet"
-          label="See all plans"
-          onPress={() => router.push('/paywall?from=onboarding')}
+          kind={cloud || needsUrl ? 'quiet' : 'primary'}
+          label="See today"
+          onPress={see}
+          testID="started-today"
         />
-        <Button
-          kind="quiet"
-          label="Not now, I'll export by hand"
-          onPress={onDone}
-          testID="onboarding-skip-trial"
-        />
+        {ent.plan !== 'lifetime' && (
+          <Button
+            kind="quiet"
+            label="Manage subscription"
+            onPress={() => void manageSubscriptions().catch(() => {})}
+            testID="started-manage"
+          />
+        )}
       </View>
     </View>
   );

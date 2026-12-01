@@ -8,12 +8,15 @@ import { syncIfDue } from './sync.js';
 import { syncState } from './sync-state.js';
 import { nudgesOn } from './prefs.js';
 import { runNudges } from './nudges.js';
+import { hasPro } from './purchases.js';
 
 const task = 'screentime-scheduled-export';
 let running = false;
 
 /** Run whatever the schedule says is due. Safe to call often: from the OS background task and
- * whenever the app comes to the foreground, so a missed run catches up. */
+ * whenever the app comes to the foreground, so a missed run catches up. Without Pro nothing
+ * runs and nothing is marked handled, so subscribing again catches up the missed occurrences
+ * (at most seven, core/schedule.js). */
 export async function runDue(now = Date.now()) {
   if (running) return;
   running = true;
@@ -22,6 +25,7 @@ export async function runDue(now = Date.now()) {
     const state = scheduleState();
     const { days, through } = dueWork(s.schedule, state, now);
     if (!days.length) return;
+    if (!(await hasPro().catch(() => false))) return;
     const complete = days.filter((d) => !d.partial);
     const refresh = days.filter((d) => d.partial);
     const failed = { ...state.failed };
@@ -62,6 +66,8 @@ export async function runDue(now = Date.now()) {
 
 TaskManager.defineTask(task, async () => {
   try {
+    // A hard paywall: without Pro the phone does no background work at all.
+    if (!(await hasPro().catch(() => false))) return BackgroundTask.BackgroundTaskResult.Success;
     await runDue();
     await syncIfDue().catch(() => {});
     await runNudges().catch(() => {});

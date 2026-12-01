@@ -1,19 +1,21 @@
 # Android onboarding with real usage data: the Android data choices (Pickups, no Websites), Usage
 # Access granted on Android's own App usage data page for screentime.md (one Back returns to the
 # app, which notices the grant by itself), the In the app destination, sync skipped, yesterday's
-# note read from this phone and saved, the trial step with no Play products ("Plans unavailable"),
-# and Today.
+# note read from this phone and saved, and the step 7 hard paywall with no Play products ("Plans
+# unavailable"). Without products there is no way past the paywall, so the test ends there.
 #
 # Prerequisites: an Android phone or emulator (Android 10+, English locale: the Settings steps use
 #   Android's own labels) with a Debug build of tech.isolated.screentime and Metro reachable
 #   (`adb reverse tcp:8081 tcp:8081`). Reset before each run:
 #     adb shell pm clear tech.isolated.screentime
 #     adb shell appops set tech.isolated.screentime GET_USAGE_STATS default
-#   The Play products don't exist yet, so the trial step shows "Plans unavailable"; once they do,
-#   step "onboarding-trial" changes and this check must be updated.
+#   The Play products don't exist yet, so the paywall's button reads "Plans unavailable"; once they
+#   do, the last check changes and the test can continue through a test purchase.
+# Not replayed since the hard-paywall change (2026-11-30): no Android device with real Usage Access
+#   was available. Replay it before relying on it.
 # Side effects (app data only): Usage Access turned on for screentime.md; onboarding completed;
 #   one Markdown note for yesterday written to the app's private Exports/Screen Time folder; one
-#   History entry. Reads this device's real usage; no numbers are checked or stored in the test.
+#   History entry. Onboarding is not completed (it completes only with Pro). Reads this device's real usage; no numbers are checked or stored in the test.
 # Coordinate exceptions: none.
 version: 2
 requires:
@@ -76,18 +78,13 @@ steps:
       visible: { text: 1 file written to In the app/Exports/Screen Time/ }
       timeout: 20000
 
-  - echo: Continue. Expect the trial step; no Play products yet, so no price and no purchase
+  - echo: Continue. Expect the hard paywall; no Play products yet, so no price and no way past it
   - tap: { id: onboarding-continue }
   - await:
-      visible: { id: onboarding-skip-trial }
+      visible: { id: plan-yearly }
       timeout: 15000
   - await: { idle: true }
+  - scroll-to: { target: { id: paywall-buy } }
   - await:
-      text: { in: { id: onboarding-trial }, contains: Plans unavailable }
-
-  - echo: Not now. Expect the Today tab with this phone's usage
-  - tap: { id: onboarding-skip-trial }
-  - await:
-      visible: { id: today-total }
-      timeout: 20000
-  - await: { visible: { id: tab-today } }
+      text: { in: { id: paywall-buy }, contains: Plans unavailable }
+  - await: { visible: { id: paywall-restore } }

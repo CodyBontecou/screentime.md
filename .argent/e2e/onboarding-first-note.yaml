@@ -1,10 +1,18 @@
-# Onboarding → free first note → History → paywall → simulated trial → Pro status.
+# Full onboarding with the hard paywall: Welcome → data → access → destination → Cloud chosen in
+# step 5 → free first note → step 7 paywall (yearly default, 7-day trial timeline, Restore, no
+# close) → simulated trial → "You're all set" (real dates, Cloud setup offer) → Today → History →
+# Export → Pro shows the trial.
 # Prerequisites: iOS simulator; a fresh install of a Debug build (reinstall the app first — the
 #   test expects onboarding); Metro started with EXPO_PUBLIC_SAMPLE_DATA=1 so data and purchases
 #   are fictional.
 # Side effects (sample database only): onboarding completed, one Markdown note written to
-#   Documents/Sample exports/Screen Time/, the free export used, a simulated Pro trial recorded.
-version: 1
+#   Documents/Sample exports/Screen Time/, a simulated yearly trial recorded, the daily schedule
+#   turned on (6:00 AM), screentime.md Cloud recorded as chosen (not started: sample builds keep
+#   Cloud off).
+# Coordinate exceptions: none. The recorder could not resolve most taps from its pre-tap tree
+#   (it reported a stray AXTextField); each tap was converted to the id that `describe` showed at
+#   the tapped point.
+version: 2
 requires:
   platform: ios
 steps:
@@ -12,8 +20,9 @@ steps:
   - launch: tech.isolated.screentime
   - await:
       visible: { id: onboarding-start }
-      timeout: 60000
+      timeout: 90000
   - await: { idle: true }
+  - await: { visible: { text: Then try everything free for 7 days. } }
 
   - echo: Welcome → Get started. Expect the data choices
   - tap: { id: onboarding-start }
@@ -27,20 +36,21 @@ steps:
   - await: { idle: true }
   - tap: { id: onboarding-allow }
   - await: { visible: { text: Screen time access is allowed. } }
-  - await: { visible: { id: onboarding-continue } }
   - tap: { id: onboarding-continue }
 
-  - echo: Destination. Keep On this iPhone (the system folder picker is not automated)
-  - await: { visible: { id: dest-documents } }
+  - echo: Destination. The endpoint is offered (no Pro refusal); keep On this iPhone
+  - await: { visible: { id: dest-endpoint } }
   - await: { idle: true }
   - tap: { id: onboarding-continue }
 
-  - echo: Sync with your Mac (optional). Skip; sync is off in sample builds
-  - await: { visible: { id: onboarding-skip-sync } }
+  - echo: 'Other devices: choose screentime.md Cloud (recorded now, set up after the trial starts)'
+  - await: { visible: { id: sync-option-cloud } }
   - await: { idle: true }
-  - tap: { id: onboarding-skip-sync }
+  - tap: { id: sync-option-cloud }
+  - await: { visible: { id: onboarding-sync-cloud } }
+  - tap: { id: onboarding-sync-cloud }
 
-  - echo: First note preview. Save it as the free export
+  - echo: First note preview. Save it (free, before the paywall)
   - await:
       visible: { id: onboarding-save }
       timeout: 15000
@@ -51,39 +61,42 @@ steps:
       timeout: 15000
   - tap: { id: onboarding-continue }
 
-  - echo: Trial offer. Decline and land on Today
-  - await:
-      visible: { id: onboarding-skip-trial }
-      timeout: 15000
+  - echo: 'Step 7 hard paywall: saved note card, yearly default with 7-day trial and timeline, no close button'
+  - await: { visible: { id: plan-yearly }, timeout: 15000 }
   - await: { idle: true }
-  - tap: { id: onboarding-skip-trial }
-  - await:
-      visible: { id: today-total }
-      timeout: 15000
-  - await: { idle: true }
-  # The hourly chart sits below the insights and stat tiles.
-  - scroll-to:
-      target: { id: hour-0 }
-  - assert:
-      visible: { id: hour-0 }
+  - await: { visible: { text: Your first note is saved } }
+  - scroll-to: { target: { id: paywall-buy } }
+  - await: { text: { in: { id: paywall-buy }, contains: Start 7-day free trial } }
+  - await: { visible: { text: 'First charge, unless you cancel' } }
+  - await: { visible: { id: paywall-restore } }
 
-  - echo: History shows the first note
+  - echo: Start the simulated trial. Expect You're all set with the Cloud setup offer
+  - tap: { id: paywall-buy }
+  - await:
+      visible: { id: started-today }
+      timeout: 15000
+  - await: { idle: true }
+  - await: { visible: { text: Trial ends } }
+  - await: { visible: { id: started-cloud } }
+
+  - echo: See today. Expect Today with the device switcher
+  - tap: { id: started-today }
+  - await:
+      visible: { id: view-all }
+      timeout: 15000
+  - await: { idle: true }
+
+  - echo: History shows the first note; Export → Pro shows the trial with the schedule on
+  # Today keeps loading after the Started screen is replaced; wait for the tab bar to settle.
+  - await: { visible: { id: tab-history } }
+  - await: { idle: true }
   - tap: { id: tab-history }
   - await: { visible: { id: history-0 } }
   - await: { idle: true }
-
-  - echo: Export. JSON is Pro-only, so tapping it opens the paywall
   - tap: { id: tab-export }
-  - await: { visible: { id: schedule-row } }
+  - await: { visible: { id: pro-chip } }
   - await: { idle: true }
-  - tap: { id: format-json }
-  - await:
-      visible: { id: paywall-buy }
-      timeout: 15000
-  - await: { idle: true }
-
-  - echo: Start the simulated trial. Expect Pro status
-  - tap: { id: paywall-buy }
+  - tap: { id: pro-chip }
   - await:
       visible: { text: Free trial active }
       timeout: 15000

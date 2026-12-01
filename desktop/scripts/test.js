@@ -9,10 +9,15 @@ import { DeviceFiles, folderHealth } from '../main/devices.js';
 import { dayEntries, Downloads, fileState, isDataless, placeholderTarget } from '../main/icloud.js';
 import { mergedAliases, renamed, withAliases } from '../main/names.js';
 import { goalAlerts, summaryDates, weekOf, weeklyDue } from '../main/nudges.js';
-import { icloudChoice } from '../main/setup.js';
+import { extensionLinks, icloudChoice, legalLinks } from '../main/setup.js';
 import { Exporter, exportFiles } from '../main/exporter.js';
 import { clipToActive, parseSiteSession } from '../main/sites.js';
-import { defaultDesktopSettings, mergeKnown, SettingsStore } from '../main/store.js';
+import {
+  defaultDesktopSettings,
+  mergeKnown,
+  migrateSettings,
+  SettingsStore,
+} from '../main/store.js';
 import { Tracker } from '../main/tracker.js';
 import { dashboardView, overviewView, periodView, sessionsView } from '../main/views.js';
 import { Icons } from '../main/icons.js';
@@ -71,6 +76,38 @@ await test('settings actions are validated', () => {
   assert.ok(s.export.state.enabledAt, 'turning the schedule on starts it from now');
   assert.throws(() => settingsChange({ type: 'schedule', patch: { minuteOfDay: 2000 } }));
   assert.throws(() => settingsChange({ type: 'exportFormat', format: 'exe', on: true }));
+});
+
+await test('first-run setup: new installs see it, existing settings skip it', async () => {
+  assert.equal(defaultDesktopSettings('m', 'M').onboarded, false);
+  assert.deepEqual(migrateSettings({ tracking: {} }), { tracking: {}, onboarded: true });
+  assert.deepEqual(migrateSettings({ onboarded: false }), { onboarded: false });
+  // A settings file written before setup existed: that person already uses the app.
+  const old = join(tmp, 'onboard-old');
+  await mkdir(old, { recursive: true });
+  await writeFile(join(old, 'settings.json'), JSON.stringify({ tracking: { idleMinutes: 5 } }));
+  const upgraded = await new SettingsStore(old, defaultDesktopSettings('m', 'M')).load();
+  assert.equal(upgraded.onboarded, true);
+  assert.equal(upgraded.tracking.idleMinutes, 5);
+  // No settings file: a new install goes through setup, and finishing it is saved.
+  const fresh = new SettingsStore(join(tmp, 'onboard-new'), defaultDesktopSettings('m', 'M'));
+  assert.equal((await fresh.load()).onboarded, false);
+  await fresh.update(() => {}); // the first launch persists the device id
+  assert.equal(
+    (await new SettingsStore(join(tmp, 'onboard-new'), defaultDesktopSettings('m', 'M')).load())
+      .onboarded,
+    false,
+    'a file written during setup is not mistaken for an old install',
+  );
+  await fresh.update(settingsChange({ type: 'onboarded', on: true }));
+  assert.equal(
+    (await new SettingsStore(join(tmp, 'onboard-new'), defaultDesktopSettings('m', 'M')).load())
+      .onboarded,
+    true,
+  );
+  assert.throws(() => settingsChange({ type: 'onboarded', on: 'yes' }));
+  for (const url of [...Object.values(extensionLinks), ...Object.values(legalLinks)])
+    assert.match(url, /^https:\/\/[a-z0-9.-]+\//);
 });
 
 await test('site sessions are validated', () => {
