@@ -9,6 +9,7 @@ import {
   Notification,
   powerMonitor,
   protocol,
+  safeStorage,
   shell,
   Tray,
 } from 'electron';
@@ -26,6 +27,7 @@ import { nextOccurrence } from '../shared/core/schedule.js';
 import { trialDays } from '../shared/core/plans.js';
 import { settingsChange } from './actions.js';
 import { Bridge, bridgePort } from './bridge.js';
+import { Cloud } from './cloud.js';
 import { DeviceFiles, withFolder } from './devices.js';
 import { Downloads } from './icloud.js';
 import { Icons } from './icons.js';
@@ -38,7 +40,7 @@ import { defaultDesktopSettings, removeDir, SettingsStore } from './store.js';
 import { Tracker } from './tracker.js';
 import { freshness, overviewView, periodView, sessionsView } from './views.js';
 import { viewOnlyDevices } from '../shared/core/multi-device.js';
-import { icloudChoice, syncFolderName } from './setup.js';
+import { extensionLinks, icloudChoice, legalLinks, syncFolderName } from './setup.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appRoot = join(here, '..');
@@ -107,10 +109,23 @@ const tracker = new Tracker({
 const sites = new SiteStore(dataDir);
 const downloads = new Downloads({ helper });
 const icons = new Icons({ helper });
+const cloudBase = devArg('cloud-base');
+const cloud = new Cloud({
+  dir: dataDir,
+  ...(cloudBase ? { base: cloudBase } : {}),
+  ownId: () => settings().device.id,
+  pro: () => settings().entitlement.pro,
+  proof: () => purchases.proof(),
+  settings: () => settings().sync.cloud,
+  save: async (change) => void (await store.update((s) => change(s.sync.cloud))),
+  // Test runs (`--cloud-base`) keep the key in the data folder, without Keychain prompts.
+  safe: cloudBase ? null : safeStorage,
+});
 const files = new DeviceFiles({
   dir: dataDir,
   device,
-  folder: () => settings().sync.folder,
+  // With screentime.md Cloud on, the sync folder is its private mirror.
+  folder: () => (cloud.on ? cloud.folder() : settings().sync.folder),
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   downloads,
 });
@@ -197,6 +212,10 @@ const purchases = new Purchases({
   save: async (e) => {
     await store.update((s) => void (s.entitlement = e));
   },
+  saveTransaction: async (id) => {
+    await store.update((s) => void (s.purchase.transactionId = id));
+  },
+  transactionId: () => settings().purchase.transactionId,
   changed: () => notifyWindow(),
 });
 
@@ -268,6 +287,7 @@ async function minute() {
   } catch (error) {
     console.error('minute', error);
   }
+  if (cloud.on && (await cloud.mirror())) aliasCache.at = 0;
   /** @type {import('../shared/core/combined.js').CombinedDay|null} */
   let combinedToday = null;
   try {
@@ -375,6 +395,8 @@ function stateView() {
     tracking: { ...s.tracking, status: tracker.status() },
     sync: {
       ...s.sync,
+      // Never the sealed key: the window only learns whether cloud sync is on.
+      cloud: cloud.view(),
       health: files.health,
       icloud: !!s.sync.folder && s.sync.folder.path.startsWith(root + sep),
       downloading: s.sync.folder ? downloads.count(s.sync.folder.path) : 0,
@@ -394,6 +416,8 @@ function stateView() {
     },
     browsers: s.browsers.map(({ tokenHash: _t, ...b }) => b),
     entitlement: s.entitlement,
+    // First-run setup, then the unlock screen until Pro (tracking keeps running behind both).
+    onboarded: s.onboarded,
     purchases: purchases.view(),
     trialDays,
     bridge: { port: bridgePort, error: bridge.error },
@@ -421,6 +445,8 @@ async function pickFolder(title, current, extra = {}) {
 
 /** @param {import('./store.js').Folder} folder */
 async function useSyncFolder(folder) {
+  // One way to sync at a time: a folder replaces screentime.md Cloud on this Mac.
+  if (cloud.on) await cloud.leave(false);
   await store.update((s) => void (s.sync.folder = folder));
   await files.check();
   aliasCache.at = 0;
@@ -547,6 +573,40 @@ function registerIpc() {
     await chooseICloudFolder();
     return stateView();
   });
+  /** Turning screentime.md Cloud on replaces the sync folder on this Mac. */
+  const cloudOn = async () => {
+    await store.update((s) => void (s.sync.folder = null));
+    await files.check();
+    aliasCache.at = 0;
+    await flush(dateKey(new Date()));
+    await cloud.mirror();
+    notifyWindow();
+  };
+  handle('st:cloudStart', async () => {
+    const { recovery } = await cloud.start(join(dataDir, 'days'));
+    await cloudOn();
+    return { recovery, state: stateView() };
+  });
+  handle('st:cloudJoin', async (/** @type {unknown} */ code) => {
+    if (typeof code !== 'string' || code.length > 100) throw new Error('Enter the code.');
+    await cloud.join(code, join(dataDir, 'days'));
+    await cloudOn();
+    return stateView();
+  });
+  handle('st:cloudLink', () => cloud.link());
+  handle('st:cloudRecovery', () => cloud.recovery());
+  handle('st:cloudSyncNow', async () => {
+    if (await cloud.mirror()) aliasCache.at = 0;
+    notifyWindow();
+    return stateView();
+  });
+  handle('st:cloudLeave', async (/** @type {unknown} */ everything) => {
+    await cloud.leave(everything === true);
+    await files.check();
+    aliasCache.at = 0;
+    notifyWindow();
+    return stateView();
+  });
   handle('st:checkSyncFolder', async () => {
     await files.check();
     return stateView();
@@ -645,6 +705,7 @@ function registerIpc() {
     await removeDir(join(dataDir, 'days'));
     await removeDir(join(dataDir, 'sites'));
     await files.forgetOwn();
+    await cloud.removeOwn().catch((error) => console.error('cloud', error));
     await tracker.record({ kind: 'resume', reason: 'reset', timeMs: Date.now() });
     if (tracker.front)
       await tracker.record({
@@ -664,6 +725,17 @@ function registerIpc() {
     const seen = new Map();
     for (const s of await tracker.sessions(day, new Set())) seen.set(s.identifier, s.name);
     return [...seen].map(([identifier, name]) => ({ identifier, name }));
+  });
+  // Setup's "get the extension" links; Safari's extension is turned on in Safari itself.
+  handle('st:getExtension', (/** @type {unknown} */ browser) => {
+    if (browser === 'safari') return shell.openPath('/Applications/Safari.app');
+    if (browser === 'chrome' || browser === 'firefox')
+      return shell.openExternal(extensionLinks[browser]);
+    return undefined;
+  });
+  handle('st:openLegal', (/** @type {unknown} */ which) => {
+    if (which === 'terms' || which === 'privacy') return shell.openExternal(legalLinks[which]);
+    return undefined;
   });
   handle('st:openExternal', (/** @type {unknown} */ url) => {
     if (typeof url === 'string' && /^https:\/\/[a-z0-9.-]+\//.test(url))

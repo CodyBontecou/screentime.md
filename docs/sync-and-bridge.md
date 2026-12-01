@@ -1,7 +1,8 @@
 # Sync folder and browser bridge
 
-screentime.md has no account and no server. Devices share data through a folder the user
-already syncs, and browser extensions talk to the desktop app on the same computer.
+screentime.md has no account. Devices share data through a folder the user already syncs, or
+through screentime.md Cloud (end-to-end encrypted, Pro; see [cloud-sync.md](cloud-sync.md)),
+which syncs the same files. Browser extensions talk to the desktop app on the same computer.
 
 ## Sync folder
 

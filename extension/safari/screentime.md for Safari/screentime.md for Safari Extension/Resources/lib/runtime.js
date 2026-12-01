@@ -1,5 +1,6 @@
 import { createBridge } from './bridge.js';
 import { domainOf } from './domain.js';
+import { WELCOME_PAGE } from './onboarding.js';
 import { TARGET } from './target.js';
 import { IDLE_SECONDS, createTracker } from './tracker.js';
 
@@ -7,7 +8,8 @@ import { IDLE_SECONDS, createTracker } from './tracker.js';
 /** @typedef {import('./tracker.js').BrowserInfo} BrowserInfo */
 
 export const ALARM = 'checkpoint';
-const STATE_KEY = 'state';
+/** Storage key of the tracker state (the welcome page reads it to see whether it's linked). */
+export const STATE_KEY = 'state';
 
 /** Name the browser. One Chromium build serves Chrome, Edge and Brave.
  * @param {string} target @param {{userAgent?:string,brave?:unknown}|undefined} nav
@@ -130,7 +132,13 @@ export function startExtension(api, deps) {
   api.runtime.onStartup.addListener(() => {
     void tracker.startup().then(() => refresh());
   });
-  api.runtime.onInstalled.addListener(() => void ensureAlarm());
+  api.runtime.onInstalled.addListener((details) => {
+    void ensureAlarm();
+    // First install only: an update or a browser update must not reopen it.
+    if (details.reason === 'install') {
+      void api.tabs.create({ url: api.runtime.getURL(WELCOME_PAGE) }).catch(() => {});
+    }
+  });
   api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (sender.id !== api.runtime.id) return false;
     handle(/** @type {Message} */ (msg)).then(sendResponse, (error) =>

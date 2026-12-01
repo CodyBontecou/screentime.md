@@ -2,6 +2,7 @@ import { getJSON, setJSON } from './db.js';
 import { parseSettings } from '../core/settings.js';
 import { emptyScheduleState } from '../core/schedule.js';
 import { freeEntitlement } from '../core/plans.js';
+import { devPro } from './env.js';
 
 /** @typedef {import('../core/settings.js').Settings} Settings */
 /** @typedef {{id:string,at:number,kind:'manual'|'scheduled'|'retry'|'refresh'|'first',dates:string[],formats:string[],destination:string,status:'done'|'failed'|'partial'|'skipped',files:number,message:string}} HistoryEntry */
@@ -62,18 +63,26 @@ export function clearHistory() {
 
 /** @returns {import('../core/plans.js').Entitlement} */
 export function entitlement() {
+  if (devPro)
+    return {
+      pro: true,
+      plan: /** @type {const} */ ('lifetime'),
+      expiresAt: null,
+      trialEndsAt: null,
+      checkedAt: Date.now(),
+    };
   return { ...freeEntitlement(), ...getJSON('entitlement', {}) };
 }
 /** @param {import('../core/plans.js').Entitlement} value */
 export function saveEntitlement(value) {
   setJSON('entitlement', value);
+  // Kept after Pro ends, so the lapsed paywall can say whether a trial or a subscription ended.
+  if (value.pro) setJSON('last-pro', value);
   emit();
 }
 
-export function exportsUsed() {
-  return getJSON('exports-used', 0);
-}
-export function countExport() {
-  setJSON('exports-used', exportsUsed() + 1);
-  emit();
+/** The last Pro entitlement this phone saw, or null if it never had Pro.
+ * @returns {import('../core/plans.js').Entitlement|null} */
+export function lastPro() {
+  return getJSON('last-pro', null);
 }

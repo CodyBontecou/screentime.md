@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import {
   Badge,
@@ -15,14 +15,16 @@ import {
   mono,
   s,
 } from '../ui/kit.js';
-import { usePrefs, useSyncState } from '../ui/hooks.js';
+import { useEntitlement, usePrefs, useSyncState } from '../ui/hooks.js';
 import {
   backfillMax,
   chooseSyncFolder,
   stopSync,
   syncHistory,
   syncNow,
+  useCloud,
 } from '../../client/sync.js';
+import { cloudOn, cloudRecoveryKey, cloudStatus, linkDevice } from '../../client/cloud.js';
 import { readOtherDevices } from '../../client/devices.js';
 import { syncState } from '../../client/sync-state.js';
 import { ownChoices } from '../../client/own.js';
@@ -54,6 +56,186 @@ const platformName = /** @type {Record<string,string>} */ ({
   ios: 'iPhone or iPad',
   android: 'Android phone',
 });
+
+/** screentime.md Cloud: end-to-end encrypted sync without a shared folder (docs/cloud-sync.md).
+ * @param {{busy:boolean,run:(work:()=>Promise<{written:number,folder:string}>)=>Promise<void>,onProgress:(p:import('../../client/sync.js').Progress)=>void}} props */
+function CloudSection({ busy, run, onProgress }) {
+  const pro = useEntitlement().pro;
+  const on = cloudOn();
+  const status = cloudStatus();
+  const [code, setCode] = useState('');
+  const [link, setLink] = useState(/** @type {{code:string,expiresAt:number}|null} */ (null));
+  const [recovery, setRecovery] = useState(/** @type {string|null} */ (null));
+  const [confirm, setConfirm] = useState(/** @type {''|'leave'|'destroy'} */ (''));
+  const [error, setError] = useState('');
+  /** @param {()=>Promise<void>} work */
+  const attempt = async (work) => {
+    setError('');
+    try {
+      await work();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong.');
+    }
+  };
+  const start = () =>
+    run(async () => {
+      const r = await useCloud({ onProgress });
+      setRecovery(r.recovery);
+      return r;
+    });
+  const join = () => run(() => useCloud({ code, onProgress }).then((r) => (setCode(''), r)));
+  /** @param {boolean} everything */
+  const leave = (everything) =>
+    run(async () => {
+      setConfirm('');
+      setLink(null);
+      setRecovery(null);
+      await stopSync({ everything });
+      return { written: 0, folder: cloudFolderLabel };
+    });
+
+  return (
+    <>
+      <Label>screentime.md Cloud</Label>
+      <Card style={{ gap: 10 }}>
+        <Text style={s.body}>
+          Sync your devices through screentime.md Cloud instead of a shared folder. Your devices
+          encrypt everything before it leaves them, and only they hold the key: the server can’t see
+          device names, apps, sites or times.
+        </Text>
+        {on ? (
+          <Text style={[s.small, { color: color.muted }]} testID="cloud-last">
+            {status.error
+              ? status.error
+              : `On · last synced ${ago(status.lastAt).toLowerCase()}${pro ? '' : ' · paused: Pro has ended'}`}
+          </Text>
+        ) : !pro ? (
+          <Button
+            label="Part of Pro: see plans"
+            kind="outline"
+            testID="cloud-pro"
+            onPress={() => router.push('/paywall')}
+          />
+        ) : (
+          <>
+            <Button
+              label="Start cloud sync"
+              disabled={busy || sampleMode}
+              testID="cloud-start"
+              onPress={() => void start()}
+            />
+            <TextInput
+              value={code}
+              onChangeText={setCode}
+              placeholder="Code from another device, or recovery key"
+              autoCorrect={false}
+              spellCheck={false}
+              autoCapitalize="characters"
+              maxLength={100}
+              returnKeyType="go"
+              onSubmitEditing={() => code.trim() && void join()}
+              accessibilityLabel="Pairing code or recovery key"
+              testID="cloud-code"
+              style={{
+                height: 44,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: color.line,
+                paddingHorizontal: 12,
+                fontSize: 15,
+                color: color.ink,
+                backgroundColor: color.ground,
+                ...mono,
+              }}
+            />
+            <Button
+              label="Join"
+              kind="outline"
+              disabled={busy || sampleMode || !code.trim()}
+              testID="cloud-join"
+              onPress={() => void join()}
+            />
+          </>
+        )}
+      </Card>
+      {!!recovery && (
+        <Banner tone="warn" testID="cloud-recovery">
+          <Text>
+            Recovery key. Save it in your password manager. It’s the only way back in if you lose
+            every device, and anyone with it can read your synced screen time.
+          </Text>
+          <Text selectable style={[mono, { marginTop: 6 }]}>
+            {recovery}
+          </Text>
+        </Banner>
+      )}
+      {!!link && link.expiresAt > Date.now() && (
+        <Banner testID="cloud-link-code">
+          <Text>Type this code on the other device. It works once, for 15 minutes.</Text>
+          <Text selectable style={[mono, { fontSize: 20, marginTop: 6 }]}>
+            {link.code}
+          </Text>
+        </Banner>
+      )}
+      {!!error && <Banner tone="warn">{error}</Banner>}
+      {on && (
+        <View style={{ gap: 10 }}>
+          <Button
+            label="Add a device"
+            disabled={busy}
+            testID="cloud-link"
+            onPress={() => void attempt(async () => setLink(await linkDevice()))}
+          />
+          <Button
+            label="Show recovery key"
+            kind="outline"
+            disabled={busy}
+            onPress={() => void attempt(async () => setRecovery(await cloudRecoveryKey()))}
+          />
+          {confirm ? (
+            <Banner tone="warn">
+              <Text>
+                {confirm === 'leave'
+                  ? 'This phone stops cloud sync and its files are removed from the cloud. Your other devices keep syncing.'
+                  : 'Every device’s synced files are deleted from screentime.md Cloud and the key stops working everywhere. Data on each device stays.'}
+              </Text>
+            </Banner>
+          ) : null}
+          {confirm ? (
+            <>
+              <Button
+                label={confirm === 'leave' ? 'Stop on this phone' : 'Delete cloud data'}
+                disabled={busy}
+                testID="cloud-confirm"
+                onPress={() => void leave(confirm === 'destroy')}
+              />
+              <Button label="Cancel" kind="outline" onPress={() => setConfirm('')} />
+            </>
+          ) : (
+            <>
+              <Button
+                label="Stop cloud sync on this phone"
+                kind="outline"
+                disabled={busy}
+                testID="cloud-leave"
+                onPress={() => setConfirm('leave')}
+              />
+              <Button
+                label="Delete cloud data"
+                kind="outline"
+                disabled={busy}
+                testID="cloud-destroy"
+                onPress={() => setConfirm('destroy')}
+              />
+            </>
+          )}
+        </View>
+      )}
+    </>
+  );
+}
+
+const cloudFolderLabel = 'screentime.md Cloud';
 
 export default function SyncScreen() {
   const state = useSyncState();
@@ -110,6 +292,7 @@ export default function SyncScreen() {
   const now = Date.now();
   const folderError = others?.folderError ?? '';
   const on = !!state.folderId || sampleMode;
+  const cloud = state.folderId === 'cloud';
 
   return (
     <Screen testID="screen-sync" edges={['top', 'bottom']}>
@@ -124,9 +307,12 @@ export default function SyncScreen() {
           On your Mac: install screentime.md, open Devices &amp; sync, and choose the same folder.
         </Text>
         <Text style={[s.small, { color: color.muted }]}>
-          No account and no screentime.md server: the files move only through the folder you pick.
+          No account needed. With a folder, the files move only through the folder you pick. With
+          screentime.md Cloud below, they move end-to-end encrypted.
         </Text>
       </Card>
+
+      <CloudSection busy={busy} run={run} onProgress={onProgress} />
 
       {!!folderError && (
         <View style={{ gap: 8 }} testID="sync-folder-error">
@@ -289,7 +475,9 @@ export default function SyncScreen() {
 
       <View style={{ gap: 10 }}>
         <Button
-          label={state.folderId ? 'Change folder' : 'Choose sync folder'}
+          label={
+            cloud ? 'Use a folder instead' : state.folderId ? 'Change folder' : 'Choose sync folder'
+          }
           kind={state.folderId ? 'outline' : 'primary'}
           disabled={busy || sampleMode}
           testID="sync-choose"
@@ -312,18 +500,19 @@ export default function SyncScreen() {
             onPress={() => void run(() => syncHistory(onProgress))}
           />
         ) : null}
-        {state.folderId ? (
+        {state.folderId && !cloud ? (
           <Button
             label="Stop syncing"
             kind="outline"
             disabled={busy}
             testID="sync-stop"
             onPress={() => {
-              stopSync();
-              setOthers(null);
-              setMessage({
-                tone: 'good',
-                text: 'This phone no longer writes to the folder. Files already there stay.',
+              void stopSync().then(() => {
+                setOthers(null);
+                setMessage({
+                  tone: 'good',
+                  text: 'This phone no longer writes to the folder. Files already there stay.',
+                });
               });
             }}
           />

@@ -6,7 +6,10 @@ const main = /** @type {HTMLElement} */ (document.getElementById('main'));
 const toastEl = /** @type {HTMLElement} */ (document.getElementById('toast'));
 const syncEl = /** @type {HTMLElement} */ (document.getElementById('sync-status'));
 
-/** @type {{page:string,date:string,span:number,filter:string,period:Json,sessions:Json,sessionApp:string|null,sessionLimit:number,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],pairing:{code:string,expiresAt:number}|null,confirmDelete:boolean,recent:Json[],preview:Json[]|null,renaming:string|null,weekly:{title:string,body:string}|null,progress:Json[]}} */
+/** First-run setup (steps 1–5) and the unlock screen (step 6). `kind`: how this Mac joins the
+ * iPhone; `writer`: which device writes the daily note.
+ * @typedef {{active:boolean,step:number,kind:'folder'|'cloud'|'solo'|null,writer:'phone'|'mac'|null,restoring:boolean,pairStarted:boolean}} Setup */
+/** @type {{page:string,date:string,span:number,filter:string,period:Json,sessions:Json,sessionApp:string|null,sessionLimit:number,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],pairing:{code:string,expiresAt:number}|null,cloudLink:{code:string,expiresAt:number}|null,cloudRecovery:string|null,cloudConfirm:''|'leave'|'destroy',confirmDelete:boolean,recent:Json[],preview:Json[]|null,renaming:string|null,weekly:{title:string,body:string}|null,progress:Json[],setup:Setup}} */
 const ui = {
   page: 'overview',
   date: today(),
@@ -22,12 +25,23 @@ const ui = {
   devices: [],
   viewOnly: [],
   pairing: null,
+  cloudLink: null,
+  cloudRecovery: null,
+  cloudConfirm: '',
   confirmDelete: false,
   recent: [],
   preview: null,
   renaming: null,
   weekly: null,
   progress: [],
+  setup: {
+    active: false,
+    step: 1,
+    kind: null,
+    writer: null,
+    restoring: false,
+    pairStarted: false,
+  },
 };
 
 /** @param {unknown} value */
@@ -378,9 +392,10 @@ function overviewPage() {
         } <a href="#devices">Change</a></div>`,
     )
     .join('');
-  const noFolder = !s?.sync.folder
-    ? `<div class="note small">Only this Mac is shown. To add your phone and other computers, <a href="#devices">set up sync</a> (one click with iCloud Drive).</div>`
-    : '';
+  const noFolder =
+    !s?.sync.folder && !s?.sync.cloud.on
+      ? `<div class="note small">Only this Mac is shown. To add your phone and other computers, <a href="#devices">set up sync</a> (one click with iCloud Drive).</div>`
+      : '';
   const dash = o.dashboards?.[ui.filter] ?? o.dashboards?.all;
   const stats = dash
     ? statTiles([
@@ -676,6 +691,41 @@ function placeBars() {
 
 // ---------- Devices & sync ----------
 
+/** screentime.md Cloud: end-to-end encrypted sync without a shared folder (docs/cloud-sync.md).
+ * @param {Json} s */
+function cloudCard(s) {
+  const c = s.sync.cloud;
+  const intro = `<p class="small">Sync your devices through screentime.md Cloud instead of a shared folder. Your devices encrypt everything before it leaves them, and only they hold the key: the server can't see device names, apps, sites or times.</p>`;
+  if (!c.on && !c.pro)
+    return `<section class="card" data-testid="cloud-card" data-state="pro"><h2>screentime.md Cloud</h2>${intro}
+      <div class="note small">Part of Pro. <a href="#pro">See Pro</a></div></section>`;
+  if (!c.on)
+    return `<section class="card" data-testid="cloud-card" data-state="off"><h2>screentime.md Cloud</h2>${intro}
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="cloud-start" data-testid="cloud-start">Start cloud sync</button></div>
+      <form data-form="cloud-join" style="display:flex;gap:6px;margin-top:10px"><input type="text" name="code" placeholder="Code from another device, or recovery key" aria-label="Pairing code or recovery key" maxlength="100" autocomplete="off" spellcheck="false" data-testid="cloud-code" style="flex:1" /><button class="btn" type="submit" data-testid="cloud-join">Join</button></form>
+      <p class="small muted">Already using cloud sync on your iPhone? There: Export › Sync with your computer › Add a device, then type the code here.${s.sync.folder ? ' Cloud sync replaces the sync folder on this Mac.' : ''}</p></section>`;
+  const link =
+    ui.cloudLink && ui.cloudLink.expiresAt > Date.now()
+      ? `<div class="row flat"><span class="label"><span>Type this code on the other device</span><span class="small muted">Works once, for 15 minutes.</span></span><span class="pair-code mono" data-testid="cloud-link-code">${esc(ui.cloudLink.code)}</span></div>`
+      : '';
+  const recovery = ui.cloudRecovery
+    ? `<div class="note small" data-testid="cloud-recovery"><strong>Recovery key.</strong> Save it in your password manager. It's the only way back in if you lose every device, and anyone with it can read your synced screen time.<div class="mono" style="margin-top:6px;user-select:all">${esc(ui.cloudRecovery)}</div><div style="margin-top:8px"><button class="btn" data-act="cloud-recovery-hide">I saved it</button></div></div>`
+    : '';
+  const confirm =
+    ui.cloudConfirm === 'leave'
+      ? `<div class="warn small">This Mac stops cloud sync and its files are removed from the cloud. Your other devices keep syncing.<div style="display:flex;gap:6px;margin-top:8px"><button class="btn danger" data-act="cloud-leave" data-testid="cloud-leave-confirm">Stop on this Mac</button><button class="btn" data-act="cloud-cancel">Cancel</button></div></div>`
+      : ui.cloudConfirm === 'destroy'
+        ? `<div class="warn small">Every device's synced files are deleted from screentime.md Cloud and the key stops working everywhere. Data on each device stays.<div style="display:flex;gap:6px;margin-top:8px"><button class="btn danger" data-act="cloud-destroy" data-testid="cloud-destroy-confirm">Delete cloud data</button><button class="btn" data-act="cloud-cancel">Cancel</button></div></div>`
+        : '';
+  return `<section class="card" data-testid="cloud-card" data-state="on"><h2>screentime.md Cloud</h2>
+    <div class="row flat"><span class="label"><span>On, end-to-end encrypted</span><span class="small muted" data-testid="cloud-last">${c.lastAt ? `Last synced ${esc(ago(new Date(c.lastAt).toISOString()))}` : 'Not synced yet'}</span></span><button class="btn" data-act="cloud-sync" data-testid="cloud-sync">Sync now</button></div>
+    ${c.error ? `<div class="warn small" data-testid="cloud-error">${esc(c.error)}</div>` : ''}
+    ${!c.pro ? `<div class="warn small">Pro has ended, so cloud sync is paused. <a href="#pro">See Pro</a></div>` : ''}
+    ${recovery}${link}${confirm}
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="cloud-link" data-testid="cloud-link">Add a device</button><button class="btn" data-act="cloud-recovery" data-testid="cloud-show-recovery">Show recovery key</button><button class="btn" data-act="cloud-ask-leave" data-testid="cloud-leave">Stop on this Mac</button><button class="btn danger" data-act="cloud-ask-destroy" data-testid="cloud-destroy">Delete cloud data</button></div>
+  </section>`;
+}
+
 function devicesPage() {
   const s = ui.state;
   const folder = s.sync.folder;
@@ -750,12 +800,16 @@ function devicesPage() {
       ? `<div class="row"><span class="label"><span>Type this code in the extension popup</span><span class="small muted">Valid for 5 minutes. Works for Chrome, Edge, Brave, Firefox and Safari.</span></span><span class="pair-code">${esc(ui.pairing.code.slice(0, 3))} ${esc(ui.pairing.code.slice(3))}</span></div>`
       : '';
   return `<div class="page">
-    <div class="head"><div><h1>Devices &amp; sync</h1><p class="lead">No account and no screentime.md server. Each device writes its own files into a folder you already sync; every app reads them all.</p></div></div>
+    <div class="head"><div><h1>Devices &amp; sync</h1><p class="lead">Each device writes its own files; every app reads them all. Sync them through a folder you already sync, or through screentime.md Cloud, end-to-end encrypted.</p></div></div>
     <div class="grid">
+      ${cloudCard(s)}
       <section class="card" data-testid="sync-card"><h2>Sync folder</h2>
         ${
-          folder
-            ? `<div class="row flat"><span class="label"><span class="small muted">Folder</span><span class="mono small" data-testid="sync-folder-path">${where}</span></span><button class="btn" data-act="sync-folder">Change</button></div>
+          s.sync.cloud.on
+            ? `<p class="small muted" data-testid="sync-folder-cloud">Not used while screentime.md Cloud is on. Choosing a folder stops cloud sync on this Mac.</p>
+               <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="icloud-folder">Use iCloud Drive instead</button><button class="btn" data-act="sync-folder">Choose a folder instead</button></div>`
+            : folder
+              ? `<div class="row flat"><span class="label"><span class="small muted">Folder</span><span class="mono small" data-testid="sync-folder-path">${where}</span></span><button class="btn" data-act="sync-folder">Change</button></div>
                ${problem ? `<div class="warn small" data-testid="folder-problem" data-state="${esc(health.state)}">${esc(health.message)}<div style="display:flex;gap:6px;margin-top:8px"><button class="btn" data-act="check-folder">Check again</button><button class="btn" data-act="sync-folder">Choose folder</button></div></div>` : ''}
                ${s.sync.downloading ? `<div class="note small" data-testid="icloud-downloading">${esc(downloadingText(s.sync.downloading))}</div>` : ''}
                ${s.sync.downloadError ? `<div class="warn small">${esc(s.sync.downloadError)}</div>` : ''}
@@ -767,7 +821,7 @@ function devicesPage() {
       &lt;your phone&gt;/
     settings/            names you give apps
     notes/</pre>`
-            : `<p class="small">Keep your iPhone and this Mac together through a folder you already sync. iCloud Drive is the easiest: one click creates “screentime.md sync” there.</p>
+              : `<p class="small">Keep your iPhone and this Mac together through a folder you already sync. iCloud Drive is the easiest: one click creates “screentime.md sync” there.</p>
                <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="icloud-folder" data-testid="use-icloud">Use iCloud Drive</button><button class="btn" data-act="sync-folder" data-testid="choose-folder">Choose another folder</button></div>
                <p class="small muted">Dropbox, OneDrive, Google Drive, Syncthing or an Obsidian vault work too.</p>`
         }
@@ -1046,6 +1100,337 @@ function proPage() {
   </div>`;
 }
 
+// ---------- First-run setup and unlock ----------
+
+const setupSteps = 6;
+const check =
+  '<svg class="setup-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>';
+
+/** Which screen the window shows: setup (steps 1–5), the unlock screen, or the app. Setup is
+ * shown once; after it, everything stays behind the unlock screen until Pro.
+ * @param {Json} s @returns {'setup'|'unlock'|'app'} */
+function screen(s) {
+  if (!s) return 'app';
+  if (!s.onboarded && !ui.setup.active) Object.assign(ui.setup, { active: true, step: 1 });
+  if (ui.setup.active && ui.setup.step < setupSteps) return 'setup';
+  if (!s.entitlement.pro) return 'unlock';
+  ui.setup.active = false;
+  return 'app';
+}
+
+/** Progress dots: done, current (wide), to come. @param {number} step */
+const setupDots = (step) =>
+  `<div class="setup-dots" aria-hidden="true">${Array.from(
+    { length: setupSteps },
+    (_, i) => `<span class="${i + 1 < step ? 'done' : i + 1 === step ? 'now' : ''}"></span>`,
+  ).join('')}</div>`;
+
+/** @param {number} step @param {string} [extra] Buttons before Continue. @param {string} [next] */
+const setupFooter = (step, extra = '', next = 'Continue') =>
+  `<footer class="setup-foot" aria-label="Step ${step} of ${setupSteps}">
+    <button class="btn quiet" data-act="setup-back" data-testid="setup-back">Back</button>
+    ${setupDots(step)}
+    ${extra}<button class="btn accent" data-act="${step === 5 ? 'setup-finish' : 'setup-next'}" data-testid="setup-continue">${next}</button>
+  </footer>`;
+
+/** @param {number} step @param {string} title @param {string} lead */
+const setupIntro = (step, title, lead) =>
+  `<span class="setup-step">Step ${step} of ${setupSteps}</span><h1>${title}</h1><p class="setup-lead">${lead}</p>`;
+
+function setupWelcome() {
+  const s = ui.state;
+  const points = [
+    'No permission prompts. It only asks macOS which app is in front.',
+    'Never window titles, never the lock screen, never idle time.',
+    'Stays on this Mac unless you choose a sync folder or Cloud.',
+  ];
+  const sample = [12, 30, 54, 44, 20, 62, 36, 8];
+  const phone = [3, 5];
+  return `<div class="setup-body middle" data-testid="setup-welcome">
+    <div class="setup-col">
+      <div class="setup-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <h1 class="setup-hero">Your Mac's screen time, next to your phone's</h1>
+      <p class="setup-lead big">screentime.md counts the app in front, minute by minute, and writes it down with the rest of your devices.</p>
+      <ul class="setup-points">${points.map((p) => `<li>${check}<span>${p}</span></li>`).join('')}</ul>
+      <div class="setup-actions">
+        <button class="btn accent big" data-act="setup-next" data-testid="setup-start">Get started</button>
+        <button class="btn link-btn" data-act="setup-restore" data-testid="setup-restore" ${s.purchases.available ? '' : 'disabled'}>I already have Pro: restore</button>
+      </div>
+    </div>
+    <div class="setup-side" aria-hidden="true">
+      <div class="card setup-sample"><div class="setup-sample-top"><span class="dot"></span><span>In front now</span><span class="badge sample">Sample</span></div>
+        <div class="setup-sample-app"><strong>Xcode</strong><span class="num">12m</span></div></div>
+      <div class="card setup-sample"><span class="setup-sample-label">Today, all devices</span>
+        <div class="setup-bars">${sample.map((h, i) => `<i class="${i === 0 || i === 7 ? 'off' : phone.includes(i) ? 'phone' : ''}" style="height:${h}px"></i>`).join('')}</div>
+        <div class="legend"><span><i class="s0"></i>This Mac</span><span><i class="s1"></i>iPhone</span></div></div>
+    </div>
+  </div>`;
+}
+
+function setupTracking() {
+  const t = ui.state.tracking;
+  const recent = ui.recent.filter(
+    (/** @type {Json} */ a) =>
+      a.identifier !== 'excluded' &&
+      !t.excludedApps.some((/** @type {Json} */ x) => x.identifier === a.identifier),
+  );
+  return `<div class="setup-body" data-testid="setup-tracking">
+    <div class="setup-col narrow">${setupIntro(2, 'What counts as screen time?', 'The defaults suit most people. You can change all of this later in Tracking &amp; privacy.')}</div>
+    <section class="card flush setup-card">
+      <div class="row"><span class="label"><span>Stop counting when idle</span><span class="small">No keyboard or mouse for this long ends the session.</span></span>
+        <span class="seg" role="radiogroup" aria-label="Idle cut-off">${[1, 2, 5, 10]
+          .map(
+            (m) =>
+              `<button role="radio" aria-checked="${t.idleMinutes === m}" data-act="setup-idle" data-n="${m}" data-testid="setup-idle-${m}">${m} min</button>`,
+          )
+          .join('')}</span></div>
+      <div class="row"><span class="label"><span>Count video and music while idle</span><span class="small">A film in front counts even when you are not touching anything.</span></span>${sw('Count video and music while idle', t.countMedia, 'count-media', 'data-testid="setup-media"')}</div>
+      <div class="row"><span class="label"><span>Start at login</span><span class="small">So the day is counted from the moment you sit down.</span></span>${sw('Start at login', t.startAtLogin, 'login', 'data-testid="setup-login"')}</div>
+      <div class="row"><span class="label"><span>Never count these apps</span><span class="small">Their time is left out completely.</span></span>
+        <select data-change="exclude-app" aria-label="Add app" data-testid="setup-exclude-app"><option value="">Add app…</option>${recent.map((/** @type {Json} */ a) => `<option value="${esc(a.identifier)}">${esc(a.name)}</option>`).join('')}</select></div>
+      ${
+        t.excludedApps.length
+          ? `<div class="row flat"><span class="chips">${t.excludedApps
+              .map(
+                (/** @type {Json} */ a) =>
+                  `<button class="pill removable" data-act="include-app" data-id="${esc(a.identifier)}" aria-label="Count ${esc(a.name)} again" data-testid="setup-excluded">${esc(a.name)} <span aria-hidden="true">×</span></button>`,
+              )
+              .join('')}</span></div>`
+          : ''
+      }
+    </section>
+  </div>
+  ${setupFooter(2)}`;
+}
+
+function setupDevices() {
+  const s = ui.state;
+  const c = s.sync.cloud;
+  const folder = s.sync.folder;
+  ui.setup.kind ??= c.on ? 'cloud' : 'folder';
+  const kinds = [
+    ['folder', 'iCloud Drive folder', 'Files move only through your folder. No server.'],
+    ['cloud', 'screentime.md Cloud', 'No folder. Pair with a code from your iPhone.'],
+    ['solo', 'Only this Mac', 'Skip for now and add devices later.'],
+  ];
+  const where = folder
+    ? s.sync.icloud
+      ? `iCloud Drive › ${esc(folder.path.split('/').pop())}`
+      : esc(folder.path)
+    : '';
+  const panel =
+    ui.setup.kind === 'folder'
+      ? folder && !c.on
+        ? `<span class="label"><span data-testid="setup-folder-path">${where}</span><span class="small">This Mac writes its days here. Choose the same folder on your iPhone.</span></span>
+           <span class="badge ok" data-testid="setup-folder-on">Connected</span><button class="btn" data-act="sync-folder">Change…</button>`
+        : `<span class="label"><span>iCloud Drive › screentime.md sync</span><span class="small">The same folder your iPhone picked. If it already exists, it is used as it is.</span></span>
+           <button class="btn" data-act="sync-folder" data-testid="setup-other-folder">Other folder…</button><button class="btn accent" data-act="icloud-folder" data-testid="setup-use-icloud">Use iCloud Drive</button>`
+      : ui.setup.kind === 'cloud'
+        ? c.on
+          ? `<span class="label"><span>screentime.md Cloud is on</span><span class="small">End-to-end encrypted. Your iPhone's days arrive here.</span></span><span class="badge ok" data-testid="setup-cloud-on">Joined</span>`
+          : !c.pro
+            ? `<span class="label"><span>screentime.md Cloud is part of Pro</span><span class="small">Subscribed on your iPhone? Restore here, then type the code. Or unlock in the last step and join from Devices &amp; sync.</span></span>
+               <button class="btn accent" data-act="setup-restore-here" data-testid="setup-cloud-restore" ${s.purchases.available ? '' : 'disabled'}>Restore purchase</button>`
+            : `<span class="label"><span>Enter the code from your iPhone</span><span class="small">On your iPhone: Sync › screentime.md Cloud › Add a device. Valid for 15 minutes. End-to-end encrypted.</span></span>
+               <form data-form="cloud-join" class="setup-join"><label><span class="small muted">Pairing code</span><input type="text" name="code" class="mono" placeholder="XXXX-XXXX-XXXX-XXXX" aria-label="Pairing code" maxlength="100" autocomplete="off" spellcheck="false" data-testid="setup-cloud-code" /></label><button class="btn accent" type="submit" data-testid="setup-cloud-join">Join</button></form>`
+        : `<span class="label"><span>Only this Mac</span><span class="small">Overview shows this Mac alone. Add your iPhone any time in Devices &amp; sync.</span></span>`;
+  return `<div class="setup-body column" data-testid="setup-devices">
+    <div class="setup-col wide">${setupIntro(3, 'Join your iPhone', 'Use the same way your iPhone uses, and both apps show every device. Each device writes only its own days, so nothing is ever added twice.')}</div>
+    <div class="setup-kinds" role="radiogroup" aria-label="How devices meet">${kinds
+      .map(
+        ([k, title, hint]) =>
+          `<button class="radio tall" role="radio" aria-checked="${ui.setup.kind === k}" data-act="setup-kind" data-kind="${k}" data-testid="setup-kind-${k}"><span class="radio-top"><span class="ring"></span><span class="title">${title}</span></span><span class="small">${hint}</span></button>`,
+      )
+      .join('')}</div>
+    <div class="card setup-panel" data-testid="setup-panel" data-kind="${ui.setup.kind}">${panel}</div>
+    ${folder && s.sync.health.state !== 'ok' && s.sync.health.state !== 'none' && ui.setup.kind === 'folder' && !c.on ? `<div class="warn small">${esc(s.sync.health.message)}</div>` : ''}
+  </div>
+  ${setupFooter(3)}`;
+}
+
+/** Browser names as the bridge stores them. @param {string} b */
+const browserName = (b) =>
+  ({ chrome: 'Chrome', edge: 'Edge', brave: 'Brave', firefox: 'Firefox', safari: 'Safari' })[b] ??
+  b[0]?.toUpperCase() + b.slice(1);
+
+function setupBrowser() {
+  const s = ui.state;
+  const get = [
+    ['chrome', 'Chrome, Edge, Brave', 'Chrome Web Store', ''],
+    ['firefox', 'Firefox', 'Firefox Add-ons', ''],
+    ['safari', 'Safari', 'Open Safari Settings', 'Then Settings › Extensions › screentime.md.'],
+  ];
+  const live = ui.pairing && ui.pairing.expiresAt > Date.now();
+  const code = live
+    ? `<span class="setup-code mono" data-testid="setup-pair-code">${esc(ui.pairing?.code.slice(0, 3))} ${esc(ui.pairing?.code.slice(3))}</span>
+       <span class="small muted center">Valid for 5 minutes · <button class="link" data-act="setup-new-code" data-testid="setup-new-code">New code</button></span>`
+    : `<span class="small muted center">${ui.setup.pairStarted && !s.browsers.length ? 'That code expired.' : ''} <button class="link" data-act="setup-new-code" data-testid="setup-new-code">${s.browsers.length ? 'Code for another browser' : 'Show a code'}</button></span>`;
+  return `<div class="setup-body" data-testid="setup-browser">
+    <div class="setup-col">${setupIntro(4, 'Add website time', 'Without the extension, all your browser time counts as just “Chrome”. With it, you see which sites. Domain only, never full addresses, never private windows.')}
+      <div class="setup-links">${get
+        .map(
+          ([k, name, label, hint]) =>
+            `<div class="setup-link"><span class="label"><span>${name}</span>${hint ? `<span class="small">${hint}</span>` : ''}</span><button class="link" data-act="get-extension" data-browser="${k}" data-testid="setup-get-${k}">${label}</button></div>`,
+        )
+        .join('')}</div>
+    </div>
+    <div class="card setup-pair" data-testid="setup-pair">
+      <span class="small strong">Then type this code in the extension</span>
+      ${code}
+      <div class="setup-linked">${s.browsers
+        .map(
+          (/** @type {Json} */ b) =>
+            `<div data-testid="setup-linked-browser" data-browser="${esc(b.browser)}">${check}<span>${esc(b.name || browserName(b.browser))}</span><span class="ok-text">Linked</span></div>`,
+        )
+        .join(
+          '',
+        )}<div class="waiting"><span class="dot off"></span><span>${s.browsers.length ? 'Waiting for another browser…' : 'Waiting for a browser…'}</span></div></div>
+      ${s.bridge.error ? `<div class="warn small">${esc(s.bridge.error)}</div>` : ''}
+    </div>
+  </div>
+  ${setupFooter(4, `<button class="btn quiet accent-text" data-act="setup-next" data-testid="setup-skip">Skip</button>`)}`;
+}
+
+/** Whether another device (a phone) is in the sync folder, so it most likely writes the notes. */
+const phoneInFolder = () =>
+  ui.devices.some((/** @type {Json} */ d) => !d.own && d.info.kind === 'phone') ||
+  ui.viewOnly.length > 0;
+
+function setupNotes() {
+  const s = ui.state;
+  const ex = s.export;
+  const synced = s.sync.cloud.on || !!s.sync.folder;
+  const found = synced && phoneInFolder();
+  ui.setup.writer ??= found ? 'phone' : 'mac';
+  const time = `${String(Math.floor(ex.schedule.minuteOfDay / 60)).padStart(2, '0')}:${String(ex.schedule.minuteOfDay % 60).padStart(2, '0')}`;
+  const options = [
+    [
+      'phone',
+      'My iPhone',
+      found ? 'Found in your sync folder' : '',
+      synced
+        ? 'It already writes a note every morning. Keep it that way.'
+        : 'Join your iPhone first (step 3), so its notes can include this Mac.',
+    ],
+    [
+      'mac',
+      'This Mac',
+      '',
+      'Write the notes here instead, for example into a vault that lives on this Mac.',
+    ],
+  ];
+  const detail =
+    ui.setup.writer === 'mac'
+      ? `<section class="card flush setup-card" data-testid="setup-mac-notes">
+          <div class="row"><span class="label"><span class="small muted">Folder</span><span class="mono" data-testid="setup-notes-folder">${ex.folder ? esc(ex.folder.path) : 'Not chosen yet'}</span></span><button class="btn" data-act="export-folder" data-testid="setup-notes-choose">Choose…</button></div>
+          <div class="row"><span class="label"><span class="small muted">Every morning at</span><input type="time" value="${time}" data-change="time" aria-label="Time" data-testid="setup-notes-time" /></span><span class="small">Markdown · one note for all devices</span></div>
+          ${ex.folder ? '' : '<div class="row"><span class="small muted">Without a folder, no notes are written. Choose one here or later in Export.</span></div>'}
+        </section>`
+      : `<div class="note small setup-info" data-testid="setup-phone-notes">Your iPhone keeps writing its notes. This Mac's time shows up in them through ${s.sync.cloud.on ? 'screentime.md Cloud' : 'your sync folder'}.</div>`;
+  return `<div class="setup-body" data-testid="setup-notes">
+    <div class="setup-col narrow">${setupIntro(5, 'Who writes the daily note?', "One device writes each morning's note, with every device in it. Two writers would make two copies of the same day.")}</div>
+    <div class="setup-col">
+      <div role="radiogroup" aria-label="Note writer" class="setup-writers">${options
+        .map(
+          ([k, title, badge, hint]) =>
+            `<button class="radio" role="radio" aria-checked="${ui.setup.writer === k}" data-act="setup-writer" data-writer="${k}" data-testid="setup-writer-${k}" ${k === 'phone' && !synced ? 'disabled' : ''}><span class="ring"></span><span class="label"><span>${title}${badge ? ` <span class="badge ok">${badge}</span>` : ''}</span><span class="small">${hint}</span></span></button>`,
+        )
+        .join('')}</div>
+      ${detail}
+    </div>
+  </div>
+  ${setupFooter(5)}`;
+}
+
+/** Step 6, and the gate after setup: the app stays behind this until Pro. Restore comes first,
+ * since most people arrive from the iPhone (Universal Purchase: the same products). */
+function unlockPage() {
+  const s = ui.state;
+  const p = s.purchases;
+  const price = (/** @type {string} */ plan) => p.products[p.ids[plan]]?.price ?? '';
+  const yearly = price('yearly');
+  const lifetime = price('lifetime');
+  const off = p.available ? '' : 'disabled';
+  const points = [
+    'Same Apple ID, no second purchase',
+    'Browser extension included',
+    'Usage never leaves your devices unless you turn on Cloud',
+  ];
+  return `<div class="setup-body middle" data-testid="unlock">
+    <div class="setup-col unlock-copy">
+      <span class="setup-step">screentime.md Pro</span>
+      <h1>One subscription, your iPhone and this Mac</h1>
+      <p class="setup-lead big">This Mac tracks the app in front and joins your phone in Today, Trends and your daily notes. Subscribed on your iPhone already? Restore and you're in.</p>
+      <ul class="setup-points">${points.map((x) => `<li>${check}<span>${x}</span></li>`).join('')}</ul>
+      <p class="small muted" data-testid="unlock-tracking">Tracking keeps running in the menu bar, so no time is lost while you decide.</p>
+    </div>
+    <div class="card unlock-card">
+      <button class="btn accent big" data-act="restore" data-testid="unlock-restore" ${off}>Restore purchase</button>
+      <div class="unlock-or"><span></span><span class="small muted">or start here</span><span></span></div>
+      <button class="plan primary" data-act="buy" data-plan="yearly" data-testid="unlock-yearly" ${off}><span>Yearly · ${s.trialDays} days free</span><span class="small">${yearly ? `then ${esc(yearly)} a year` : 'then billed yearly'}</span></button>
+      <button class="plan" data-act="buy" data-plan="lifetime" data-testid="unlock-lifetime" ${off}><span>Lifetime</span><span class="small">${lifetime ? `${esc(lifetime)} once` : 'Pay once'}</span></button>
+      ${p.available ? '' : '<p class="small muted center" data-testid="unlock-unavailable">Purchases work in the Mac App Store version of screentime.md.</p>'}
+      ${p.error ? `<div class="warn small" data-testid="unlock-error">${esc(p.error)}</div>` : ''}
+      <p class="tiny center">Renews automatically; cancel anytime in App Store › Account › Subscriptions.</p>
+      <div class="unlock-legal"><button class="link" data-act="legal" data-which="terms" data-testid="unlock-terms">Terms</button><button class="link" data-act="legal" data-which="privacy" data-testid="unlock-privacy">Privacy</button></div>
+    </div>
+  </div>
+  ${ui.setup.active ? `<footer class="setup-foot" aria-label="Step ${setupSteps} of ${setupSteps}"><button class="btn quiet" data-act="setup-back" data-testid="setup-back">Back</button>${setupDots(setupSteps)}<span class="setup-foot-pad"></span></footer>` : ''}`;
+}
+
+/** @param {'setup'|'unlock'} mode */
+function setupScreen(mode) {
+  const steps = /** @type {Record<number,()=>string>} */ ({
+    1: setupWelcome,
+    2: setupTracking,
+    3: setupDevices,
+    4: setupBrowser,
+    5: setupNotes,
+  });
+  const body = mode === 'unlock' ? unlockPage() : (steps[ui.setup.step] ?? setupWelcome)();
+  const restoring =
+    mode === 'setup' && ui.setup.restoring && !ui.state.entitlement.pro
+      ? '<div class="note small setup-banner" data-testid="setup-restoring">Checking the App Store for your purchase. Finish setting up meanwhile.</div>'
+      : mode === 'setup' && ui.setup.restoring
+        ? '<div class="note small setup-banner" data-testid="setup-restored">Pro is active on this Mac.</div>'
+        : '';
+  return `<div class="setup" data-testid="${mode === 'unlock' ? 'unlock-screen' : 'setup'}" data-step="${mode === 'unlock' ? setupSteps : ui.setup.step}">${restoring}${body}${mode === 'setup' && ui.setup.step === 1 ? `<footer class="setup-foot only-dots">${setupDots(1)}</footer>` : ''}</div>`;
+}
+
+/** Data the current setup step shows. */
+async function loadSetup() {
+  const step = ui.setup.active ? ui.setup.step : setupSteps;
+  if (step === 2) ui.recent = await api.recentApps();
+  if (step === 4 && !ui.setup.pairStarted) {
+    ui.setup.pairStarted = true;
+    ui.pairing = await api.pair();
+  }
+  if (step === 5) {
+    ui.devices = await api.devices();
+    ui.viewOnly = await api.viewOnlyPhones().catch(() => []);
+  }
+}
+
+/** @param {number} step */
+function goStep(step) {
+  ui.setup.step = Math.max(1, Math.min(setupSteps, step));
+  main.scrollTop = 0;
+  void refresh();
+}
+
+/** Step 5's Continue: save who writes notes, mark setup done, then unlock (or the app). */
+async function finishSetup() {
+  const s = ui.state;
+  const mac = ui.setup.writer === 'mac';
+  await api.act({ type: 'runsHere', on: mac });
+  if (mac && s.export.folder && !s.export.schedule.enabled)
+    await api.act({ type: 'schedule', patch: { enabled: true } });
+  await api.act({ type: 'onboarded', on: true });
+  ui.page = 'overview';
+  if (location.hash && location.hash !== '#overview') location.hash = '#overview';
+  goStep(setupSteps);
+}
+
 // ---------- Rendering and events ----------
 
 function focusRename() {
@@ -1054,6 +1439,11 @@ function focusRename() {
 }
 
 async function load() {
+  const state = await api.state();
+  if (screen(state) !== 'app') {
+    ui.state = state;
+    return loadSetup();
+  }
   // Page data first: reading the folder updates what the state reports (downloads, problems).
   if (ui.page === 'devices' || ui.page === 'export') ui.devices = await api.devices();
   if (ui.page === 'devices') ui.viewOnly = await api.viewOnlyPhones().catch(() => []);
@@ -1082,6 +1472,15 @@ function render() {
     document.activeElement instanceof HTMLInputElement
       ? document.activeElement.dataset.change
       : null;
+  const mode = screen(ui.state);
+  // Setup and the unlock screen fill the window: no sidebar, nothing behind them.
+  document.body.dataset.screen = mode;
+  if (mode !== 'app') {
+    main.innerHTML = setupScreen(mode);
+    if (keep)
+      /** @type {HTMLElement|null} */ (main.querySelector(`[data-change="${keep}"]`))?.focus();
+    return;
+  }
   main.innerHTML = (pages[ui.page] ?? overviewPage)();
   placeBars();
   void fillIcons();
@@ -1090,11 +1489,15 @@ function render() {
       a.setAttribute('aria-current', a.getAttribute('data-nav') === ui.page ? 'page' : 'false'));
   const s = ui.state;
   const problem = s.sync.folder && s.sync.health.state !== 'ok' && s.sync.health.state !== 'none';
-  syncEl.innerHTML = !s.sync.folder
-    ? `<strong><span class="dot off"></span>This Mac only</strong><span class="muted">Set up sync</span>`
-    : problem
-      ? `<strong><span class="dot warn"></span>Sync folder problem</strong><span class="muted">${esc(s.sync.folder.path.split('/').pop())}</span>`
-      : `<strong><span class="dot"></span>Syncing</strong><span class="muted">${s.sync.downloading ? `${s.sync.downloading} downloading from iCloud` : esc(s.sync.folder.path.split('/').pop())}</span>`;
+  syncEl.innerHTML = s.sync.cloud.on
+    ? s.sync.cloud.error || !s.sync.cloud.pro
+      ? `<strong><span class="dot warn"></span>Cloud sync problem</strong><span class="muted">${esc(s.sync.cloud.pro ? s.sync.cloud.error : 'Pro has ended')}</span>`
+      : `<strong><span class="dot"></span>Syncing</strong><span class="muted">screentime.md Cloud</span>`
+    : !s.sync.folder
+      ? `<strong><span class="dot off"></span>This Mac only</strong><span class="muted">Set up sync</span>`
+      : problem
+        ? `<strong><span class="dot warn"></span>Sync folder problem</strong><span class="muted">${esc(s.sync.folder.path.split('/').pop())}</span>`
+        : `<strong><span class="dot"></span>Syncing</strong><span class="muted">${s.sync.downloading ? `${s.sync.downloading} downloading from iCloud` : esc(s.sync.folder.path.split('/').pop())}</span>`;
   if (keep)
     /** @type {HTMLElement|null} */ (main.querySelector(`[data-change="${keep}"]`))?.focus();
 }
@@ -1189,6 +1592,44 @@ document.addEventListener('click', (event) => {
       return void run(api.chooseICloudFolder());
     case 'check-folder':
       return void run(api.checkSyncFolder());
+    case 'cloud-start':
+      return void api.cloudStart().then(
+        (/** @type {Json} */ r) => {
+          ui.cloudRecovery = r.recovery;
+          toast('Cloud sync is on.');
+          return refresh();
+        },
+        (/** @type {unknown} */ e) => run(Promise.reject(e)),
+      );
+    case 'cloud-link':
+      return void run(api.cloudLink().then((/** @type {Json} */ l) => void (ui.cloudLink = l)));
+    case 'cloud-recovery':
+      return void run(
+        api.cloudRecovery().then((/** @type {string|null} */ k) => void (ui.cloudRecovery = k)),
+      );
+    case 'cloud-recovery-hide':
+      ui.cloudRecovery = null;
+      return render();
+    case 'cloud-sync':
+      return void run(api.cloudSyncNow());
+    case 'cloud-ask-leave':
+    case 'cloud-ask-destroy':
+      ui.cloudConfirm = d.act === 'cloud-ask-leave' ? 'leave' : 'destroy';
+      return render();
+    case 'cloud-cancel':
+      ui.cloudConfirm = '';
+      return render();
+    case 'cloud-leave':
+    case 'cloud-destroy': {
+      const everything = d.act === 'cloud-destroy';
+      ui.cloudConfirm = '';
+      ui.cloudLink = null;
+      ui.cloudRecovery = null;
+      return void run(
+        api.cloudLeave(everything),
+        everything ? 'Cloud data deleted.' : 'Cloud sync is off on this Mac.',
+      );
+    }
     case 'rename':
       ui.renaming = d.id ?? null;
       render();
@@ -1284,6 +1725,42 @@ document.addEventListener('click', (event) => {
       return void run(api.buy(d.plan));
     case 'restore':
       return void run(api.restore(), 'Checking the App Store…');
+    case 'setup-next':
+      return goStep(ui.setup.step + 1);
+    case 'setup-back':
+      return goStep(ui.setup.step - 1);
+    case 'setup-restore':
+      return void api.restore().then(
+        () => {
+          ui.setup.restoring = true;
+          toast('Checking the App Store…');
+          goStep(2);
+        },
+        (/** @type {unknown} */ e) => run(Promise.reject(e)),
+      );
+    case 'setup-restore-here':
+      ui.setup.restoring = true;
+      return void run(api.restore(), 'Checking the App Store…');
+    case 'setup-idle':
+      return void act({ type: 'idle', minutes: Number(d.n) });
+    case 'setup-kind':
+      ui.setup.kind = /** @type {Setup['kind']} */ (d.kind ?? 'folder');
+      return render();
+    case 'setup-new-code':
+      return void api.pair().then((/** @type {Json} */ p) => {
+        ui.pairing = p;
+        ui.setup.pairStarted = true;
+        render();
+      });
+    case 'get-extension':
+      return void run(api.getExtension(d.browser));
+    case 'setup-writer':
+      ui.setup.writer = d.writer === 'phone' ? 'phone' : 'mac';
+      return render();
+    case 'setup-finish':
+      return void finishSetup().catch((/** @type {unknown} */ e) => run(Promise.reject(e)));
+    case 'legal':
+      return void run(api.openLegal(d.which));
   }
 });
 
@@ -1328,6 +1805,11 @@ document.addEventListener('submit', (event) => {
       api.rename(id, input.value),
       input.value.trim() ? 'Name saved.' : 'Name cleared.',
     );
+  }
+  if (form.dataset.form === 'cloud-join') {
+    event.preventDefault();
+    const input = /** @type {HTMLInputElement} */ (form.elements.namedItem('code'));
+    return void run(api.cloudJoin(input.value), 'Joined. Your devices sync through the cloud.');
   }
   if (form.dataset.form !== 'exclude-domain') return;
   event.preventDefault();

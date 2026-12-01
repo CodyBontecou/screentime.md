@@ -177,6 +177,10 @@ export function settingsChange(input) {
         s.nudges.goals.categories = next;
       };
     }
+    case 'onboarded': {
+      const on = bool(a.on);
+      return (s) => void (s.onboarded = on);
+    }
     case 'forgetBrowser': {
       const id = text(a.id, 64);
       return (s) => void (s.browsers = s.browsers.filter((b) => b.id !== id));

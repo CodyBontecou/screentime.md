@@ -1,0 +1,64 @@
+# Lapsed Pro (hard paywall): ending the simulated trial or subscription locks the app on the
+# lapsed paywall (no close, no tabs, also after a relaunch); Restore finds nothing; subscribing
+# yearly brings the tabs back.
+# Prerequisites: iOS simulator; Debug build on Metro started with EXPO_PUBLIC_SAMPLE_DATA=1;
+#   onboarding done with Pro active (run onboarding-first-note first; pro-schedule-export may run
+#   in between). The first run after onboarding-first-note reads "Your trial has ended"; later
+#   runs read "Your subscription has ended" — both match "has ended". The schedule must be daily
+#   for the catch-up line.
+# Side effects (sample database only): Pro ended once via Pro › "Sample: end Pro now", then a
+#   simulated yearly subscription (no trial: one was already used) is active.
+# Coordinate exceptions: none. The recorder could not resolve most taps from its pre-tap tree;
+#   each was converted to the id `describe` showed at the tapped point. The swipe on the Pro
+#   screen became a scroll-to of the sample button.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Restart (sample data, onboarded, Pro active). Expect Today
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: view-all }
+      timeout: 60000
+  - await: { idle: true }
+  - await: { visible: { id: tab-export } }
+
+  - echo: 'Export → Pro → Sample: end Pro now. Expect the lapsed paywall'
+  - tap: { id: tab-export }
+  - await: { visible: { id: pro-chip } }
+  - await: { idle: true }
+  - tap: { id: pro-chip }
+  - await: { visible: { id: pro-headline } }
+  - await: { idle: true }
+  - scroll-to: { target: { id: sample-end-pro } }
+  - tap: { id: sample-end-pro }
+  - await:
+      visible: { text: has ended }
+      timeout: 10000
+  - await: { idle: true }
+  - await: { hidden: { id: tab-export } }
+  - await: { text: { in: { id: paywall-buy }, contains: Subscribe } }
+  - await: { visible: { text: 'Missed days catch up, up to 7 days back.' } }
+
+  - echo: Relaunch. The app opens to the lapsed paywall, not the tabs
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { text: has ended }
+      timeout: 60000
+  - await: { idle: true }
+  - await: { hidden: { id: tab-export } }
+
+  - echo: Restore finds no purchase and stays on the paywall
+  - tap: { id: paywall-restore }
+  - await: { visible: { text: No purchase was found } }
+
+  - echo: Subscribe yearly (no trial after a used one). Expect Today again
+  - tap: { id: paywall-buy }
+  - await:
+      visible: { id: tab-export }
+      timeout: 15000
+  - await:
+      visible: { id: view-all }
+      timeout: 15000
+  - await: { idle: true }
+  - await: { hidden: { text: has ended } }

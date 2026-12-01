@@ -4,6 +4,7 @@ import { requireOptionalNativeModule } from 'expo';
 import { getJSON, setJSON } from './db.js';
 import { sampleMode } from './env.js';
 import { copy } from './platform.js';
+import { cloudDirectory, cloudFolderId } from './cloud.js';
 
 /** @typedef {{name:string,uri:string,bookmark:string|null}} Folder */
 /** @type {{bookmark:(uri:string)=>Promise<string>,restore:(bookmark:string)=>Promise<{uri:string,bookmark:string}>}|null} */
@@ -42,6 +43,7 @@ function documents() {
 /** The folder for a stored id (the app's Documents when null), with security-scoped access
  * restored on iOS. @param {string|null} id */
 export async function resolve(id) {
+  if (id === cloudFolderId) return cloudDirectory();
   if (!id) {
     const d = documents();
     d.create({ intermediates: true, idempotent: true });

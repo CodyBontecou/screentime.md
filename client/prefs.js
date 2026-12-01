@@ -4,7 +4,7 @@ import { parseGoals } from '../core/insights.js';
 
 /** Phone-only preferences for the multi-device views and nudges. Kept apart from
  * `core/settings.js`, which the desktop app shares.
- * @typedef {{duplicates:import('../core/combined.js').DuplicateMode,view:string,exportScope:'phone'|'all',weekly:boolean,lastWeekly:string,goals:import('../core/insights.js').Goals,sentGoals:string[],ownDeviceName:string}} Prefs */
+ * @typedef {{duplicates:import('../core/combined.js').DuplicateMode,view:string,exportScope:'phone'|'all',weekly:boolean,lastWeekly:string,goals:import('../core/insights.js').Goals,sentGoals:string[],ownDeviceName:string,cloudChosen:boolean}} Prefs */
 
 const key = 'prefs';
 
@@ -25,6 +25,8 @@ export function prefs() {
     // Which Screen Time device this phone is, when several share its model ('' = not chosen).
     ownDeviceName:
       typeof v.ownDeviceName === 'string' && v.ownDeviceName.length <= 200 ? v.ownDeviceName : '',
+    // Onboarding chose screentime.md Cloud; it is Pro, so its setup follows the purchase.
+    cloudChosen: v.cloudChosen === true,
   };
 }
 

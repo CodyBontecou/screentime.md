@@ -1,0 +1,69 @@
+# First-run setup on the Mac, end to end, ending on the unlock screen (no Pro): Welcome ›
+# What counts (idle cut-off 5 min) › Join your iPhone (Cloud needs Pro, so it offers Restore;
+# then "Use iCloud Drive" connects the stand-in iCloud Drive) › Website time (pairing code shown,
+# skipped) › Daily notes (iPhone writes them) › Unlock (Restore first, Yearly, Lifetime).
+#
+# Prerequisites, before EVERY run: from desktop/, `node .argent/e2e/seed-onboarding-qa.mjs <qa root>`.
+# It resets <qa root>/data-onboard (empty: a new install) and <qa root>/icloud-onboard (an empty
+# stand-in for iCloud Drive). The launch args use the QA root
+# /private/tmp/claude-501/-Users-codybontecou-dev-screentime-md/441a0dc9-e723-426a-96cf-9efc4de662fb/scratchpad/st-paywall;
+# change them together with the seed argument when running elsewhere.
+# No --dev-pro: a development build has no App Store, so the unlock buttons are disabled and the
+# app stays behind the unlock screen. --icloud-root and --pick-folder are test-only switches
+# (ignored in the MAS build) standing in for iCloud Drive and the folder dialog.
+#
+# Side effects: writes settings and real front-app tracking (this Mac) into <qa root>/data-onboard,
+# creates "<qa root>/icloud-onboard/screentime.md sync" with this Mac's day file, opens a 5-minute
+# extension pairing window on 127.0.0.1:47615 (shows a "port in use" note if the real app runs).
+# Adds a menu bar item while running. Never touches the real iCloud Drive or the real app's data.
+version: 2
+requires:
+  platform: chromium
+steps:
+  - launch:
+      chromium:
+        path: ../..
+        args:
+          - --data-dir=/private/tmp/claude-501/-Users-codybontecou-dev-screentime-md/441a0dc9-e723-426a-96cf-9efc4de662fb/scratchpad/st-paywall/data-onboard
+          - --icloud-root=/private/tmp/claude-501/-Users-codybontecou-dev-screentime-md/441a0dc9-e723-426a-96cf-9efc4de662fb/scratchpad/st-paywall/icloud-onboard
+          - --pick-folder=/private/tmp/claude-501/-Users-codybontecou-dev-screentime-md/441a0dc9-e723-426a-96cf-9efc4de662fb/scratchpad/st-paywall/icloud-onboard
+  - await: { visible: { id: setup-welcome }, timeout: 15000 }
+  - await: { idle: true }
+  - echo: Fresh install opens on setup step 1 (Welcome). Tap Get started; expect step 2, What counts
+  - tap: { id: setup-start }
+  - await: { visible: { id: setup-tracking }, timeout: 8000 }
+  - await: { idle: true }
+  - echo: Step 2 shows the defaults. Pick a 5 min idle cut-off, then Continue to step 3
+  - tap: { id: setup-idle-5 }
+  - tap: { id: setup-continue }
+  - await: { visible: { id: setup-devices }, timeout: 8000 }
+  - await: { idle: true }
+  - echo: 'Step 3. Pick screentime.md Cloud: without Pro it offers Restore. Then back to the iCloud folder and Use iCloud Drive; expect Connected'
+  - tap: { id: setup-kind-cloud }
+  - await: { visible: { id: setup-cloud-restore }, timeout: 5000 }
+  - tap: { id: setup-kind-folder }
+  - await: { visible: { id: setup-use-icloud }, timeout: 5000 }
+  - tap: { id: setup-use-icloud }
+  - await: { visible: { id: setup-folder-on }, timeout: 10000 }
+  - assert:
+      { text: { in: { id: setup-folder-path }, contains: 'iCloud Drive › screentime.md sync' } }
+  - echo: Folder connected. Continue; expect step 4 with a pairing code and the extension links
+  - tap: { id: setup-continue }
+  - await: { visible: { id: setup-browser }, timeout: 8000 }
+  - await: { idle: true }
+  - await: { visible: { id: setup-pair-code }, timeout: 5000 }
+  - await: { visible: { id: setup-get-safari }, timeout: 5000 }
+  - echo: Code shown. Skip the extension; expect step 5 with This Mac preselected (no phone in the folder)
+  - tap: { id: setup-skip }
+  - await: { visible: { id: setup-notes }, timeout: 8000 }
+  - await: { idle: true }
+  - await: { visible: { id: setup-mac-notes }, timeout: 5000 }
+  - echo: 'Choose the iPhone as the note writer; expect the phone note. Continue: setup is done, and without Pro the unlock screen shows (Restore first)'
+  - tap: { text: My iPhone }
+  - await: { visible: { id: setup-phone-notes }, timeout: 5000 }
+  - tap: { id: setup-continue }
+  - await: { visible: { id: unlock-screen }, timeout: 8000 }
+  - await: { idle: true }
+  - await: { visible: { id: unlock-restore }, timeout: 5000 }
+  - await: { visible: { id: unlock-yearly }, timeout: 5000 }
+  - await: { visible: { id: unlock-lifetime }, timeout: 5000 }

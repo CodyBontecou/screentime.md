@@ -21,7 +21,6 @@ import {
   useCombined,
   useDays,
   useEntitlement,
-  useExportsUsed,
   usePrefs,
   useScheduleState,
   useSettings,
@@ -37,7 +36,6 @@ import { syncState } from '../../../client/sync.js';
 import { endpointToken, setEndpointToken } from '../../../client/endpoint.js';
 import { markdown } from '../../../core/format.js';
 import { nextOccurrence } from '../../../core/schedule.js';
-import { freeExports } from '../../../core/plans.js';
 import { validEndpoint } from '../../../core/settings.js';
 import { whenLabel } from '../../ui/time.js';
 import { copy } from '../../../client/platform.js';
@@ -47,7 +45,6 @@ export default function ExportScreen() {
   const [sync, setSync] = useState(syncState());
   useFocusEffect(useCallback(() => setSync(syncState()), []));
   const ent = useEntitlement();
-  const used = useExportsUsed();
   useScheduleState();
   const [range, setRange] = useState(/** @type {'yesterday'|'week'|'custom'} */ ('yesterday'));
   const [customDays, setCustomDays] = useState(3);
@@ -152,12 +149,7 @@ export default function ExportScreen() {
       : dest.kind === 'endpoint'
         ? dest.endpoint || 'Not set'
         : `${dest.folderName || 'Choose a folder'}/${dest.subfolder}`;
-  const freeLeft = Math.max(0, freeExports - used);
-  const footer = ent.pro
-    ? 'Files are named by date. Exporting a day again follows the file-exists rule.'
-    : freeLeft
-      ? `${freeLeft} free export left. Pro makes them unlimited.`
-      : 'Your free export is used. Pro makes exports unlimited.';
+  const footer = 'Files are named by date. Exporting a day again follows the file-exists rule.';
   const cta =
     !formatsOn.length && dest.kind !== 'endpoint'
       ? 'Choose a format'

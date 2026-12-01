@@ -1,0 +1,66 @@
+# screentime.md Cloud on the iPhone: start a new sync group, see the recovery key and the card
+# turn on, then delete the group again (Delete cloud data).
+#
+# Prerequisites, before every run:
+#   1. A LOCAL sync server: in cloud/, `wrangler d1 execute screentime-md-cloud --local
+#      --file=schema.sql` (once, and after schema changes), then
+#      `wrangler dev --local --port 8797 --ip 0.0.0.0 --var ALLOW_DEV_PROOF:1` (the phone
+#      reaches it as http://Mac-mini.local:8797 on the same LAN).
+#      ALLOW_DEV_PROOF lets the test proof (--dev-pro, EXPO_PUBLIC_DEV_PRO) start a group.
+#   2. A Debug device build (not sample mode: sample builds turn sync off) with onboarding done,
+#      cloud sync off, and Metro started with
+#      `EXPO_PUBLIC_DEV_PRO=1 EXPO_PUBLIC_CLOUD_BASE=http://Mac-mini.local:8797 npx expo start`
+#      (QA-only overrides: Pro without a purchase, and the local server instead of the real one).
+#      Don't start Metro with CI=1: it then serves stale code.
+#   3. A physical iPhone, Argent reachable through usbmux (cable, or Wi-Fi once it was cabled).
+#      Run: argent e2e run phone-cloud-start --platform ios --device <udid>
+# Side effects: creates a group on the LOCAL server and deletes it again. The phone's sync folder
+# setting ends as "Not chosen" (turning cloud on replaces a folder; choose it again afterwards).
+# On a phone with Screen Time access, the first sync uploads its days (encrypted) to the local
+# server before they are deleted; the owner's iPhone 13 Pro Max has none (view only).
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Restart screentime.md; expect the tab bar
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: tab-export }
+      timeout: 60000
+  - await: { idle: true }
+
+  - echo: App open. Go to Export, then Sync with your computer; expect the Cloud card, off
+  - tap: { id: tab-export }
+  - await: { visible: { id: screen-export } }
+  - await: { idle: true }
+  - tap: { id: sync-row }
+  - await: { visible: { id: cloud-start } }
+  - await: { idle: true }
+
+  - echo: Sync screen, cloud off. Start cloud sync; expect the recovery key and the card on
+  - tap: { id: cloud-start }
+  - await:
+      visible: { id: cloud-recovery }
+      timeout: 110000
+  - tool: await-ui-element
+    args:
+      condition: text
+      selector:
+        identifier: cloud-last
+      expectedText: On · last synced
+      timeoutMs: 10000
+
+  - echo: 'Cloud on. Clean up: Delete cloud data (confirm); expect the card back to off'
+  - scroll-to:
+      target: { id: cloud-destroy }
+  - tap: { id: cloud-destroy }
+  - await:
+      visible: { id: cloud-confirm }
+      timeout: 5000
+  - tap: { id: cloud-confirm }
+  - await:
+      visible: { id: cloud-start }
+      timeout: 15000
+  - await:
+      hidden: { id: cloud-last }
+      timeout: 5000

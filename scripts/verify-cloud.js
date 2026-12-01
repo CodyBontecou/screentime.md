@@ -1,0 +1,558 @@
+import assert from 'node:assert/strict';
+import { createHash, createHmac, generateKeyPairSync, randomBytes, webcrypto } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  base32,
+  cloudClient,
+  cloudKeys,
+  emptyIndex,
+  fromBase32,
+  fromUtf8,
+  hmac,
+  joinWithCode,
+  newPairingCode,
+  newSyncKey,
+  openMeta,
+  parseRecoveryKey,
+  pathOwner,
+  recoveryKey,
+  removeOwn,
+  renewing,
+  runMirror,
+  sealFile,
+  sealPairing,
+} from '../core/cloud.js';
+import { productIds } from '../core/plans.js';
+import worker from '../cloud/worker.js';
+
+/** End-to-end check of screentime.md Cloud: core/cloud.js against the real cloud/worker.js,
+ * with node:sqlite standing in for D1 and a Map for R2. */
+
+const subtle = webcrypto.subtle;
+/** @type {import('../core/cloud.js').CloudCrypto} */
+const c = {
+  sha256: async (d) => new Uint8Array(createHash('sha256').update(d).digest()),
+  random: (n) => new Uint8Array(randomBytes(n)),
+  async seal(key, nonce, plain, aad) {
+    const k = await subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt']);
+    return new Uint8Array(
+      await subtle.encrypt({ name: 'AES-GCM', iv: nonce, additionalData: aad }, k, plain),
+    );
+  },
+  async open(key, nonce, sealed, aad) {
+    const k = await subtle.importKey('raw', key, 'AES-GCM', false, ['decrypt']);
+    return new Uint8Array(
+      await subtle.decrypt({ name: 'AES-GCM', iv: nonce, additionalData: aad }, k, sealed),
+    );
+  },
+  encode: (t) => new TextEncoder().encode(t),
+  decode: (b) => new TextDecoder().decode(b),
+};
+
+// Encoding and HMAC.
+for (const n of [0, 1, 5, 10, 32, 34]) {
+  const b = c.random(n);
+  assert.deepEqual(fromBase32(base32(b)), b, `base32 round trip of ${n} bytes`);
+}
+assert.deepEqual(fromBase32('o1-il'), fromBase32('0111'), 'Typed O/I/L read as 0/1/1');
+assert.equal(fromBase32('U'), null, 'U is not Crockford base32');
+for (const keyLength of [16, 64, 100]) {
+  const key = c.random(keyLength);
+  const data = c.random(77);
+  assert.equal(
+    Buffer.from(await hmac(c, key, data)).toString('hex'),
+    createHmac('sha256', key).update(data).digest('hex'),
+    `HMAC matches node with a ${keyLength}-byte key`,
+  );
+}
+
+for (const text of ['', 'abc', 'Café ☕ 𝄞 日本', '\u0000\u007f\u0080\u07ff\u0800\uffff'])
+  assert.equal(fromUtf8(c.encode(text)), text, `UTF-8 round trip of ${JSON.stringify(text)}`);
+// Decoded text is always authenticated UTF-8 a device wrote; invalid bytes only must not throw.
+for (const bad of [[0xff], [0xc0, 0x80], [0xe0, 0x80, 0x80], [0xed, 0xa0, 0x80], [0xe2, 0x82]])
+  assert.match(fromUtf8(Uint8Array.from(bad)), /^\ufffd+$/, `Invalid UTF-8 ${bad} is replaced`);
+
+// Keys, recovery key and pairing.
+const syncKey = newSyncKey(c);
+const keys = await cloudKeys(c, syncKey);
+assert.match(keys.group, /^[0-9a-z]{26}$/);
+assert.match(keys.token, /^[0-9a-z]{52}$/);
+assert.deepEqual(await cloudKeys(c, syncKey), keys, 'Keys are deterministic');
+const recovery = await recoveryKey(c, syncKey);
+assert.match(recovery, /^([0-9A-Z]{5}-){10}[0-9A-Z]{5}$/);
+assert.deepEqual(await parseRecoveryKey(c, recovery.toLowerCase()), syncKey);
+const typo = recovery.slice(0, 3) + (recovery[3] === 'A' ? 'B' : 'A') + recovery.slice(4);
+assert.equal(await parseRecoveryKey(c, typo), null, 'A typo fails the checksum');
+assert.equal(pathOwner('devices/mac-1/2026-11-26.json'), 'mac-1');
+assert.equal(pathOwner('settings/phone-2.json'), 'phone-2');
+assert.equal(pathOwner('devices/../x.json'), null);
+assert.equal(pathOwner('notes/today.md'), null);
+
+// The server cannot relabel a file as another path.
+const a = await sealFile(c, keys, 'devices/mac-1/2026-11-26.json', '{}');
+const b = await sealFile(c, keys, 'devices/phone-2/2026-11-26.json', '{}');
+assert.equal(await openMeta(c, keys, a.hid, a.meta), 'devices/mac-1/2026-11-26.json');
+assert.equal(await openMeta(c, keys, b.hid, a.meta), null, 'Meta is bound to its name');
+const other = await cloudKeys(c, newSyncKey(c));
+assert.equal(await openMeta(c, other, a.hid, a.meta), null, 'Another group cannot read it');
+
+// The worker, with D1 and R2 stand-ins.
+const sqlite = new DatabaseSync(':memory:');
+sqlite.exec(readFileSync(new URL('../cloud/schema.sql', import.meta.url), 'utf8'));
+/** @param {string} sql @param {unknown[]} values @returns {any} */
+const statement = (sql, values = []) => ({
+  bind: (/** @type {unknown[]} */ ...v) => statement(sql, v),
+  first: async () => sqlite.prepare(sql).get(.../** @type {any[]} */ (values)) ?? null,
+  all: async () => ({ results: sqlite.prepare(sql).all(.../** @type {any[]} */ (values)) }),
+  run: async () => sqlite.prepare(sql).run(.../** @type {any[]} */ (values)),
+  sql,
+  values,
+});
+/** @type {Map<string,ArrayBuffer>} */
+const blobs = new Map();
+/** @type {Record<string,any>} */
+const env = {
+  // Test proofs (`{store:'dev'}`) are accepted only where this is set: local test servers.
+  ALLOW_DEV_PROOF: '1',
+  DB: {
+    prepare: (/** @type {string} */ sql) => statement(sql),
+    async batch(/** @type {any[]} */ list) {
+      sqlite.exec('begin');
+      try {
+        const out = list.map((s) => ({ results: sqlite.prepare(s.sql).all(...s.values) }));
+        sqlite.exec('commit');
+        return out;
+      } catch (error) {
+        sqlite.exec('rollback');
+        throw error;
+      }
+    },
+  },
+  BLOBS: {
+    put: async (/** @type {string} */ k, /** @type {ArrayBuffer} */ v) => void blobs.set(k, v),
+    get: async (/** @type {string} */ k) => {
+      const v = blobs.get(k);
+      return v ? { arrayBuffer: async () => v } : null;
+    },
+    delete: async (/** @type {string|string[]} */ k) => {
+      for (const x of Array.isArray(k) ? k : [k]) blobs.delete(x);
+    },
+  },
+};
+const base = 'https://sync.test';
+/** @type {import('../core/cloud.js').FetchLike} */
+const fetch = async (url, init) => {
+  const res = await worker.fetch(
+    new Request(url, {
+      method: init.method,
+      headers: init.headers,
+      ...(init.body === undefined ? {} : { body: init.body }),
+    }),
+    /** @type {any} */ (env),
+  );
+  return res;
+};
+
+/** A device's mirror folder in memory. @param {string} id */
+function device(id) {
+  /** @type {Map<string,string>} */
+  const files = new Map();
+  return {
+    id,
+    files,
+    index: emptyIndex(),
+    /** @type {import('../core/cloud.js').MirrorFolder} */
+    folder: {
+      own: async () =>
+        [...files].filter(([p]) => pathOwner(p) === id).map(([path, text]) => ({ path, text })),
+      write: async (p, t) => void files.set(p, t),
+      remove: async (p) => void files.delete(p),
+    },
+  };
+}
+/** @param {ReturnType<typeof device>} d @param {import('../core/cloud.js').CloudKeys} k */
+async function pass(d, k) {
+  const out = await runMirror({
+    crypto: c,
+    keys: k,
+    cloud: cloudClient(fetch, base, k).files,
+    folder: d.folder,
+    ownId: d.id,
+    index: d.index,
+  });
+  d.index = out.index;
+  return out.result;
+}
+
+const mac = device('mac-1');
+const phone = device('phone-2');
+const macDay = JSON.stringify({ device: 'mac-1', minutes: 42 });
+mac.files.set('devices/mac-1/2026-11-26.json', macDay);
+mac.files.set('settings/mac-1.json', '{"aliases":{}}');
+
+const dev = /** @type {const} */ ({ store: 'dev' });
+const client = cloudClient(fetch, base, keys);
+await assert.rejects(client.files.list(0), /no longer in the sync group/, 'Unknown group is 401');
+await assert.rejects(client.join(), /part of Pro/, 'Starting a group takes a purchase');
+await client.join(dev);
+await client.join();
+await assert.rejects(
+  cloudClient(fetch, base, { ...keys, token: other.token }).join(dev),
+  /Taken|409/,
+  'A group id cannot be taken over with another token',
+);
+assert.deepEqual(await pass(mac, keys), { pushed: 2, pulled: 0, removed: 0, failed: 0 });
+assert.deepEqual(await pass(mac, keys), { pushed: 0, pulled: 0, removed: 0, failed: 0 });
+
+// The phone joins with a one-time code from the Mac.
+const code = newPairingCode(c);
+assert.match(code, /^[0-9A-Z]{4}(-[0-9A-Z]{4}){3}$/);
+await client.offer(await sealPairing(c, code, syncKey));
+const joined = await joinWithCode(c, fetch, base, code.toLowerCase().replace(/-/g, ' '));
+assert.deepEqual(joined, syncKey, 'The code carries the sync key');
+await assert.rejects(joinWithCode(c, fetch, base, code), /expired or was already used/);
+const phoneKeys = await cloudKeys(c, joined);
+
+phone.files.set('devices/phone-2/2026-11-26.json', '{"device":"phone-2"}');
+assert.deepEqual(await pass(phone, phoneKeys), { pushed: 1, pulled: 2, removed: 0, failed: 0 });
+assert.equal(phone.files.get('devices/mac-1/2026-11-26.json'), macDay, 'Phone has the Mac day');
+assert.deepEqual(await pass(mac, keys), { pushed: 0, pulled: 1, removed: 0, failed: 0 });
+assert.equal(mac.files.size, 3);
+
+// An update moves; a device never takes another's copy of its own file.
+const later = JSON.stringify({ device: 'mac-1', minutes: 50 });
+mac.files.set('devices/mac-1/2026-11-26.json', later);
+assert.equal((await pass(mac, keys)).pushed, 1);
+assert.equal((await pass(phone, phoneKeys)).pulled, 1);
+assert.equal(phone.files.get('devices/mac-1/2026-11-26.json'), later);
+phone.files.set('devices/mac-1/2026-11-26.json', 'tampered locally');
+assert.equal((await pass(phone, phoneKeys)).pushed, 0, "The phone never uploads the Mac's file");
+
+// Only sealed bytes reach the server.
+for (const [, blob] of blobs) assert.ok(!Buffer.from(blob).toString('latin1').includes('mac-1'));
+const rows = sqlite.prepare('select * from files').all();
+assert.ok(!JSON.stringify(rows).includes('mac-1'), 'No device id in the index');
+assert.ok(!JSON.stringify(rows).includes('2026-11-26'), 'No date in the index');
+
+// Removing its files leaves tombstones; the other device drops its copies.
+mac.index = await removeOwn(c, keys, client.files, mac.index);
+assert.deepEqual(await pass(phone, phoneKeys), { pushed: 0, pulled: 0, removed: 2, failed: 0 });
+assert.deepEqual([...phone.files.keys()], ['devices/phone-2/2026-11-26.json']);
+
+// Deleting the group removes everything it stored.
+await client.destroy();
+assert.equal(blobs.size, 0);
+assert.equal(sqlite.prepare('select count(*) as n from files').get()?.n, 0);
+await assert.rejects(client.files.list(0), /no longer in the sync group/);
+
+// Purchases -----------------------------------------------------------------------------------
+// The real store checks (cloud/stores.js) against stand-ins for the App Store Server API and the
+// Play Developer API, with keys made here.
+
+/** @param {string|Uint8Array} v */
+const b64url = (v) => Buffer.from(v).toString('base64url');
+/** An unsigned JWS like the ones the stores return. @param {object} payload */
+const jws = (payload) => `${b64url('{"alg":"ES256"}')}.${b64url(JSON.stringify(payload))}.sig`;
+/** @param {string} token */
+const jwtParts = (token) => {
+  const [h, p, sig] = token.split('.');
+  return {
+    header: JSON.parse(Buffer.from(String(h), 'base64url').toString()),
+    payload: JSON.parse(Buffer.from(String(p), 'base64url').toString()),
+    input: `${h}.${p}`,
+    sig: Buffer.from(String(sig), 'base64url'),
+  };
+};
+
+const apple = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+const google = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const now = Date.now();
+const day = 86400000;
+/** Transactions the App Store stand-in knows, by id; `sandbox` ones only in the sandbox. */
+/** @type {Record<string,{tx:Record<string,unknown>,sandbox?:boolean,renewals?:Record<string,unknown>[],status?:number}>} */
+const appleTx = {
+  1000: { tx: { productId: productIds.lifetime, originalTransactionId: '1000' } },
+  2000: {
+    tx: { productId: productIds.yearly, originalTransactionId: '2000', expiresDate: now - day },
+    renewals: [{ productId: productIds.yearly, expiresDate: now + 300 * day }],
+  },
+  3000: {
+    tx: { productId: productIds.weekly, originalTransactionId: '3000', expiresDate: now - day },
+    renewals: [{ productId: productIds.weekly, expiresDate: now - 2 * day }],
+  },
+  4000: { tx: { productId: productIds.lifetime, originalTransactionId: '4000' }, sandbox: true },
+  5000: {
+    tx: { productId: productIds.lifetime, originalTransactionId: '5000', revocationDate: now },
+  },
+  6000: { tx: { productId: 'com.other.app.pro', originalTransactionId: '6000' } },
+};
+/** @type {Record<string,{kind:'sub'|'product',body:Record<string,unknown>}>} */
+const playTokens = {
+  'token-sub-active-1': {
+    kind: 'sub',
+    body: {
+      subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE',
+      latestOrderId: 'GPA.1111-2222-3333-44444..3',
+      lineItems: [
+        { productId: productIds.yearly, expiryTime: new Date(now + 100 * day).toISOString() },
+      ],
+    },
+  },
+  'token-sub-expired-1': {
+    kind: 'sub',
+    body: {
+      subscriptionState: 'SUBSCRIPTION_STATE_EXPIRED',
+      latestOrderId: 'GPA.5555-6666-7777-88888',
+      lineItems: [{ productId: productIds.yearly, expiryTime: new Date(now - day).toISOString() }],
+    },
+  },
+  'token-lifetime-1': {
+    kind: 'product',
+    body: { purchaseState: 0, orderId: 'GPA.9999-0000-1111-22222' },
+  },
+};
+/** @type {string[]} */
+const storeCalls = [];
+/** @param {unknown} body @param {number} [status] */
+const reply = (body, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+env.storeFetch = async (/** @type {string} */ url, /** @type {RequestInit} */ init = {}) => {
+  storeCalls.push(url);
+  const auth = String(new Headers(init.headers).get('authorization') ?? '').replace('Bearer ', '');
+  const u = new URL(url);
+  if (u.hostname.startsWith('api.storekit')) {
+    // The request is signed with the In-App Purchase key, for this app.
+    const t = jwtParts(auth);
+    assert.equal(t.header.alg, 'ES256');
+    assert.equal(t.header.kid, 'KEYID12345');
+    assert.equal(t.payload.iss, 'issuer-uuid');
+    assert.equal(t.payload.aud, 'appstoreconnect-v1');
+    assert.equal(t.payload.bid, 'tech.isolated.screentime');
+    const verifier = await subtle.importKey(
+      'spki',
+      apple.publicKey.export({ type: 'spki', format: 'der' }),
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify'],
+    );
+    assert.ok(
+      await subtle.verify(
+        { name: 'ECDSA', hash: 'SHA-256' },
+        verifier,
+        t.sig,
+        Buffer.from(t.input),
+      ),
+      'The App Store request is signed with the key',
+    );
+    const sandbox = u.hostname.includes('sandbox');
+    const m = /^\/inApps\/v1\/(transactions|subscriptions)\/(\d+)$/.exec(u.pathname);
+    const known = m ? appleTx[Number(m[2])] : undefined;
+    if (!m || !known || !!known.sandbox !== sandbox) return reply({ errorCode: 4040010 }, 404);
+    const tx = { bundleId: 'tech.isolated.screentime', ...known.tx };
+    if (m[1] === 'transactions') return reply({ signedTransactionInfo: jws(tx) });
+    return reply({
+      data: [
+        {
+          lastTransactions: (known.renewals ?? []).map((r) => ({
+            status: known.status ?? 1,
+            signedTransactionInfo: jws({ ...tx, ...r }),
+          })),
+        },
+      ],
+    });
+  }
+  if (u.hostname === 'oauth2.googleapis.com') {
+    const form = new URLSearchParams(String(init.body));
+    assert.equal(form.get('grant_type'), 'urn:ietf:params:oauth:grant-type:jwt-bearer');
+    const t = jwtParts(String(form.get('assertion')));
+    assert.equal(t.payload.iss, 'play@screentime-qa.iam.gserviceaccount.com');
+    assert.equal(t.payload.scope, 'https://www.googleapis.com/auth/androidpublisher');
+    const verifier = await subtle.importKey(
+      'spki',
+      google.publicKey.export({ type: 'spki', format: 'der' }),
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['verify'],
+    );
+    assert.ok(
+      await subtle.verify('RSASSA-PKCS1-v1_5', verifier, t.sig, Buffer.from(t.input)),
+      'The Google sign-in assertion is signed with the service account key',
+    );
+    return reply({ access_token: 'play-access', expires_in: 3600 });
+  }
+  if (u.hostname === 'androidpublisher.googleapis.com') {
+    assert.equal(auth, 'play-access');
+    const m =
+      /\/applications\/tech\.isolated\.screentime\/purchases\/(?:subscriptionsv2|products\/[\w.]+)\/tokens\/([\w.-]+)$/.exec(
+        u.pathname,
+      );
+    const known = m ? playTokens[String(m[1])] : undefined;
+    if (!known || (known.kind === 'sub') !== u.pathname.includes('subscriptionsv2'))
+      return reply({ error: { code: 400 } }, 400);
+    return reply(known.body);
+  }
+  throw new Error(`Unexpected store call ${url}`);
+};
+
+/** A fresh group's client. */
+async function freshGroup() {
+  return cloudClient(fetch, base, await cloudKeys(c, newSyncKey(c)));
+}
+/** @param {string} id */
+const applePurchase = (id) => ({ store: /** @type {const} */ ('apple'), transactionId: id });
+
+// Without the server's secrets a real purchase can't be checked.
+await assert.rejects((await freshGroup()).join(applePurchase('1000')), /not set up/);
+env.APPLE_ISSUER_ID = 'issuer-uuid';
+env.APPLE_KEY_ID = 'KEYID12345';
+// As `wrangler secret put` stores a pasted .p8 file.
+env.APPLE_PRIVATE_KEY = String(apple.privateKey.export({ type: 'pkcs8', format: 'pem' }));
+env.GOOGLE_SERVICE_ACCOUNT = JSON.stringify({
+  type: 'service_account',
+  client_email: 'play@screentime-qa.iam.gserviceaccount.com',
+  private_key: google.privateKey.export({ type: 'pkcs8', format: 'pem' }),
+});
+await assert.rejects(
+  (await freshGroup()).join(applePurchase('1000')),
+  /not set up/,
+  'Needs PURCHASE_SECRET',
+);
+env.PURCHASE_SECRET = 'test-secret-for-purchase-hashes';
+delete env.ALLOW_DEV_PROOF;
+await assert.rejects(
+  (await freshGroup()).join(dev),
+  /part of Pro/,
+  'Test proofs only on test servers',
+);
+await assert.rejects(
+  (await freshGroup()).join(/** @type {any} */ ({ store: 'apple', transactionId: '12; drop' })),
+  /part of Pro/,
+);
+
+// Apple: lifetime, a renewed subscription (an old transaction id still finds the renewal), a
+// sandbox purchase; not an ended subscription, a refund or another app's purchase.
+await (await freshGroup()).join(applePurchase('1000'));
+const yearly = await freshGroup();
+await yearly.join(applePurchase('2000'));
+await (await freshGroup()).join(applePurchase('4000'));
+assert.ok(
+  storeCalls.some((u) => u.includes('sandbox') && u.endsWith('/4000')),
+  'Sandbox fallback',
+);
+await assert.rejects((await freshGroup()).join(applePurchase('3000')), /subscription has ended/);
+await assert.rejects((await freshGroup()).join(applePurchase('5000')), /refunded/);
+await assert.rejects((await freshGroup()).join(applePurchase('6000')), /not screentime\.md Pro/);
+await assert.rejects((await freshGroup()).join(applePurchase('7777')), /does not know/);
+
+// Google: an active subscription and a lifetime purchase; not an expired one.
+/** @param {string} token @param {string} productId */
+const play = (token, productId) => ({
+  store: /** @type {const} */ ('google'),
+  productId,
+  purchaseToken: token,
+});
+await (await freshGroup()).join(play('token-sub-active-1', productIds.yearly));
+await (await freshGroup()).join(play('token-lifetime-1', productIds.lifetime));
+await assert.rejects(
+  (await freshGroup()).join(play('token-sub-expired-1', productIds.yearly)),
+  /subscription has ended/,
+);
+await assert.rejects(
+  (await freshGroup()).join(play('token-unknown-1', productIds.yearly)),
+  /does not know/,
+);
+
+// The server keeps when Pro ends and a keyed hash, never the purchase id itself.
+const groupRows = JSON.stringify(sqlite.prepare('select * from groups').all());
+for (const raw of ['1000', '2000', 'GPA.', 'token-'])
+  assert.ok(!groupRows.includes(`"${raw}`) && !groupRows.includes(raw + '"'), `No ${raw} stored`);
+assert.equal(
+  sqlite.prepare('select count(distinct purchase) as n from groups where purchase != ?').get('dev')
+    ?.n,
+  5,
+);
+
+// Three groups per purchase; a renewed Google subscription (order id `..N`) is the same purchase.
+const third = await freshGroup();
+await third.join(applePurchase('1000'));
+await (await freshGroup()).join(applePurchase('1000'));
+await assert.rejects((await freshGroup()).join(applePurchase('1000')), /already has 3 sync groups/);
+await third.destroy();
+await (await freshGroup()).join(applePurchase('1000'));
+playTokens['token-sub-renewed-2'] = {
+  kind: 'sub',
+  body: { ...playTokens['token-sub-active-1']?.body, latestOrderId: 'GPA.1111-2222-3333-44444..4' },
+};
+await (await freshGroup()).join(play('token-sub-renewed-2', productIds.yearly));
+await (await freshGroup()).join(play('token-sub-renewed-2', productIds.yearly));
+await assert.rejects(
+  (await freshGroup()).join(play('token-sub-active-1', productIds.yearly)),
+  /already has 3/,
+  'Renewals of one subscription share the cap',
+);
+
+// Joining an existing group needs no purchase.
+const yearlyKeys = await cloudKeys(c, newSyncKey(c));
+const owner = cloudClient(fetch, base, yearlyKeys);
+await owner.join(applePurchase('2000'));
+await cloudClient(fetch, base, yearlyKeys).join(null);
+
+// After Pro ends (plus 3 days' grace), uploads and pairings stop; reading still works. A device
+// renews with a current purchase and carries on.
+const lapsedDevice = device('mac-9');
+lapsedDevice.files.set('devices/mac-9/2026-11-30.json', '{"m":1}');
+/** @param {number} until */
+const setPaid = (until) =>
+  sqlite.prepare('update groups set paid_until = ? where id = ?').run(until, yearlyKeys.group);
+setPaid(now - 2 * day);
+assert.equal((await pass(lapsedDevice, yearlyKeys)).pushed, 1, 'Within the grace period');
+setPaid(now - 4 * day);
+lapsedDevice.files.set('devices/mac-9/2026-11-30.json', '{"m":2}');
+await assert.rejects(pass(lapsedDevice, yearlyKeys), /Pro has ended/);
+await assert.rejects(
+  owner.offer(await sealPairing(c, newPairingCode(c), newSyncKey(c))),
+  /Pro has ended/,
+);
+assert.equal((await owner.files.list(0)).files.length, 1, 'Reading works after Pro ends');
+let asked = 0;
+const renewed = await renewing(
+  owner,
+  async () => (asked++, applePurchase('2000')),
+  () => pass(lapsedDevice, yearlyKeys),
+);
+assert.equal(renewed.pushed, 1);
+assert.equal(asked, 1, 'Renewed once, then the upload went through');
+const paidUntil = sqlite
+  .prepare('select paid_until from groups where id = ?')
+  .get(yearlyKeys.group);
+assert.equal(paidUntil?.paid_until, now + 300 * day, 'Paid until the renewal ends');
+setPaid(now - 4 * day);
+lapsedDevice.files.set('devices/mac-9/2026-11-30.json', '{"m":3}');
+await assert.rejects(
+  renewing(
+    owner,
+    async () => applePurchase('3000'),
+    () => pass(lapsedDevice, { ...yearlyKeys }),
+  ),
+  /subscription has ended/,
+  'An ended subscription cannot renew',
+);
+await assert.rejects(
+  renewing(
+    owner,
+    async () => null,
+    () => owner.offer({ id: 'x', blob: 'X' }),
+  ),
+  /Pro has ended/,
+);
+
+// Rate limits on group creation and pairing claims.
+env.RATE = { limit: async () => ({ success: false }) };
+await assert.rejects((await freshGroup()).join(applePurchase('4000')), /Too many requests/);
+await assert.rejects(joinWithCode(c, fetch, base, newPairingCode(c)), /429/);
+await cloudClient(fetch, base, yearlyKeys).join(null);
+delete env.RATE;
+
+console.log('cloud sync verified');

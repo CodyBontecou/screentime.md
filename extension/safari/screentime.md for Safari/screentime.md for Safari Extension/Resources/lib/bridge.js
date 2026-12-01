@@ -23,7 +23,6 @@ export function createBridge(deps) {
         ...init,
         signal: controller.signal,
         credentials: 'omit',
-        cache: 'no-store',
       });
       /** @type {unknown} */
       let body = null;

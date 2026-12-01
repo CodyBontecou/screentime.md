@@ -2,18 +2,21 @@ import { mkdir, readFile, rename, writeFile, readdir, rm } from 'node:fs/promise
 import { dirname, join } from 'node:path';
 
 /** @typedef {import('../shared/core/combined.js').DuplicateMode} DuplicateMode */
-/** @typedef {{path:string,bookmark:string|null}} Folder */
+/** `internal`: inside the app's own data folder (the cloud mirror), so no bookmark is needed.
+ * @typedef {{path:string,bookmark:string|null,internal?:boolean}} Folder */
 /** @typedef {{id:string,browser:string,name:string,tokenHash:string,pairedAt:string,lastSeen:string|null}} PairedBrowser */
 /** @typedef {{date:string,at:string,ok:boolean,files:number,message:string,reason:string}} ExportRun */
 /** @typedef {{
  *   device:{id:string,name:string},
- *   sync:{folder:Folder|null,duplicates:DuplicateMode},
+ *   sync:{folder:Folder|null,duplicates:DuplicateMode,cloud:import('./cloud.js').CloudSettings},
  *   tracking:{idleMinutes:number,countMedia:boolean,startAtLogin:boolean,excludedApps:{identifier:string,name:string}[],excludedDomains:string[],pausedUntil:number|null},
  *   export:{layout:'combined'|'split',devices:string[]|null,runsHere:boolean,folder:Folder|null,subfolder:string,formats:{md:boolean,json:boolean,csv:boolean},conflict:'replace'|'keep'|'skip',schedule:import('../shared/core/settings.js').Schedule,state:import('../shared/core/schedule.js').ScheduleState,exportsUsed:number,history:ExportRun[]},
  *   browsers:PairedBrowser[],
  *   names:{aliases:Record<string,string>,updatedAt:string,times?:Record<string,string>},
  *   nudges:{weekly:boolean,weeklySent:string|null,goals:import('../shared/core/insights.js').Goals,goalSent:string[]},
- *   entitlement:import('../shared/core/plans.js').Entitlement
+ *   entitlement:import('../shared/core/plans.js').Entitlement,
+ *   purchase:{transactionId:string},
+ *   onboarded:boolean
  * }} DesktopSettings */
 
 let writes = 0;
@@ -49,7 +52,12 @@ export async function list(dir) {
 export function defaultDesktopSettings(id, name) {
   return {
     device: { id, name },
-    sync: { folder: null, duplicates: 'computer' },
+    sync: {
+      folder: null,
+      duplicates: 'computer',
+      // screentime.md Cloud (docs/cloud-sync.md); `key` is the sealed sync key, empty when off.
+      cloud: { key: '', lastAt: 0, error: '', pushed: 0, pulled: 0 },
+    },
     tracking: {
       idleMinutes: 2,
       countMedia: true,
@@ -89,7 +97,18 @@ export function defaultDesktopSettings(id, name) {
       goalSent: [],
     },
     entitlement: { pro: false, plan: null, expiresAt: null, trialEndsAt: null, checkedAt: 0 },
+    // The App Store transaction behind Pro: screentime.md Cloud's server checks it with Apple.
+    purchase: { transactionId: '' },
+    // First-run setup done. A settings file from before setup existed counts as done (see load).
+    onboarded: false,
   };
+}
+
+/** Settings from a version without first-run setup belong to someone already using the app:
+ * they skip setup (only the Pro gate applies). @param {unknown} stored */
+export function migrateSettings(stored) {
+  if (isObject(stored) && !('onboarded' in stored)) return { ...stored, onboarded: true };
+  return stored;
 }
 
 /** @param {unknown} value @returns {value is Record<string,unknown>} */
@@ -129,7 +148,7 @@ export class SettingsStore {
     const text = await readText(this.file);
     if (text) {
       try {
-        this.value = mergeKnown(this.defaults, JSON.parse(text));
+        this.value = mergeKnown(this.defaults, migrateSettings(JSON.parse(text)));
       } catch {
         this.value = this.defaults;
       }

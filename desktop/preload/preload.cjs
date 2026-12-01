@@ -19,6 +19,12 @@ contextBridge.exposeInMainWorld('screentime', {
   chooseSyncFolder: call('st:chooseSyncFolder'),
   chooseICloudFolder: call('st:chooseICloudFolder'),
   checkSyncFolder: call('st:checkSyncFolder'),
+  cloudStart: call('st:cloudStart'),
+  cloudJoin: call('st:cloudJoin'),
+  cloudLink: call('st:cloudLink'),
+  cloudRecovery: call('st:cloudRecovery'),
+  cloudSyncNow: call('st:cloudSyncNow'),
+  cloudLeave: call('st:cloudLeave'),
   rename: call('st:rename'),
   weeklyPreview: call('st:weeklyPreview'),
   goalProgress: call('st:goalProgress'),
@@ -34,6 +40,8 @@ contextBridge.exposeInMainWorld('screentime', {
   deleteData: call('st:deleteData'),
   recentApps: call('st:recentApps'),
   openExternal: call('st:openExternal'),
+  getExtension: call('st:getExtension'),
+  openLegal: call('st:openLegal'),
   /** @param {(detail:unknown)=>void} listener */
   onChanged: (listener) => {
     /** @param {unknown} _e @param {unknown} detail */

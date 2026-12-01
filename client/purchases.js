@@ -1,8 +1,15 @@
 import { Platform } from 'react-native';
-import { freeEntitlement, planFor, productIds, subscriptionIds, trialDays } from '../core/plans.js';
-import { entitlement, saveEntitlement } from './store.js';
+import {
+  freeEntitlement,
+  planFor,
+  proActive,
+  productIds,
+  subscriptionIds,
+  trialDays,
+} from '../core/plans.js';
+import { entitlement, lastPro, saveEntitlement } from './store.js';
 import { getJSON, setJSON } from './db.js';
-import { sampleMode } from './env.js';
+import { devPro, sampleMode } from './env.js';
 import { scheduleTrialReminder } from './notify.js';
 import { copy } from './platform.js';
 
@@ -10,7 +17,8 @@ import { copy } from './platform.js';
 /** @typedef {{id:PlanId,price:string,trial:boolean,offerToken:string|null,available:boolean}} Offer */
 
 /** All payments go through StoreKit or Google Play. Entitlement is checked on the phone; there
- * is no account or server. */
+ * is no account. Only screentime.md Cloud asks its server to confirm a purchase with the store
+ * (purchaseProof). */
 async function iap() {
   if (Platform.OS !== 'ios' && Platform.OS !== 'android')
     throw new Error('Purchases need the iOS or Android app.');
@@ -62,30 +70,19 @@ async function connect() {
 /** Prices and trial eligibility from the store, for the paywall.
  * @returns {Promise<Record<PlanId,Offer>>} */
 export async function loadOffers() {
-  if (sampleMode)
-    return {
-      yearly: {
-        id: 'yearly',
-        price: 'Sample price',
-        trial: true,
-        offerToken: null,
-        available: true,
-      },
-      weekly: {
-        id: 'weekly',
-        price: 'Sample price',
-        trial: true,
-        offerToken: null,
-        available: true,
-      },
-      lifetime: {
-        id: 'lifetime',
-        price: 'Sample price',
-        trial: false,
-        offerToken: null,
-        available: true,
-      },
-    };
+  if (sampleMode) {
+    // Like the store: a free trial only for someone who never had a subscription.
+    const trial = lastPro() === null;
+    /** @param {PlanId} id @returns {Offer} */
+    const sample = (id) => ({
+      id,
+      price: 'Sample price',
+      trial: id !== 'lifetime' && trial,
+      offerToken: null,
+      available: true,
+    });
+    return { yearly: sample('yearly'), weekly: sample('weekly'), lifetime: sample('lifetime') };
+  }
   const store = await connect();
   const subs = /** @type {any[]} */ (
     (await store.fetchProducts({ skus: subscriptionIds, type: 'subs' })) ?? []
@@ -140,6 +137,7 @@ export async function buy(offer) {
     saveEntitlement({
       pro: true,
       plan: offer.id,
+      // Simulated renewals never lapse on their own; endSamplePro() ends them for QA.
       expiresAt: offer.id === 'lifetime' ? null : now + 365 * 86400000,
       trialEndsAt: offer.trial ? now + trialDays * 86400000 : null,
       checkedAt: now,
@@ -177,7 +175,7 @@ export async function buy(offer) {
 
 /** Ask the store which plan is active and cache it for background runs. */
 export async function refreshEntitlement() {
-  if (sampleMode) return entitlement();
+  if (sampleMode || devPro) return entitlement();
   const store = await connect();
   const now = Date.now();
   const active = (await store.getActiveSubscriptions(subscriptionIds)).filter((s) => s.isActive);
@@ -222,11 +220,50 @@ export async function currentEntitlement() {
   return cached;
 }
 
+/** Pro is active now, rechecking the store when the cache is stale. */
+export async function hasPro() {
+  return proActive(await currentEntitlement(), Date.now());
+}
+
+/** Sample builds only (App Review, e2e): end the simulated trial or subscription now, so the
+ * lapsed paywall can be seen without waiting a week. */
+export function endSamplePro() {
+  if (!sampleMode) return;
+  const ent = entitlement();
+  const past = Date.now() - 4 * 86400000;
+  saveEntitlement({
+    ...ent,
+    pro: false,
+    expiresAt: ent.plan === 'lifetime' ? null : past,
+    checkedAt: Date.now(),
+  });
+}
+
 export async function restore() {
   if (sampleMode) return entitlement();
   const store = await connect();
   if (Platform.OS === 'ios') await store.syncIOS().catch(() => {});
   return refreshEntitlement();
+}
+
+/** Proof of the Pro purchase for screentime.md Cloud: the server checks it with the App Store or
+ * Google Play. Null without one. QA builds with EXPO_PUBLIC_DEV_PRO send a test proof that only
+ * a local server accepts.
+ * @returns {Promise<import('../core/cloud.js').PurchaseProof|null>} */
+export async function purchaseProof() {
+  if (devPro) return { store: 'dev' };
+  if (sampleMode) return null;
+  const store = await connect();
+  const owned = (await store.getAvailablePurchases()).filter((p) => planFor(p.productId));
+  const p = owned.find((x) => x.productId === productIds.lifetime) ?? owned[0];
+  if (!p) return null;
+  if (Platform.OS === 'ios') {
+    const ios = /** @type {{originalTransactionIdentifierIOS?:string|null}} */ (p);
+    return { store: 'apple', transactionId: ios.originalTransactionIdentifierIOS ?? p.id };
+  }
+  return p.purchaseToken
+    ? { store: 'google', productId: p.productId, purchaseToken: p.purchaseToken }
+    : null;
 }
 
 export async function manageSubscriptions() {

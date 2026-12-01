@@ -6,6 +6,7 @@ import { aliases } from './names.js';
 import { aliasRecords } from '../core/multi-device.js';
 import { whoAmI } from './own.js';
 import { prefs } from './prefs.js';
+import { sampleRecords } from '../core/sample.js';
 
 /** @typedef {{days:import('../core/days.js').Day[],apps:import('../core/summary.js').DaySummary[],websites:import('../core/summary.js').DaySummary[],warnings:string[],own:{name:string|null,ambiguous:boolean,candidates:string[]}}} Loaded */
 
@@ -57,6 +58,28 @@ export async function loadDays(last, count, force = false) {
   });
   cache.set(key, { at: Date.now(), value });
   return value;
+}
+
+/** Fictional summaries for one day (core/sample.js), for onboarding's first-note preview when
+ * this phone can't read its own usage. Always shown labelled "Sample"; never exported.
+ * @param {string} date @returns {Loaded} */
+export function sampleDay(date) {
+  const s = settings();
+  const days = localDays(date, 1);
+  const slots = localHourSlots(days);
+  const own = 'Sample iPhone';
+  /** @param {import('../core/record.js').UsageType} type */
+  const records = (type) =>
+    days.flatMap((d) => sampleRecords(type, Date.parse(d.start), Date.parse(d.end), Date.now()));
+  const apps = records('applications');
+  const websites = s.include.websites ? records('websites') : [];
+  return {
+    days,
+    apps: days.map((d) => daySummary(d, slots, apps, s.devices, own)),
+    websites: days.map((d) => daySummary(d, slots, websites, s.devices, own)),
+    warnings: ['Sample data: these records are fictional.'],
+    own: { name: own, ambiguous: false, candidates: [] },
+  };
 }
 
 export function today() {

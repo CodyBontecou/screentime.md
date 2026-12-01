@@ -62,13 +62,11 @@ export const copy = {
   syncFolderIntro: android
     ? 'Pick a folder that also syncs to your Mac, for example with Syncthing, Dropbox or Google Drive, and choose it here.'
     : 'Pick a folder that also syncs to your Mac. iCloud Drive works best: create a folder there (for example “screentime.md sync”) and choose it here.',
-  syncStepBody: android
-    ? 'Choose a folder that a sync app shares with your Mac. This phone writes its screen time there, and the screentime.md Mac app does the same, so both show all your devices.'
-    : 'Choose a folder in iCloud Drive. This phone writes its screen time there, and the screentime.md Mac app does the same, so both show all your devices.',
-  syncStepFolderTitle: android ? 'A synced folder.' : 'iCloud Drive.',
-  syncStepFolderBody: android
-    ? 'Syncthing, Dropbox or Google Drive. Create a folder like “screentime.md sync” and pick it.'
-    : 'Create a folder like “screentime.md sync” and pick it.',
+  /** Onboarding's sync choice next to screentime.md Cloud. */
+  syncOptionFolder: android ? 'A synced folder' : 'iCloud Drive folder',
+  syncOptionFolderHint: android
+    ? 'Syncthing, Dropbox or Google Drive. Create a folder like “screentime.md sync” and pick it here and on your Mac.'
+    : 'Create a folder like “screentime.md sync” and pick it here and on your Mac.',
   waitingForMac: android
     ? 'Install screentime.md on your Mac and choose the same folder. Its files appear here once your sync app has copied them.'
     : 'Install screentime.md on your Mac and choose the same folder. Its files appear here once iCloud has synced them.',

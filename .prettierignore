@@ -6,3 +6,4 @@ package-lock.json
 extension/safari/
 # Wrangler local state
 website/.wrangler/
+cloud/.wrangler/

@@ -9,6 +9,6 @@ Keep application and tooling source in plain JavaScript, using JSDoc where a fun
 
 Keep `core/` free of dependencies. It must not use React Native, Node or browser APIs, and must have no side effects. `core/jsconfig.json` type-checks it without environment types. Keep I/O in `client/` and `modules/`.
 
-All screen-time data stays on the device. Do not add network uploads of usage records.
+All screen-time data stays on the user's devices. The only way usage records leave a device is screentime.md Cloud, which the user turns on: end-to-end encrypted, the server never gets a key or plaintext (`docs/cloud-sync.md`). Do not add any other network upload of usage records.
 
 Native directories are generated from `app.json`. Configure them through Expo instead of editing generated files. Read the Expo major version in `package.json` and use the matching docs at `https://docs.expo.dev/versions/v<major>.0.0/`. Use `npx expo install` for dependencies.

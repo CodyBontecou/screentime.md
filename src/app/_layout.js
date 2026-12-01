@@ -1,34 +1,54 @@
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
-import { Stack } from 'expo-router';
+import { Stack, router, usePathname, useRootNavigationState } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { runDue, syncBackgroundTask } from '../../client/background.js';
-import { refreshEntitlement } from '../../client/purchases.js';
+import { hasPro, refreshEntitlement } from '../../client/purchases.js';
 import { syncIfDue } from '../../client/sync.js';
+import { cloudOn } from '../../client/cloud.js';
 import { runNudges } from '../../client/nudges.js';
 import { color } from '../ui/kit.js';
+import { usePro, useSettings } from '../ui/hooks.js';
+
+/** Screens a lapsed user may still see; everything else goes to the lapsed paywall. */
+const openWhenLapsed = ['/lapsed', '/privacy', '/onboarding'];
 
 export default function RootLayout() {
+  const pro = usePro();
+  const { onboarded } = useSettings();
+  const path = usePathname();
+  const ready = !!useRootNavigationState()?.key;
+  // A hard paywall: once Pro ends (trial over, subscription expired or refunded) the app opens
+  // to the lapsed paywall. The tabs redirect on their own; this covers the screens above them.
+  const lapsed = onboarded && !pro;
   useEffect(() => {
-    const catchUp = () => {
-      void refreshEntitlement()
-        .catch(() => {})
-        .then(() => runDue())
-        .catch(() => {})
-        // Sync with your computer: write this phone's latest days into the sync folder.
-        .then(() => syncIfDue({ foreground: true }))
-        .catch(() => {})
-        // Goal alerts, the weekly summary and the widget.
-        .then(() => runNudges())
-        .catch(() => {});
+    if (ready && lapsed && !openWhenLapsed.includes(path)) router.replace('/lapsed');
+  }, [ready, lapsed, path]);
+  useEffect(() => {
+    const catchUp = async () => {
+      await refreshEntitlement().catch(() => {});
+      // A hard paywall: without Pro the phone does no scheduled, sync or nudge work.
+      if (!(await hasPro().catch(() => false))) return;
+      await runDue().catch(() => {});
+      // Sync with your computer: write this phone's latest days into the sync folder.
+      await syncIfDue({ foreground: true }).catch(() => {});
+      // Goal alerts, the weekly summary and the widget.
+      await runNudges().catch(() => {});
     };
-    catchUp();
+    void catchUp();
     void syncBackgroundTask().catch(() => {});
     const sub = AppState.addEventListener('change', (next) => {
-      if (next === 'active') catchUp();
+      if (next === 'active') void catchUp();
     });
-    return () => sub.remove();
+    // screentime.md Cloud: fetch the other devices' newest files each minute while in front.
+    const pull = setInterval(() => {
+      if (AppState.currentState === 'active' && cloudOn()) void syncIfDue().catch(() => {});
+    }, 60000);
+    return () => {
+      sub.remove();
+      clearInterval(pull);
+    };
   }, []);
   return (
     <SafeAreaProvider>
@@ -45,6 +65,7 @@ export default function RootLayout() {
         <Stack.Screen name="which-iphone" options={{ presentation: 'modal' }} />
         <Stack.Screen name="nudges" />
         <Stack.Screen name="paywall" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="lapsed" options={{ gestureEnabled: false }} />
       </Stack>
     </SafeAreaProvider>
   );

@@ -3,9 +3,10 @@
 process.env.TZ = 'America/Los_Angeles';
 
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { build } from './build.js';
+import { build, manifest } from './build.js';
 
 const [out] = build(['chrome']);
 if (!out) throw new Error('build produced nothing');
@@ -19,6 +20,11 @@ const { sessionId } = await load('lib/ids.js');
 const { domainOf, normalizeDomain } = await load('lib/domain.js');
 /** @type {typeof import('../src/lib/bridge.js')} */
 const { createBridge } = await load('lib/bridge.js');
+/** @type {typeof import('../src/lib/onboarding.js')} */
+const { APP_STORE_URL, WELCOME_PAGE, installedBrowserName, isLinked } =
+  await load('lib/onboarding.js');
+/** @type {typeof import('../src/lib/popup-state.js')} */
+const { popupState } = await load('lib/popup-state.js');
 
 const MIN = 60_000;
 const NONE = -1;
@@ -45,10 +51,14 @@ function fakeBrowser() {
   const tabs = [];
   /** @type {Record<string, unknown>} */
   const store = {};
-  const env = { focused: 1, idle: 'active', windows, tabs, store, nextTab: 1 };
+  /** @type {{url?:string}[]} tabs the extension opened */
+  const created = [];
+  const env = { focused: 1, idle: 'active', windows, tabs, store, nextTab: 1, created };
   const api = {
     runtime: {
       id: 'ext-id',
+      /** @param {string} path */
+      getURL: (path) => `chrome-extension://ext-id/${path}`,
       onMessage: emitter(),
       onInstalled: emitter(),
       onStartup: emitter(),
@@ -94,6 +104,8 @@ function fakeBrowser() {
     tabs: {
       /** @param {{windowId:number}} q */
       query: async (q) => tabs.filter((t) => t.active && t.windowId === q.windowId),
+      /** @param {{url?:string}} props */
+      create: async (props) => void created.push(props),
       onActivated: emitter(),
       onUpdated: emitter(),
     },
@@ -619,4 +631,121 @@ test('popup messages from other extensions are ignored', async () => {
   assert.deepEqual(own, [true]);
   await t.settle();
   assert.equal(replies.length, 1);
+});
+
+test('the welcome tab opens on first install only, not on updates', async () => {
+  const welcome = `chrome-extension://ext-id/${WELCOME_PAGE}`;
+  const t = await setup();
+  t.api.runtime.onInstalled.emit({ reason: 'update', previousVersion: '0.9.0' });
+  t.api.runtime.onInstalled.emit({ reason: 'chrome_update' });
+  await t.settle();
+  assert.deepEqual(t.env.created, [], 'updates open nothing');
+  t.api.runtime.onInstalled.emit({ reason: 'install' });
+  await t.settle();
+  assert.deepEqual(t.env.created, [{ url: welcome }]);
+  assert.ok(t.api.alarms.list.has('checkpoint'), 'install still sets the alarm');
+  for (const file of ['welcome.html', 'welcome.css', 'welcome.js']) {
+    assert.ok(existsSync(`${out}/${file}`), `${file} is in the build`);
+  }
+  const html = readFileSync(`${out}/welcome.html`, 'utf8');
+  assert.doesNotMatch(html, /<script(?![^>]*\bsrc="welcome\.js")/, 'no inline scripts');
+  assert.doesNotMatch(html, /\b(?:src|href)="https?:/, 'no remote resources');
+  assert.equal(APP_STORE_URL, 'https://apps.apple.com/app/id6841074668');
+});
+
+test('onboarding adds no permissions', () => {
+  for (const target of /** @type {const} */ (['chrome', 'firefox', 'safari'])) {
+    const m = /** @type {{permissions:string[]}} */ (manifest(target, '1.0.0'));
+    assert.ok(!m.permissions.some((p) => !['tabs', 'idle', 'storage', 'alarms'].includes(p)));
+    assert.equal(/** @type {Record<string, unknown>} */ (m).web_accessible_resources, undefined);
+  }
+});
+
+test('welcome tab: browser name, or a neutral one when unsure; linked state from storage', () => {
+  const ua = (/** @type {string} */ extra) =>
+    `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36${extra}`;
+  const brands = (/** @type {string[]} */ names) => ({
+    brands: names.map((brand) => ({ brand, version: '142' })),
+  });
+  assert.equal(installedBrowserName('firefox', {}), 'Firefox');
+  assert.equal(installedBrowserName('safari', {}), 'Safari');
+  assert.equal(
+    installedBrowserName('chrome', {
+      userAgent: ua(''),
+      userAgentData: brands(['Chromium', 'Google Chrome', 'Not_A Brand']),
+    }),
+    'Chrome',
+  );
+  assert.equal(installedBrowserName('chrome', { userAgent: ua(' Edg/142.0.0.0') }), 'Edge');
+  assert.equal(
+    installedBrowserName('chrome', { userAgent: ua(''), brave: {}, userAgentData: brands([]) }),
+    'Brave',
+  );
+  assert.equal(installedBrowserName('chrome', { userAgent: ua(' OPR/120.0.0.0') }), 'Opera');
+  // Arc, Vivaldi and other Chromium builds only say "Chromium": no guess.
+  assert.equal(
+    installedBrowserName('chrome', { userAgent: ua(''), userAgentData: brands(['Chromium']) }),
+    null,
+  );
+  assert.equal(installedBrowserName('chrome', undefined), null);
+
+  assert.equal(isLinked(undefined), false);
+  assert.equal(isLinked({ token: null }), false);
+  assert.equal(isLinked({ token: 'token-1' }), true);
+});
+
+test('the welcome page sees linking through stored state', async () => {
+  const t = await setup();
+  assert.equal(isLinked(t.env.store.state), false);
+  assert.deepEqual(await t.ext.handle({ type: 'pair', code: '482913' }), { ok: true });
+  assert.equal(isLinked(t.env.store.state), true);
+  await t.ext.handle({ type: 'unlink' });
+  assert.equal(isLinked(t.env.store.state), false);
+});
+
+test('popup states: checking, link first, just linked, linked, app closed', async () => {
+  const site = { domain: 'github.com', status: 'tracking' };
+  const notWeb = { domain: null, status: 'not-web' };
+  const up = { ok: true };
+  const down = { ok: false };
+
+  const checking = popupState({ linked: false, current: site }, null, false);
+  assert.equal(checking.badge, 'Not linked');
+  assert.equal(checking.pairing, false);
+  assert.equal(checking.standalone, false);
+  assert.equal(checking.siteCard, true);
+
+  // Not linked, app running: the pairing form leads, with the "counting already" card.
+  const pair = popupState({ linked: false, current: site }, up, false);
+  assert.deepEqual(
+    [pair.pairing, pair.counting, pair.siteCard, pair.today, pair.standalone, pair.unlink],
+    [true, true, false, false, false, false],
+  );
+  assert.equal(pair.badge, 'Not linked');
+  assert.equal(popupState({ linked: false, current: notWeb }, up, false).counting, false);
+  const paused = { domain: 'github.com', status: 'paused' };
+  assert.equal(popupState({ linked: false, current: paused }, up, false).counting, false);
+
+  // Right after linking: the one-time green note, then the site card and Today.
+  const just = popupState({ linked: true, current: site }, up, true);
+  assert.deepEqual(
+    [just.justLinked, just.linkedNote, just.pairing, just.siteCard, just.today, just.badge],
+    [true, false, false, true, true, 'Linked'],
+  );
+  assert.equal(just.badgeLinked, true);
+
+  // Opened again later: no confirmation, the usual "Sending to the app" note.
+  const linked = popupState({ linked: true, current: site }, up, false);
+  assert.deepEqual([linked.justLinked, linked.linkedNote, linked.unlink], [false, true, true]);
+
+  // App not running: standalone, as before.
+  const closed = popupState({ linked: true, current: site }, down, false);
+  assert.deepEqual(
+    [closed.badge, closed.badgeLinked, closed.standalone, closed.downloadFooter, closed.siteCard],
+    ['Linked · app closed', false, true, false, true],
+  );
+  assert.match(closed.standaloneText, /once the app opens/);
+  const alone = popupState({ linked: false, current: site }, down, false);
+  assert.deepEqual([alone.pairing, alone.standalone, alone.siteCard], [false, true, true]);
+  assert.match(alone.standaloneText, /30 days/);
 });

@@ -7,7 +7,9 @@ const tasks = [
   ['tsc', ['-p', 'jsconfig.json']],
   ['tsc', ['-p', 'core/jsconfig.json']],
   ['tsc', ['-p', 'website/jsconfig.json']],
+  ['tsc', ['-p', 'cloud/jsconfig.json']],
   ['node', ['scripts/verify-core.js']],
+  ['node', ['scripts/verify-cloud.js']],
 ];
 const results = await Promise.all(
   tasks.map(

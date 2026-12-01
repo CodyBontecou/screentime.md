@@ -223,8 +223,10 @@ export function Badge({ children, tone = 'plain' }) {
   );
 }
 
-/** @param {{children:React.ReactNode,tone?:'good'|'warn'|'info'}} props */
-export function Banner({ children, tone = 'info' }) {
+/** `testID` goes on the Banner's own Text, the element iOS exposes: a testID on a Text nested in
+ * the children is lost, because nested Text renders as part of this one.
+ * @param {{children:React.ReactNode,tone?:'good'|'warn'|'info',testID?:string}} props */
+export function Banner({ children, tone = 'info', testID }) {
   const t = {
     good: [color.goodSoft, color.goodInk],
     warn: [color.warnSoft, color.warnInk],
@@ -235,7 +237,9 @@ export function Banner({ children, tone = 'info' }) {
       style={{ backgroundColor: t[0], borderRadius: 12, padding: 12 }}
       accessibilityRole="alert"
     >
-      <Text style={{ color: t[1], fontSize: 13, lineHeight: 19 }}>{children}</Text>
+      <Text style={{ color: t[1], fontSize: 13, lineHeight: 19 }} testID={testID}>
+        {children}
+      </Text>
     </View>
   );
 }
