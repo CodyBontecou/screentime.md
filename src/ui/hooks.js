@@ -9,6 +9,7 @@ import { aliases } from '../../client/names.js';
 import { addDays } from '../../client/data.js';
 import { dateKey } from '../../core/days.js';
 import { proActive } from '../../core/plans.js';
+import { loadPlaces, placeSettings } from '../../client/places.js';
 
 let version = 0;
 subscribe(() => {
@@ -47,6 +48,10 @@ export function usePrefs() {
 export function useSyncState() {
   useStore();
   return syncState();
+}
+export function usePlaceSettings() {
+  useStore();
+  return placeSettings();
 }
 export function useAliases() {
   useStore();
@@ -159,6 +164,50 @@ export function useCombined(last, count, enabled) {
     // Names, the duplicate rule and which iPhone this is are read inside loadCombined; reload
     // when they change.
     [last, count, enabled, p.duplicates, nameKey, p.ownDeviceName],
+  );
+  useEffect(() => {
+    alive.current = true;
+    void load();
+    const stop = liveReload(() => load(true), last);
+    return () => {
+      alive.current = false;
+      stop();
+    };
+  }, [load, last]);
+  return { ...state, reload: () => load(true) };
+}
+
+/** Place labels from Whereday for `count` days ending on `last` (client/places.js). Idle when
+ * Whereday isn't connected. @param {string} last @param {number} count */
+export function usePlaces(last, count) {
+  const ps = usePlaceSettings();
+  const [state, setState] = useState(
+    /** @type {{status:'idle'|'loading'|'ready',data:import('../../client/places.js').LoadedPlaces|null}} */ ({
+      status: ps.folderId ? 'loading' : 'idle',
+      data: null,
+    }),
+  );
+  const alive = useRef(true);
+  const rules = JSON.stringify(ps.rules);
+  const load = useCallback(
+    async (force = false) => {
+      if (!ps.folderId) {
+        if (alive.current) setState({ status: 'idle', data: null });
+        return;
+      }
+      const dates = Array.from({ length: count }, (_, i) => addDays(last, -(count - 1 - i)));
+      const data = await loadPlaces(dates, force).catch((error) => ({
+        connected: true,
+        hours: {},
+        days: [],
+        newestExport: null,
+        pending: 0,
+        error: error instanceof Error ? error.message : 'Whereday files could not be read.',
+      }));
+      if (alive.current) setState({ status: 'ready', data });
+    },
+    // The rules change the labels; reload when they or the folder change.
+    [last, count, ps.folderId, rules],
   );
   useEffect(() => {
     alive.current = true;

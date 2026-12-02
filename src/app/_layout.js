@@ -65,6 +65,9 @@ export default function RootLayout() {
         <Stack.Screen name="which-iphone" options={{ presentation: 'modal' }} />
         <Stack.Screen name="device" options={{ presentation: 'modal' }} />
         <Stack.Screen name="nudges" />
+        <Stack.Screen name="places" />
+        <Stack.Screen name="place" />
+        <Stack.Screen name="places-privacy" options={{ presentation: 'modal' }} />
         <Stack.Screen name="paywall" options={{ presentation: 'modal' }} />
         <Stack.Screen name="lapsed" options={{ gestureEnabled: false }} />
       </Stack>

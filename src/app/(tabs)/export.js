@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { Image, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
@@ -21,6 +21,7 @@ import {
   useCombined,
   useDays,
   useEntitlement,
+  usePlaceSettings,
   usePrefs,
   useScheduleState,
   useSettings,
@@ -38,6 +39,7 @@ import { markdown } from '../../../core/format.js';
 import { nextOccurrence } from '../../../core/schedule.js';
 import { validEndpoint } from '../../../core/settings.js';
 import { whenLabel } from '../../ui/time.js';
+import { wheredayIcon } from '../../ui/places.js';
 import { copy } from '../../../client/platform.js';
 
 export default function ExportScreen() {
@@ -54,6 +56,7 @@ export default function ExportScreen() {
   const yesterday = addDays(today(), -1);
   const preview = useDays(yesterday, 1);
   const p = usePrefs();
+  const places = usePlaceSettings();
   const canAll = sampleMode || !!sync.folderId;
   const viewOnly = canAll && sync.viewOnly && !sampleMode;
   const scope = viewOnly ? 'all' : canAll ? p.exportScope : 'phone';
@@ -232,6 +235,39 @@ export default function ExportScreen() {
                 : 'Show this phone in the desktop app'}
             </Text>
           </View>
+          <Ionicons name="chevron-forward" size={16} color={color.muted} />
+        </Card>
+      </Pressable>
+
+      <Pressable
+        onPress={() => router.push('/places')}
+        accessibilityRole="button"
+        testID="places-row"
+      >
+        <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Image
+            source={wheredayIcon}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: color.line,
+            }}
+          />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
+              Places from Whereday
+            </Text>
+            <Text style={{ fontSize: 13, color: color.text2 }}>
+              {places.folderId
+                ? `On · a Place column for each hour`
+                : 'Add where each hour happened'}
+            </Text>
+          </View>
+          <Text style={{ fontSize: 14, fontWeight: '500', color: color.accent }}>
+            {places.folderId ? 'Settings' : 'Set up'}
+          </Text>
           <Ionicons name="chevron-forward" size={16} color={color.muted} />
         </Card>
       </Pressable>

@@ -15,6 +15,7 @@ import { sampleMode } from './env.js';
 import { prefs } from './prefs.js';
 import { loadCombined } from './combined.js';
 import { aliasRecords } from '../core/multi-device.js';
+import { notePlaces } from './places.js';
 import { combinedCsv, combinedJson, combinedMarkdown } from '../core/combined.js';
 
 /** @typedef {import('./store.js').HistoryEntry} HistoryEntry */
@@ -48,15 +49,25 @@ export async function buildNotes(dates, s) {
   const own = whoAmI([...raw.apps, ...raw.websites]).name;
   const slots = localHourSlots(days);
   const today = dateKey(new Date());
-  return days.map((day) => ({
-    date: day.date,
-    apps: daySummary(day, slots, read.apps, s.devices, own),
-    websites: s.include.websites ? daySummary(day, slots, read.websites, s.devices, own) : null,
-    include: s.include,
-    partial: day.date >= today,
-    generatedAt: new Date().toISOString(),
-    platform: Platform.OS,
-  }));
+  /** @type {import('../core/format.js').DayNote[]} */
+  const notes = [];
+  for (const day of days) {
+    const apps = daySummary(day, slots, read.apps, s.devices, own);
+    notes.push({
+      date: day.date,
+      apps,
+      websites: s.include.websites ? daySummary(day, slots, read.websites, s.devices, own) : null,
+      include: s.include,
+      partial: day.date >= today,
+      generatedAt: new Date().toISOString(),
+      platform: Platform.OS,
+      // Places from Whereday, when connected (client/places.js). A day without them is still
+      // exported, just without the Place column.
+      // oxlint-disable-next-line eslint/no-await-in-loop
+      places: await notePlaces(day.date, apps.series[0]?.hours ?? []).catch(() => null),
+    });
+  }
+  return notes;
 }
 
 /** 'all' exports one combined note per day for every synced device; it needs a sync folder (or

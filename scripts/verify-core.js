@@ -31,6 +31,20 @@ import {
   visibleDays,
 } from '../core/device-list.js';
 import { parseDeviceSettings, serializeDeviceSettings } from '../core/sync.js';
+import {
+  defaultPlaceSettings,
+  exportAgeDays,
+  fileDate,
+  fileKind,
+  folderReport,
+  mergeVisits,
+  parsePlaceSettings,
+  parseWhereday,
+  placeHours,
+  placeIntervals,
+  placeTotals,
+  sumPlaceTotals,
+} from '../core/places.js';
 
 // Session reconstruction from Android activity events.
 /** @param {import('../core/usage-sessions.js').UsageEvent['kind']} kind @param {number} timeMs @param {string} [identifier] @param {string} [activity] */
@@ -1023,4 +1037,193 @@ console.log('core: names, categories, insights ok');
     ['mac-1'],
   );
   console.log('core: device list ok');
+}
+
+// Places from Whereday (core/places.js).
+{
+  const daySlots = slots.filter((x) => x.date === day.date);
+  const at = (/** @type {number} */ h, m = 0) =>
+    /** @type {number} */ (daySlots.find((x) => x.hour === h)?.start) + m * 60000;
+  const iso = (/** @type {number} */ t) => new Date(t).toISOString();
+  const file = JSON.stringify({
+    exportDate: iso(at(21)),
+    totalPoints: 3,
+    points: [],
+    visits: [
+      // Arrived before midnight (yesterday's file has it too), left at 8:10.
+      {
+        arrivedAt: iso(at(0) - 3600000),
+        departedAt: iso(at(8, 10)),
+        locationName: 'Home',
+        latitude: 1,
+      },
+      { arrivedAt: iso(at(8, 50)), departedAt: iso(at(14, 40)), locationName: 'Office' },
+      { arrivedAt: iso(at(14, 52)), departedAt: iso(at(15, 5)), address: '1 Cafe St' },
+      // Still there when Whereday exported at 9 PM.
+      { arrivedAt: iso(at(18)), locationName: 'Home' },
+      { arrivedAt: 'not a date', locationName: 'Broken' },
+    ],
+  });
+  const parsedFile = parseWhereday(file);
+  assert.ok(parsedFile.ok);
+  if (!parsedFile.ok) throw new Error('unreachable');
+  assert.equal(parsedFile.visits.length, 4, 'the visit without a valid arrival is dropped');
+  assert.equal(parsedFile.visits[2]?.name, '1 Cafe St', 'address stands in for a missing name');
+  assert.equal(parsedFile.visits[3]?.end, null);
+  assert.ok(!('latitude' in /** @type {object} */ (parsedFile.visits[0])), 'no coordinates kept');
+  assert.deepEqual(parseWhereday('{"exportDate":"x","points":[]}'), {
+    ok: false,
+    reason: 'no-visits',
+  });
+  assert.deepEqual(parseWhereday('a,b,c'), { ok: false, reason: 'json' });
+
+  // The same visit from yesterday's file, still open there: the closed copy wins.
+  const yesterday = [{ start: at(0) - 3600000, end: null, name: 'Home' }];
+  const visits = mergeVisits([yesterday, parsedFile.visits]);
+  assert.equal(visits.length, 4);
+  assert.equal(visits[0]?.end, at(8, 10));
+
+  // The open visit runs to the export (9 PM), not to midnight.
+  const intervals = placeIntervals(visits, at(21));
+  assert.equal(intervals.at(-1)?.end, at(21));
+  // ...and never more than 12 hours.
+  assert.equal(
+    placeIntervals([{ start: at(1), end: null, name: 'X' }], at(23, 59))[0]?.end,
+    at(13),
+  );
+
+  const hours = placeHours(daySlots, intervals);
+  const label = (/** @type {number} */ h) => {
+    const x = hours.find((p) => p.hour === h);
+    return x ? `${x.kind}:${x.name}` : '';
+  };
+  assert.equal(label(3), 'place:Home');
+  // 8:00-8:10 Home, 8:10-8:50 moving (40 min gap), 8:50-9:00 Office: moving wins the hour.
+  assert.equal(label(8), 'moving:Moving');
+  assert.equal(label(9), 'place:Office');
+  // 2 PM: Office 40 min, moving 12, cafe 8: Office.
+  assert.equal(label(14), 'place:Office');
+  assert.deepEqual(
+    hours.find((p) => p.hour === 14)?.parts.map((p) => [p.kind, (p.end - p.start) / 60000]),
+    [
+      ['place', 40],
+      ['moving', 12],
+      ['place', 8],
+    ],
+  );
+  // 3:05 PM to 6 PM is a gap of almost 3 hours: unknown, not moving.
+  assert.equal(label(16), 'unknown:Unknown');
+  assert.equal(label(20), 'place:Home');
+  // After the export nothing is known.
+  assert.equal(label(22), 'unknown:Unknown');
+  // A stricter rule: 40 minutes of Office no longer labels 2 PM.
+  assert.equal(
+    placeHours(daySlots, intervals, { minMinutes: 45, gapHours: 2 }).find((p) => p.hour === 14)
+      ?.kind,
+    'unknown',
+  );
+
+  // Screen time per place: hours without records count nowhere.
+  const screen = [
+    { hour: 9, minutes: 14, apps: [{ identifier: 's', name: 'Slack', category: '', minutes: 14 }] },
+    {
+      hour: 14,
+      minutes: 16,
+      apps: [{ identifier: 's', name: 'Slack', category: '', minutes: 16 }],
+    },
+    {
+      hour: 20,
+      minutes: 22,
+      apps: [{ identifier: 'y', name: 'YouTube', category: '', minutes: 22 }],
+    },
+    { hour: 8, minutes: 6, apps: [] },
+    { hour: 16, minutes: 5, apps: [] },
+    { hour: 3, minutes: null, apps: [] },
+  ];
+  const totals = placeTotals(screen, hours);
+  assert.deepEqual(
+    totals.map((t) => [t.name, t.minutes]),
+    [
+      ['Office', 30],
+      ['Home', 22],
+      ['Moving', 6],
+      ['Unknown', 5],
+    ],
+  );
+  assert.deepEqual(totals[0]?.apps, [{ identifier: 's', name: 'Slack', minutes: 30 }]);
+  const week = sumPlaceTotals([totals, totals]);
+  assert.equal(week[0]?.minutes, 60);
+  assert.equal(week[0]?.apps[0]?.minutes, 60);
+
+  // Notes: a Place column in Markdown, JSON and CSV, only for formats that ask for it.
+  const placeNote = {
+    ...note,
+    places: { hours, totals, formats: { md: true, json: true, csv: false } },
+  };
+  const placeMd = markdown(placeNote);
+  assert.match(placeMd, /\| Hour \| Place \| Minutes \| Top apps \|/);
+  assert.match(placeMd, /\| 9a \| Office \| 40 \|/);
+  assert.match(placeMd, /places: \["Office", "Home"\]/);
+  assert.match(placeMd, /### Places/);
+  const placeJson = JSON.parse(json(placeNote));
+  assert.equal(
+    placeJson.apps[0].hours.find((/** @type {any} */ h) => h.hour === 9).place,
+    'Office',
+  );
+  assert.equal(
+    placeJson.apps[0].hours.find((/** @type {any} */ h) => h.hour === 8).placeKind,
+    'moving',
+  );
+  assert.equal(placeJson.places.source, 'Whereday');
+  assert.equal(csv(placeNote), csv(note), 'CSV left as is when its toggle is off');
+  const placeCsv = csv({
+    ...placeNote,
+    places: { ...placeNote.places, formats: { md: false, json: false, csv: true } },
+  })
+    .trim()
+    .split('\n');
+  assert.equal(placeCsv[0], 'date,kind,device,hour,identifier,name,category,minutes,place');
+  assert.match(placeCsv[1] ?? '', /,Office$/);
+  assert.doesNotMatch(markdown(note), /Place/);
+  assert.equal(JSON.parse(json(note)).places, undefined);
+
+  // Settings and the folder scan.
+  assert.deepEqual(parsePlaceSettings(null), defaultPlaceSettings());
+  assert.equal(parsePlaceSettings({ rules: { minMinutes: 90, gapHours: 3 } }).rules.minMinutes, 20);
+  assert.equal(parsePlaceSettings({ rules: { minMinutes: 90, gapHours: 3 } }).rules.gapHours, 3);
+  assert.equal(fileDate('Whereday - Wednesday 2026-12-02 - visits.json'), '2026-12-02');
+  assert.equal(fileKind('Whereday - Wednesday 2026-12-02 - visits.csv'), 'other-format');
+  assert.equal(fileKind('notes.csv'), 'unrelated');
+  /** @param {string} name @param {import('../core/places.js').ScannedFile['status']} status @param {number|null} [exportDate] */
+  const f = (name, status, exportDate = null) => ({
+    name,
+    date: fileDate(name),
+    status,
+    visits: 1,
+    exportDate,
+  });
+  assert.equal(folderReport([]).state, 'empty');
+  assert.equal(folderReport([f('a.txt', 'unrelated')]).state, 'empty');
+  assert.equal(folderReport([f('Whereday 2026-12-01.csv', 'other-format')]).state, 'wrong-format');
+  assert.deepEqual(folderReport([f('Whereday 2026-12-01.csv', 'other-format')]).formats, ['CSV']);
+  assert.equal(folderReport([f('W 2026-12-01.json', 'no-visits')]).state, 'no-visits');
+  assert.equal(folderReport([f('W 2026-12-01.json', 'pending')]).state, 'pending');
+  const report = folderReport([
+    f('W 2026-11-30.json', 'ok', 1),
+    f('W 2026-12-01.json', 'ok', 2),
+    f('W 2026-12-01 (1).json', 'ok', 3),
+    f('W 2026-11-29.json', 'bad'),
+    f('W 2026-12-02.json', 'pending'),
+  ]);
+  assert.equal(report.state, 'ready');
+  assert.deepEqual(report.days, ['2026-11-30', '2026-12-01']);
+  assert.equal(report.pending, 1);
+  assert.equal(report.newestExport, 3);
+  assert.deepEqual(
+    report.skipped.map((x) => x.name),
+    ['W 2026-12-01.json', 'W 2026-11-29.json'],
+  );
+  assert.equal(exportAgeDays(null, 5), null);
+  assert.equal(exportAgeDays(0, 3 * 86400000 + 5), 3);
+  console.log('core: places ok');
 }

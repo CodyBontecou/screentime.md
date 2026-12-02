@@ -23,22 +23,28 @@ import { sampleComputerDay } from '../core/sample.js';
 const native = requireOptionalNativeModule(/** @type {string} */ ('ExportFolder'));
 
 /** iCloud lists a file that is only in the cloud as `.<name>.icloud`. @param {string} name */
-const placeholder = (name) => name.startsWith('.') && name.endsWith('.icloud');
+export const placeholder = (name) => name.startsWith('.') && name.endsWith('.icloud');
 /** @param {string} name */
-const realName = (name) => (placeholder(name) ? name.slice(1, -'.icloud'.length) : name);
+export const realName = (name) => (placeholder(name) ? name.slice(1, -'.icloud'.length) : name);
 /** @param {Directory} dir @param {string} name */
 const fileUri = (dir, name) => `${dir.uri.replace(/\/$/, '')}/${encodeURIComponent(name)}`;
 
 /** @param {Directory} dir @param {string} name */
-async function readText(dir, name) {
-  const uri = fileUri(dir, name);
+export async function readText(dir, name) {
+  // Android's picked folders are content:// document trees: a child's URI is its own document id,
+  // not the folder's URI plus its name, so take it from the listing.
+  const listed = dir.uri.startsWith('content://')
+    ? dir.list().find((i) => i instanceof File && i.name === name)
+    : null;
+  if (dir.uri.startsWith('content://') && !listed) throw new Error(`${name} is missing.`);
+  const uri = listed ? listed.uri : fileUri(dir, name);
   if (native?.readText) return native.readText(uri);
   return new File(uri).text();
 }
 
 /** Ask iCloud to fetch a cloud-only file; it is read on a later pass, never taken as empty.
  * @param {Directory} dir @param {string} name */
-function requestDownload(dir, name) {
+export function requestDownload(dir, name) {
   void native?.download?.(fileUri(dir, realName(name))).catch(() => {});
 }
 
