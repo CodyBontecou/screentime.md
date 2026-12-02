@@ -4,7 +4,8 @@ import { Badge, Banner, Button, Card, color, mono, s } from './kit.js';
 import { UsageList } from './charts.js';
 import { formatMinutes } from '../../core/summary.js';
 import { syncHealth } from '../../core/insights.js';
-import { seenDevices } from '../../core/multi-device.js';
+import { seenDevices, viewOnlyDevices } from '../../core/multi-device.js';
+import { keepsDay, managedDevices } from '../../core/device-list.js';
 import { unnamed } from '../../core/names.js';
 
 /** Which devices a view shows: 'all', 'phone' (this phone, as before), or one device's key.
@@ -219,4 +220,44 @@ export function CategoryCard({ title, categories, testID }) {
       </View>
     </Card>
   );
+}
+
+/** The managed device list (core/device-list.js) from what the Sync screen read: devices with day
+ * files, view-only phones and devices whose files were deleted, split into the list and the
+ * archive. Each row keeps its newest day (null when it has none that counts) or view-only info.
+ * @param {import('../../client/devices.js').OtherDevices|null} others
+ * @param {{deviceId:string|null,deviceName:string}} own
+ * @param {import('../../core/device-list.js').DeviceChoices} choices */
+export function deviceRows(others, own, choices) {
+  const seen = others?.seen ?? [];
+  const latest = new Map(seen.map((d) => [d.device.id, d]));
+  const viewOnly = new Map(
+    viewOnlyDevices(
+      others?.settings ?? [],
+      seen.map((d) => d.device.id),
+      { id: own.deviceId, name: own.deviceName },
+    ).map((a) => [a.info.id, a]),
+  );
+  const list = managedDevices(
+    [
+      ...seen.map((d) => ({ info: d.device, files: keepsDay(choices, d.device.id, d.date) })),
+      // A view-only phone writes no days; its settings file is all there is, and it stays.
+      ...[...viewOnly.values()].map((a) => ({
+        info: a.info,
+        files: !choices[a.info.id]?.clearedBefore,
+      })),
+    ],
+    choices,
+    own.deviceId,
+  );
+  /** @param {import('../../core/device-list.js').ManagedDevice} m */
+  const withDetail = (m) => {
+    const day = latest.get(m.id) ?? null;
+    return {
+      ...m,
+      day: day && m.files ? day : null,
+      viewOnly: viewOnly.get(m.id) ?? null,
+    };
+  };
+  return { active: list.active.map(withDetail), archived: list.archived.map(withDetail) };
 }

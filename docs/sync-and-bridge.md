@@ -133,6 +133,27 @@ Screen Time name if it ever had one, else its model, e.g. "iPhone 13 Pro Max"). 
 phone a new id and leaves its old file behind; readers show one entry per name and model (the most
 recently seen) and never this device's own name. Files without `about` (older builds) only share names.
 
+## Managing devices (`devices` in the settings file)
+
+The device list can be changed from any app: a nickname, archive, and deleting a device's day
+files, each independent of the others (`core/device-list.js`). Each device keeps its own choices
+in its settings file as `devices: { "<device id>": { nickname, archived, clearedBefore, at, info } }`;
+readers merge every file, and per device the entry with the newest `at` wins as a whole.
+
+- `nickname` is shown instead of the device's name in lists, views and exports. Records keep the
+  real `deviceName`, so duplicate matching is unchanged.
+- `archived` leaves the device out of views, totals and exports. Its files stay; it can be restored.
+- `clearedBefore` (`YYYY-MM-DD`): the device's day files dated before it were deleted (through the
+  end of the day the user deleted them). The deleting device removes `devices/<id>/` from the
+  folder, or from screentime.md Cloud (`removeDeviceDays`) and its mirror. Its settings file stays:
+  it holds the names it gave apps. Readers ignore day files before that date if a copy comes back,
+  and the device itself no longer writes them; it syncs again from the next day on.
+- An archived device whose files are deleted is gone from every list. It shows up in the archive
+  again only if it writes a new day.
+
+Deleting another device's files is the one exception to "a device writes only its own folder", and
+it only ever removes files.
+
 ## Shared vocabulary
 
 Categories (`core/categories.js`), site names and ad-host filtering (`core/names.js`), sync

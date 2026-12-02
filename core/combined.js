@@ -49,9 +49,11 @@ export function splitExact(records, slots) {
 
 /** One local day across devices. Each device keeps its own series; `combinedMinutes` adds
  * devices (and says so in exports). Browser sites stay inside their computer.
+ * `labels`: nicknames by device id (core/device-list.js); records keep the real names, so
+ * duplicates still match on them.
  * @param {Day} day @param {HourSlot[]} slots @param {DeviceDay[]} files @param {DuplicateMode} mode
- * @returns {CombinedDay} */
-export function combineDay(day, slots, files, mode) {
+ * @param {Record<string,string>} [labels] @returns {CombinedDay} */
+export function combineDay(day, slots, files, mode, labels = {}) {
   const daySlots = slots.filter((s) => s.date === day.date);
   /** @type {Map<string,DeviceDay>} */
   const latest = new Map();
@@ -175,7 +177,7 @@ export function combineDay(day, slots, files, mode) {
       }));
     devices.push({
       key: f.device.id,
-      label: f.device.name,
+      label: labels[f.device.id] || f.device.name,
       device: f.device,
       via: null,
       duplicate: false,
@@ -192,7 +194,7 @@ export function combineDay(day, slots, files, mode) {
     for (const other of apps.filter((s) => !own(s)))
       devices.push({
         key: `${f.device.id}:${norm(other.device)}`,
-        label: `${other.device} (from ${f.device.name})`,
+        label: `${other.device} (from ${labels[f.device.id] || f.device.name})`,
         device: f.device,
         via: f.device.name,
         // In "both" mode the phone's copy of a computer that has its own file is shown but

@@ -21,6 +21,7 @@ import {
   parseIndex,
   parseRecoveryKey,
   recoveryKey,
+  removeDeviceDays,
   removeOwn,
   renewing,
   runMirror,
@@ -249,4 +250,20 @@ export async function leaveCloud(everything) {
   if (dir.exists) dir.delete();
   setJSON(indexName, null);
   saveStatus({ lastAt: null, error: '' });
+}
+
+/** Delete another device's day files from screentime.md Cloud (Devices › Delete files); the
+ * caller removes them from the mirror. @param {string} id */
+export async function removeCloudDevice(id) {
+  if (!cloudOn()) return;
+  const keys = await cloudKeys(expoCrypto, await syncKey());
+  const client = cloudClient(fetchBytes, base, keys);
+  const index = await removeDeviceDays(
+    expoCrypto,
+    keys,
+    client.files,
+    parseIndex(getJSON(indexName, null)),
+    id,
+  );
+  setJSON(indexName, index);
 }
