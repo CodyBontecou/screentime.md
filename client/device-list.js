@@ -64,8 +64,13 @@ async function deleteDays(id) {
   if (!state.folderId) return;
   if (cloudOn()) await removeCloudDevice(id);
   const root = await resolve(state.folderId);
-  const dir = new Directory(root, syncRoot, 'devices', id);
-  if (dir.exists) dir.delete();
+  // Found through listings, not a joined path: Android document URIs (SAF) are not paths.
+  let dir = /** @type {Directory|null} */ (root);
+  for (const name of [syncRoot, 'devices', id]) {
+    const found = dir?.list().find((i) => i instanceof Directory && i.name === name);
+    dir = found instanceof Directory ? found : null;
+  }
+  dir?.delete();
 }
 
 /** Today's local date, for delete actions. */
