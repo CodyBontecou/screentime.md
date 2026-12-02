@@ -1,0 +1,107 @@
+# Desktop device list: rename another device (synced nickname), archive and restore it, and
+# delete a device's day files while keeping it listed; the Overview then leaves its time out.
+#
+# Prerequisites: a FRESH fictional sample profile (the test changes it), then the desktop app
+#   started on it with test Pro:
+#     cd desktop && node scripts/prepare.js && node scripts/sample-folder.js <dir>
+#     boot-device electronAppPath=desktop electronArgs=["--data-dir=<dir>/data","--dev-pro"]
+#   The Overview must be open (the app's start page).
+# Side effects: none outside <dir>. It deletes <dir>/sync/screentime.md/devices/sample-macbook-0001/
+#   and writes the choices into this Mac's <dir>/sync/screentime.md/settings/<id>.json. Re-run
+#   sample-folder.js before replaying.
+version: 2
+requires:
+  platform: chromium
+executionPrerequisite: screentime.md desktop app running with
+  --data-dir=<dir>/data --dev-pro from a fresh desktop/scripts/sample-folder.js
+  <dir>, Overview open
+steps:
+  - echo: On Overview; open Devices & sync, expect the device table with both sample
+      devices
+  - tap:
+      id: nav-devices
+  - tool: await-ui-element
+    args:
+      condition: exists
+      selector:
+        identifier: device-rename-sample-macbook-0001
+      timeoutMs: 15000
+  - await: { idle: true }
+  - scroll-to:
+      target: { id: device-rename-sample-macbook-0001 }
+  - assert:
+      visible: { id: device-rename-sample-macbook-0001 }
+  - echo: Rename Sample MacBook to Work laptop; expect the nickname with the
+      original name under it
+  - tap:
+      id: device-rename-sample-macbook-0001
+  - await:
+      visible: { id: device-nickname }
+  # The rename tap focuses the field (renderer focusRename), so keys go straight in.
+  - tool: keyboard
+    args:
+      text: Work laptop
+  - tool: keyboard
+    args:
+      key: enter
+  - await:
+      visible: { text: Work laptop }
+      timeout: 10000
+  - echo: Archive Sample iPhone; expect it to leave the list and show under Archived
+      devices with Restore
+  - tap:
+      id: device-archive-sample-iphone-0001
+  - tool: await-ui-element
+    args:
+      condition: exists
+      selector:
+        identifier: device-restore-sample-iphone-0001
+      timeoutMs: 10000
+  - await:
+      hidden: { id: device-archive-sample-iphone-0001 }
+  - scroll-to:
+      target: { id: archived-devices }
+  - assert:
+      visible: { id: archived-devices }
+  - echo: Restore Sample iPhone; expect the Archived section to go and its Archive
+      button to return
+  - tap:
+      id: device-restore-sample-iphone-0001
+  - await:
+      hidden: { id: archived-devices }
+      timeout: 10000
+  - tool: await-ui-element
+    args:
+      condition: exists
+      selector:
+        identifier: device-archive-sample-iphone-0001
+      timeoutMs: 10000
+  - echo: Delete files of Work laptop, keep device; expect a confirmation, then the
+      row to say files deleted with no Delete button
+  - scroll-to:
+      target: { id: device-delete-sample-macbook-0001 }
+  - tap:
+      id: device-delete-sample-macbook-0001
+  - await:
+      visible: { id: device-delete-confirm }
+  - tap:
+      id: device-delete-confirm
+  - await:
+      visible: { text: files deleted }
+      timeout: 10000
+  - await:
+      hidden: { id: device-delete-sample-macbook-0001 }
+  - assert:
+      visible: { id: device-archive-sample-macbook-0001 }
+  - echo: Open Overview; expect the deleted Work laptop to be gone from the device
+      chips and Sample iPhone still there
+  - tap:
+      id: nav-overview
+  - await:
+      visible: { id: hourly-trend }
+      timeout: 15000
+  - await: { idle: true }
+  - assert:
+      hidden: { text: Work laptop }
+  - assert:
+      visible: { text: Sample iPhone }

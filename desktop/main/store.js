@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
  *   export:{layout:'combined'|'split',devices:string[]|null,runsHere:boolean,folder:Folder|null,subfolder:string,formats:{md:boolean,json:boolean,csv:boolean},conflict:'replace'|'keep'|'skip',schedule:import('../shared/core/settings.js').Schedule,state:import('../shared/core/schedule.js').ScheduleState,exportsUsed:number,history:ExportRun[]},
  *   browsers:PairedBrowser[],
  *   names:{aliases:Record<string,string>,updatedAt:string,times?:Record<string,string>},
+ *   devices:import('../shared/core/device-list.js').DeviceChoices,
  *   nudges:{weekly:boolean,weeklySent:string|null,goals:import('../shared/core/insights.js').Goals,goalSent:string[]},
  *   entitlement:import('../shared/core/plans.js').Entitlement,
  *   purchase:{transactionId:string},
@@ -90,6 +91,9 @@ export function defaultDesktopSettings(id, name) {
     browsers: [],
     // Names this Mac gave apps; shared as settings/<device id>.json in the sync folder.
     names: { aliases: {}, updatedAt: '', times: {} },
+    // What the user chose for other devices (nickname, archive, deleted files), shared in the
+    // same settings file (shared/core/device-list.js).
+    devices: {},
     nudges: {
       weekly: false,
       weeklySent: null,

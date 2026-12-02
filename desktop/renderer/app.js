@@ -9,7 +9,7 @@ const syncEl = /** @type {HTMLElement} */ (document.getElementById('sync-status'
 /** First-run setup (steps 1–5) and the unlock screen (step 6). `kind`: how this Mac joins the
  * iPhone; `writer`: which device writes the daily note.
  * @typedef {{active:boolean,step:number,kind:'folder'|'cloud'|'solo'|null,writer:'phone'|'mac'|null,restoring:boolean,pairStarted:boolean}} Setup */
-/** @type {{page:string,date:string,span:number,filter:string,period:Json,sessions:Json,sessionApp:string|null,sessionLimit:number,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],pairing:{code:string,expiresAt:number}|null,cloudLink:{code:string,expiresAt:number}|null,cloudRecovery:string|null,cloudConfirm:''|'leave'|'destroy',confirmDelete:boolean,recent:Json[],preview:Json[]|null,renaming:string|null,weekly:{title:string,body:string}|null,progress:Json[],setup:Setup}} */
+/** @type {{page:string,date:string,span:number,filter:string,period:Json,sessions:Json,sessionApp:string|null,sessionLimit:number,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],archived:Json[],deviceEdit:string|null,deviceConfirm:{id:string,type:'deleteFiles'|'delete'}|null,pairing:{code:string,expiresAt:number}|null,cloudLink:{code:string,expiresAt:number}|null,cloudRecovery:string|null,cloudConfirm:''|'leave'|'destroy',confirmDelete:boolean,recent:Json[],preview:Json[]|null,renaming:string|null,weekly:{title:string,body:string}|null,progress:Json[],setup:Setup}} */
 const ui = {
   page: 'overview',
   date: today(),
@@ -24,6 +24,9 @@ const ui = {
   icons: new Map(),
   devices: [],
   viewOnly: [],
+  archived: [],
+  deviceEdit: null,
+  deviceConfirm: null,
   pairing: null,
   cloudLink: null,
   cloudRecovery: null,
@@ -726,6 +729,52 @@ function cloudCard(s) {
   </section>`;
 }
 
+/** A device's name, with its own name under a nickname.
+ * @param {Json} info @param {string} label @param {string} nickname */
+function deviceName(info, label, nickname) {
+  return `<strong>${esc(label ?? info.name)}</strong>${nickname ? `<div class="small muted">${esc(info.name)}</div>` : ''}`;
+}
+
+/** Row buttons: rename, archive or restore, delete files. @param {string} id @param {string} label
+ * @param {'active'|'archived'} state @param {boolean} files whether there are day files to delete */
+function deviceActions(id, label, state, files) {
+  const at = `data-id="${esc(id)}"`;
+  return `<span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+    <button class="btn" data-act="device-rename" ${at} data-testid="device-rename-${esc(id)}" aria-label="Rename ${esc(label)}">Rename</button>
+    ${
+      state === 'active'
+        ? `<button class="btn" data-act="device-archive" ${at} data-testid="device-archive-${esc(id)}" aria-label="Archive ${esc(label)}">Archive</button>`
+        : `<button class="btn" data-act="device-restore" ${at} data-testid="device-restore-${esc(id)}" aria-label="Restore ${esc(label)}">Restore</button>`
+    }
+    ${
+      files || state === 'archived'
+        ? `<button class="btn danger" data-act="device-ask-delete" ${at} data-type="${state === 'archived' ? 'delete' : 'deleteFiles'}" data-testid="device-delete-${esc(id)}" aria-label="Delete files of ${esc(label)}">${state === 'archived' ? 'Delete' : 'Delete files'}</button>`
+        : ''
+    }
+  </span>`;
+}
+
+/** The rename form or the delete confirmation under a device's row, when open.
+ * @param {string} id @param {string} label @param {string} nickname @param {'active'|'archived'} state */
+function deviceExtra(id, label, nickname, state) {
+  const cols = state === 'archived' ? 3 : 5;
+  if (ui.deviceEdit === id)
+    return `<tr><td colspan="${cols}"><form class="rename" data-form="device-rename" data-id="${esc(id)}"><input type="text" name="name" value="${esc(nickname)}" placeholder="Nickname for ${esc(label)}" aria-label="Nickname for ${esc(label)}" maxlength="60" data-testid="device-nickname" /><button class="btn primary" type="submit" data-testid="device-nickname-save">Save</button><button class="btn" type="button" data-act="device-cancel">Cancel</button></form><div class="small muted">Leave empty to use the device's own name.</div></td></tr>`;
+  if (ui.deviceConfirm?.id === id) {
+    const both = ui.deviceConfirm.type === 'delete';
+    return `<tr><td colspan="${cols}"><div class="warn small">${
+      both
+        ? `Delete the files of ${esc(label)} and remove it? Its day files through today are deleted from the sync folder for every device. This can't be undone.`
+        : `Delete the files of ${esc(label)}? Its day files through today are deleted from the sync folder for every device; it stays in your list. If it's still in use, it syncs again from tomorrow. This can't be undone.`
+    }<div style="display:flex;gap:6px;margin-top:8px"><button class="btn danger" data-act="device-delete" data-id="${esc(id)}" data-type="${ui.deviceConfirm.type}" data-testid="device-delete-confirm">Delete</button>${
+      both
+        ? ''
+        : `<button class="btn" data-act="device-delete" data-id="${esc(id)}" data-type="delete" data-testid="device-delete-both">Delete files and device</button>`
+    }<button class="btn" data-act="device-cancel">Cancel</button></div></div></td></tr>`;
+  }
+  return '';
+}
+
 function devicesPage() {
   const s = ui.state;
   const folder = s.sync.folder;
@@ -745,10 +794,11 @@ function devicesPage() {
   const rows = ui.devices
     .map(
       (/** @type {Json} */ d) => `<tr data-testid="device-row" data-device="${esc(d.info.id)}">
-      <td><strong>${esc(d.info.name)}</strong>${d.own ? ' <span class="badge live">This Mac</span>' : ''}<div class="small muted">${esc(d.info.platform)} · ${esc(d.info.kind)}</div></td>
-      <td class="mono small">${esc(d.granularity === 'none' ? 'no data yet' : d.granularity)}</td>
-      <td class="small">${esc(d.lastDate)} · ${esc(ago(d.updatedAt))}${d.downloading ? `<div class="small muted">${d.downloading} newer file${d.downloading === 1 ? '' : 's'} downloading</div>` : ''}</td>
-      <td>${d.own ? '<span class="badge live">Tracking</span>' : healthBadge(d.health)}</td></tr>`,
+      <td>${deviceName(d.info, d.label, d.nickname)}${d.own ? ' <span class="badge live">This Mac</span>' : ''}<div class="small muted">${esc(d.info.platform)} · ${esc(d.info.kind)}</div></td>
+      <td class="mono small">${esc(!d.files ? 'files deleted' : d.granularity === 'none' ? 'no data yet' : d.granularity)}</td>
+      <td class="small">${d.lastDate ? `${esc(d.lastDate)} · ${esc(ago(d.updatedAt))}` : '—'}${d.downloading ? `<div class="small muted">${d.downloading} newer file${d.downloading === 1 ? '' : 's'} downloading</div>` : ''}</td>
+      <td>${d.own ? '<span class="badge live">Tracking</span>' : d.health ? healthBadge(d.health) : ''}</td>
+      <td>${d.own ? '' : deviceActions(d.info.id, d.label, 'active', d.files)}</td></tr>${deviceExtra(d.info.id, d.label, d.nickname, 'active')}`,
     )
     .join('');
   // iPhones without Screen Time data access: they read the folder and write only their settings.
@@ -757,10 +807,19 @@ function devicesPage() {
       (
         /** @type {Json} */ a,
       ) => `<tr data-testid="device-row" data-device="${esc(a.info.id)}" data-view-only="1">
-      <td><strong>${esc(a.info.name)}</strong> <span class="badge">View only</span><div class="small muted">${esc(a.info.platform)} · ${esc(a.info.kind)}</div></td>
+      <td>${deviceName(a.info, a.label, a.nickname)} <span class="badge">View only</span><div class="small muted">${esc(a.info.platform)} · ${esc(a.info.kind)}</div></td>
       <td class="mono small">no Screen Time data access</td>
       <td class="small">seen ${esc(ago(a.seenAt))}</td>
-      <td></td></tr>`,
+      <td></td>
+      <td>${deviceActions(a.info.id, a.label, 'active', false)}</td></tr>${deviceExtra(a.info.id, a.label, a.nickname, 'active')}`,
+    )
+    .join('');
+  const archivedRows = ui.archived
+    .map(
+      (/** @type {Json} */ d) => `<tr data-testid="archived-row" data-device="${esc(d.info.id)}">
+      <td>${deviceName(d.info, d.label, d.nickname)}<div class="small muted">${esc(d.info.platform)} · ${esc(d.info.kind)}</div></td>
+      <td class="small">${d.lastDate ? `Latest day ${esc(d.lastDate)}` : 'Files kept'}</td>
+      <td>${deviceActions(d.info.id, d.label, 'archived', !d.about)}</td></tr>${deviceExtra(d.info.id, d.label, d.nickname, 'archived')}`,
     )
     .join('');
   const phones = ui.devices.filter((/** @type {Json} */ d) => !d.own && d.info.kind === 'phone');
@@ -772,13 +831,13 @@ function devicesPage() {
       ? phones
           .map(
             (/** @type {Json} */ p) =>
-              `<div class="row flat" data-testid="phone-status"><span class="label"><span>${esc(p.info.name)}</span><span class="small muted">Latest day ${esc(p.lastDate)}</span></span>${healthBadge(p.health)}</div>`,
+              `<div class="row flat" data-testid="phone-status"><span class="label"><span>${esc(p.label)}</span><span class="small muted">Latest day ${esc(p.lastDate)}</span></span>${healthBadge(p.health)}</div>`,
           )
           .join('') +
         ui.viewOnly
           .map(
             (/** @type {Json} */ a) =>
-              `<div class="row flat" data-testid="phone-status" data-view-only="1"><span class="label"><span>${esc(a.info.name)}</span><span class="small muted">Reads only: no Screen Time data access · seen ${esc(ago(a.seenAt))}</span></span><span class="badge">View only</span></div>`,
+              `<div class="row flat" data-testid="phone-status" data-view-only="1"><span class="label"><span>${esc(a.label)}</span><span class="small muted">Reads only: no Screen Time data access · seen ${esc(ago(a.seenAt))}</span></span><span class="badge">View only</span></div>`,
           )
           .join('')
       : `<div class="note small" data-testid="waiting-phone"><strong>Waiting for your iPhone…</strong> Open screentime.md on your iPhone › Export › Sync with your computer and choose the same folder${s.sync.icloud ? ` (iCloud Drive › ${esc(folder.path.split('/').pop())})` : ''}.</div>`;
@@ -839,11 +898,18 @@ function devicesPage() {
     </div>
     <section class="card flush"><h2>Devices</h2>${
       ui.devices.length || ui.viewOnly.length
-        ? `<div style="overflow-x:auto"><table><thead><tr><th>Device</th><th>Detail</th><th>Last data</th><th>Status</th></tr></thead><tbody>${rows}${viewOnlyRows}</tbody></table></div>`
+        ? `<div style="overflow-x:auto"><table><thead><tr><th>Device</th><th>Detail</th><th>Last data</th><th>Status</th><th></th></tr></thead><tbody>${rows}${viewOnlyRows}</tbody></table></div>`
         : `<p class="empty">No device files yet.</p>`
     }
+      <div class="row"><span class="small muted">Rename a device to give it a nickname on all your devices. Archive leaves it out of views, totals and exports and keeps its files. Delete files removes its day files through today from the sync folder for every device.</span></div>
       <div class="row"><span class="label"><span>This Mac's name</span><span class="small muted">Shown on your other devices and in notes.</span></span><input type="text" value="${esc(s.device.name)}" data-change="device-name" aria-label="This Mac's name" maxlength="60" /></div>
     </section>
+    ${
+      archivedRows
+        ? `<section class="card flush" data-testid="archived-devices"><h2>Archived devices</h2><div style="overflow-x:auto"><table><thead><tr><th>Device</th><th>Files</th><th></th></tr></thead><tbody>${archivedRows}</tbody></table></div>
+      <div class="row"><span class="small muted">Hidden from your views. Restore one to bring it back, or delete its files to remove it for good.</span></div></section>`
+        : ''
+    }
     <section class="card flush"><h2>Browsers</h2>
       ${browsers || '<div class="row"><span class="small muted">No browser paired yet. Install the screentime.md extension, then pair it here.</span></div>'}
       ${pairing}
@@ -1405,10 +1471,7 @@ async function loadSetup() {
     ui.setup.pairStarted = true;
     ui.pairing = await api.pair();
   }
-  if (step === 5) {
-    ui.devices = await api.devices();
-    ui.viewOnly = await api.viewOnlyPhones().catch(() => []);
-  }
+  if (step === 5) await loadDevices();
 }
 
 /** @param {number} step */
@@ -1434,8 +1497,18 @@ async function finishSetup() {
 // ---------- Rendering and events ----------
 
 function focusRename() {
-  const input = main.querySelector('[data-form="rename"] input');
+  const input = main.querySelector('[data-form="rename"] input, [data-form="device-rename"] input');
   if (input instanceof HTMLInputElement) input.focus();
+}
+
+/** The managed device list: devices with files (this Mac first), view-only phones, the archive. */
+async function loadDevices() {
+  const list = await api.deviceList();
+  ui.devices = list.devices.filter((/** @type {Json} */ d) => !d.about);
+  ui.viewOnly = list.devices
+    .filter((/** @type {Json} */ d) => d.about)
+    .map((/** @type {Json} */ d) => ({ ...d.about, label: d.label, nickname: d.nickname }));
+  ui.archived = list.archived;
 }
 
 async function load() {
@@ -1445,8 +1518,7 @@ async function load() {
     return loadSetup();
   }
   // Page data first: reading the folder updates what the state reports (downloads, problems).
-  if (ui.page === 'devices' || ui.page === 'export') ui.devices = await api.devices();
-  if (ui.page === 'devices') ui.viewOnly = await api.viewOnlyPhones().catch(() => []);
+  if (ui.page === 'devices' || ui.page === 'export') await loadDevices();
   ui.state = await api.state();
   if (ui.page === 'overview' && ui.span === 1) ui.overview = await api.overview(ui.date);
   if (ui.page === 'overview' && ui.span > 1)
@@ -1630,6 +1702,38 @@ document.addEventListener('click', (event) => {
         everything ? 'Cloud data deleted.' : 'Cloud sync is off on this Mac.',
       );
     }
+    case 'device-rename':
+      ui.deviceEdit = d.id ?? null;
+      ui.deviceConfirm = null;
+      render();
+      return focusRename();
+    case 'device-cancel':
+      ui.deviceEdit = null;
+      ui.deviceConfirm = null;
+      return render();
+    case 'device-ask-delete':
+      ui.deviceEdit = null;
+      ui.deviceConfirm = {
+        id: d.id ?? '',
+        type: d.type === 'delete' ? 'delete' : 'deleteFiles',
+      };
+      return render();
+    case 'device-archive':
+    case 'device-restore':
+    case 'device-delete': {
+      const type = d.act === 'device-delete' ? d.type : (d.act ?? '').slice('device-'.length);
+      ui.deviceConfirm = null;
+      return void run(
+        api.deviceAction(d.id, { type, today: today() }),
+        type === 'archive'
+          ? 'Archived. Its files are kept.'
+          : type === 'restore'
+            ? 'Restored.'
+            : type === 'delete'
+              ? 'Files deleted and device removed.'
+              : 'Files deleted.',
+      );
+    }
     case 'rename':
       ui.renaming = d.id ?? null;
       render();
@@ -1804,6 +1908,15 @@ document.addEventListener('submit', (event) => {
     return void run(
       api.rename(id, input.value),
       input.value.trim() ? 'Name saved.' : 'Name cleared.',
+    );
+  }
+  if (form.dataset.form === 'device-rename') {
+    event.preventDefault();
+    const input = /** @type {HTMLInputElement} */ (form.elements.namedItem('name'));
+    ui.deviceEdit = null;
+    return void run(
+      api.deviceAction(form.dataset.id, { type: 'rename', nickname: input.value }),
+      input.value.trim() ? 'Nickname saved.' : 'Nickname cleared.',
     );
   }
   if (form.dataset.form === 'cloud-join') {

@@ -378,6 +378,21 @@ export async function removeOwn(c, keys, cloud, index) {
   return { ...index, pushed: {} };
 }
 
+/** Delete another device's day files from the server (Devices › Delete files); every device then
+ * drops its copies on its next pass. Its settings file stays: it holds the names it gave apps.
+ * Returns the index without those files; the caller removes them from its mirror.
+ * @param {CloudCrypto} c @param {CloudKeys} keys @param {CloudFiles} cloud @param {MirrorIndex} index
+ * @param {string} id */
+export async function removeDeviceDays(c, keys, cloud, index, id) {
+  const pulled = { ...index.pulled };
+  for (const path of Object.keys(pulled)) {
+    if (pathOwner(path) !== id || !path.startsWith('devices/')) continue;
+    await cloud.remove(await cloudName(c, keys, path));
+    delete pulled[path];
+  }
+  return { ...index, pulled };
+}
+
 /** HTTP client for cloud/worker.js.
  * @param {FetchLike} fetch @param {string} base @param {CloudKeys} keys */
 export function cloudClient(fetch, base, keys) {

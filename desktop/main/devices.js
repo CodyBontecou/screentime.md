@@ -84,7 +84,9 @@ export async function folderHealth(folder) {
 
 /** Builds this Mac's day files and reads every device's files from the sync folder. */
 export class DeviceFiles {
-  /** @param {{dir:string,device:()=>DeviceInfo,folder:()=>Folder|null,timezone:string,downloads?:Downloads}} options */
+  /** `keeps(date)`: false for days another device deleted (shared/core/device-list.js), which
+   * this Mac then no longer writes to the folder.
+   * @param {{dir:string,device:()=>DeviceInfo,folder:()=>Folder|null,timezone:string,downloads?:Downloads,keeps?:(date:string)=>boolean}} options */
   constructor(options) {
     this.options = options;
     /** @type {FolderHealth} */
@@ -147,7 +149,8 @@ export class DeviceFiles {
     await writeAtomic(this.localFile(date), text);
     const folder = this.options.folder();
     // Never recreate a sync folder that went missing: that would hide the problem.
-    if (folder && (await this.check()).state === 'ok')
+    const keep = this.options.keeps?.(date) ?? true;
+    if (folder && keep && (await this.check()).state === 'ok')
       await withFolder(folder, (path) =>
         writeAtomic(join(path, syncRoot, deviceDayPath(device.id, date)), text),
       );
@@ -194,6 +197,16 @@ export class DeviceFiles {
     await withFolder(folder, (path) =>
       removeDir(join(path, syncRoot, deviceDayPath(id, '2000-01-01'), '..')),
     );
+  }
+
+  /** Delete another device's day files from the sync folder (Devices › Delete files). Its
+   * settings file stays: it holds the names it gave apps. @param {string} id */
+  async removeDevice(id) {
+    if (!/^[a-z0-9-]{1,64}$/.test(id) || id === this.options.device().id)
+      throw new Error('Choose another device.');
+    const folder = this.options.folder();
+    if (!folder || (await this.check()).state !== 'ok') return;
+    await withFolder(folder, (path) => removeDir(join(path, syncRoot, 'devices', id)));
   }
 
   /** Devices seen in the folder with their newest file. */
@@ -277,12 +290,20 @@ export class DeviceFiles {
 
   /** Write this Mac's `settings/<id>.json` when its content changed.
    * @param {Record<string,string>} aliases @param {string} updatedAt
-   * @param {Record<string,string>} [times] when each name was set or cleared */
-  async writeSettings(aliases, updatedAt, times = {}) {
+   * @param {Record<string,string>} [times] when each name was set or cleared
+   * @param {import('../shared/core/device-list.js').DeviceChoices} [devices] */
+  async writeSettings(aliases, updatedAt, times = {}, devices = {}) {
     const folder = this.options.folder();
     if (!folder || (await this.check()).state !== 'ok') return false;
     const id = this.options.device().id;
-    const text = serializeDeviceSettings(id, aliases, new Date(updatedAt || 0), times);
+    const text = serializeDeviceSettings(
+      id,
+      aliases,
+      new Date(updatedAt || 0),
+      times,
+      null,
+      devices,
+    );
     return withFolder(folder, async (path) => {
       const file = join(path, syncRoot, deviceSettingsPath(id));
       if ((await readText(file)) === text) return false;

@@ -40,6 +40,15 @@ import { defaultDesktopSettings, removeDir, SettingsStore } from './store.js';
 import { Tracker } from './tracker.js';
 import { freshness, overviewView, periodView, sessionsView } from './views.js';
 import { viewOnlyDevices } from '../shared/core/multi-device.js';
+import {
+  applyDeviceAction,
+  keepsDay,
+  managedDevices,
+  mergeDeviceChoices,
+  nicknames,
+  parseDeviceAction,
+  visibleDays,
+} from '../shared/core/device-list.js';
 import { extensionLinks, icloudChoice, legalLinks, syncFolderName } from './setup.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -128,6 +137,7 @@ const files = new DeviceFiles({
   folder: () => (cloud.on ? cloud.folder() : settings().sync.folder),
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   downloads,
+  keeps: (date) => keepsDay(aliasCache.choices, settings().device.id, date),
 });
 
 /** This Mac's own names, validated (an empty name clears one set on another device). */
@@ -144,19 +154,41 @@ function ownNames() {
   return { aliases, times, updatedAt: typeof n.updatedAt === 'string' ? n.updatedAt : '' };
 }
 
-/** Names from every device, read from the sync folder at most every 15 s. */
-let aliasCache = { at: 0, value: /** @type {Record<string,string>} */ ({}) };
-async function aliases(fresh = false) {
-  if (!fresh && Date.now() - aliasCache.at < 15000) return aliasCache.value;
+/** Names and device choices from every device, read from the sync folder at most every 15 s. */
+let aliasCache = {
+  at: 0,
+  value: /** @type {Record<string,string>} */ ({}),
+  choices: /** @type {import('../shared/core/device-list.js').DeviceChoices} */ ({}),
+};
+async function shared(fresh = false) {
+  if (!fresh && Date.now() - aliasCache.at < 15000) return aliasCache;
   const others = await files.otherSettings().catch(() => []);
-  aliasCache = { at: Date.now(), value: mergedAliases(ownNames(), others) };
-  return aliasCache.value;
+  aliasCache = {
+    at: Date.now(),
+    value: mergedAliases(ownNames(), others),
+    choices: mergeDeviceChoices([...others.map((o) => o.devices), settings().devices]),
+  };
+  return aliasCache;
+}
+async function aliases(fresh = false) {
+  return (await shared(fresh)).value;
+}
+/** Nicknames, archive and deleted files for every device (shared/core/device-list.js). */
+async function deviceChoices(fresh = false) {
+  return (await shared(fresh)).choices;
 }
 
-/** Write this Mac's settings/<id>.json (only when it holds names and its content changed). */
+/** Write this Mac's settings/<id>.json (only when it holds names or device choices and its
+ * content changed). */
 async function writeNames() {
   const own = ownNames();
-  if (own.updatedAt) await files.writeSettings(own.aliases, own.updatedAt, own.times);
+  const devices = settings().devices;
+  const latest = Object.values(devices)
+    .map((e) => e.at)
+    .sort()
+    .at(-1);
+  const updatedAt = own.updatedAt || latest;
+  if (updatedAt) await files.writeSettings(own.aliases, updatedAt, own.times, devices);
 }
 
 /** The iCloud Drive folder (the real one, also inside the sandbox). */
@@ -201,8 +233,13 @@ async function flush(date) {
 const exporter = new Exporter({
   settings,
   update: (change) => store.update(change),
-  read: (date) => files.readStatus(date),
+  // Archived devices and deleted days are left out of every view and export.
+  read: async (date) => {
+    const r = await files.readStatus(date);
+    return { ...r, days: visibleDays(r.days, await deviceChoices(), settings().device.id) };
+  },
   aliases: () => aliases(),
+  labels: async () => nicknames(await deviceChoices()),
   flush,
   notify,
 });
@@ -556,18 +593,97 @@ function registerIpc() {
     if (!day) return sessionsView([], {});
     return sessionsView(await tracker.sessions(day, excludedApps()), await aliases());
   });
-  handle('st:devices', async () =>
-    (await files.devices()).map((x) => ({
-      ...x,
-      health: x.own ? null : freshness(x.updatedAt, Date.now()),
-    })),
-  );
-  // iPhones that read the folder but write no days (no Screen Time data access); their settings
-  // file says what they are.
-  handle('st:viewOnlyPhones', async () => {
-    const ids = (await files.devices()).map((x) => x.info.id);
+  // The managed device list (shared/core/device-list.js): this Mac, the other devices (with day
+  // files, view-only phones, or files deleted) and the archive.
+  handle('st:deviceList', async () => {
+    const choices = await deviceChoices(true);
     const own = settings().device;
-    return viewOnlyDevices(await files.otherSettings(), ids, { id: own.id, name: own.name });
+    const found = await files.devices();
+    const viewOnly = viewOnlyDevices(
+      await files.otherSettings(),
+      found.map((x) => x.info.id),
+      { id: own.id, name: own.name },
+    );
+    const list = managedDevices(
+      [
+        ...found
+          .filter((x) => !x.own)
+          .map((x) => ({ info: x.info, files: keepsDay(choices, x.info.id, x.lastDate) })),
+        ...viewOnly.map((a) => ({ info: a.info, files: !choices[a.info.id]?.clearedBefore })),
+      ],
+      choices,
+      own.id,
+    );
+    const byId = new Map(found.map((x) => [x.info.id, x]));
+    const aboutById = new Map(viewOnly.map((a) => [a.info.id, a]));
+    const now = Date.now();
+    /** @param {import('../shared/core/device-list.js').ManagedDevice} m */
+    const row = (m) => {
+      const x = byId.get(m.id);
+      const day = x && m.files ? x : null;
+      return {
+        ...(day ?? {
+          info: m.info,
+          lastDate: '',
+          updatedAt: '',
+          granularity: 'none',
+          records: 0,
+          own: false,
+          downloading: 0,
+        }),
+        health: day ? freshness(day.updatedAt, now) : null,
+        label: m.label,
+        nickname: m.nickname,
+        state: m.state,
+        files: m.files,
+        about: aboutById.get(m.id) ?? null,
+      };
+    };
+    const mine = found.find((x) => x.own);
+    return {
+      devices: [
+        ...(mine
+          ? [
+              {
+                ...mine,
+                health: null,
+                label: choices[mine.info.id]?.nickname || mine.info.name,
+                nickname: '',
+                state: 'active',
+                files: true,
+                about: null,
+              },
+            ]
+          : []),
+        ...list.active.map(row),
+      ],
+      archived: list.archived.map(row),
+    };
+  });
+  // Rename, archive, restore or delete the files of another device. The choice is shared in this
+  // Mac's settings file; deleted files go from the folder (or screentime.md Cloud) right away.
+  handle('st:deviceAction', async (/** @type {unknown} */ id, /** @type {unknown} */ input) => {
+    if (typeof id !== 'string' || !/^[a-z0-9-]{1,64}$/.test(id) || id === settings().device.id)
+      throw new Error('Choose another device.');
+    const action = parseDeviceAction(input);
+    const choices = await deviceChoices(true);
+    const info =
+      (await files.devices()).find((x) => x.info.id === id)?.info ??
+      (await files.otherSettings()).find((o) => o.about?.info.id === id)?.about?.info ??
+      choices[id]?.info ??
+      null;
+    if (!info) throw new Error('That device is no longer in the folder.');
+    const next = applyDeviceAction(choices[id], info, action, new Date());
+    await store.update((s) => void (s.devices = { ...s.devices, [id]: next }));
+    if (action.type === 'deleteFiles' || action.type === 'delete') {
+      await cloud.removeDevice(id);
+      await files.removeDevice(id);
+    }
+    aliasCache.at = 0;
+    await writeNames();
+    if (cloud.on) await cloud.mirror();
+    notifyWindow();
+    return stateView();
   });
   handle('st:chooseICloudFolder', async () => {
     await chooseICloudFolder();

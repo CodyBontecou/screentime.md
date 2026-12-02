@@ -63,6 +63,7 @@ export default function RootLayout() {
         <Stack.Screen name="sync" />
         <Stack.Screen name="name-app" options={{ presentation: 'modal' }} />
         <Stack.Screen name="which-iphone" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="device" options={{ presentation: 'modal' }} />
         <Stack.Screen name="nudges" />
         <Stack.Screen name="paywall" options={{ presentation: 'modal' }} />
         <Stack.Screen name="lapsed" options={{ gestureEnabled: false }} />

@@ -27,6 +27,8 @@ import {
   syncRoot,
 } from '../core/sync.js';
 import { backfillDates, backfillDone, markOwn } from '../core/multi-device.js';
+import { keepsDay } from '../core/device-list.js';
+import { deviceChoices, ownDeviceChoices } from './device-list.js';
 
 export { syncState } from './sync-state.js';
 
@@ -170,8 +172,11 @@ async function write(state, perDay, now, ownData = true, viewOnly = !ownData) {
   const today = dateKey(now);
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   let written = 0;
+  // Days another device deleted (Devices › Delete files) are not written again.
+  const choices = deviceChoices();
   for (const d of perDay) {
     if (!ownData || (!d.records.length && d.date !== today)) continue;
+    if (!keepsDay(choices, id, d.date)) continue;
     dir ??= child(child(base, 'devices'), id);
     writeFile(
       dir,
@@ -194,6 +199,7 @@ async function write(state, perDay, now, ownData = true, viewOnly = !ownData) {
       new Date(own.updatedAt || now.toISOString()),
       own.times,
       { info: device, model: Device.modelName ?? '', viewOnly, seenAt: now },
+      ownDeviceChoices(),
     ),
   );
   saveSyncState({

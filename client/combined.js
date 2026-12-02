@@ -8,6 +8,8 @@ import { sampleMode } from './env.js';
 import { localDays, localHourSlots } from '../core/days.js';
 import { combineDay } from '../core/combined.js';
 import { aliasRecords, markOwn } from '../core/multi-device.js';
+import { nicknames } from '../core/device-list.js';
+import { deviceChoices } from './device-list.js';
 import { ownModel, whoAmI } from './own.js';
 import { deviceDayFormat } from '../core/sync.js';
 import { copy } from './platform.js';
@@ -49,6 +51,7 @@ export async function loadCombined(dates, force = false) {
   const others = await readOtherDevices(dates, force);
   const slots = localHourSlots(days);
   const mode = prefs().duplicates;
+  const labels = nicknames(deviceChoices());
   const combined = days.map((day) =>
     combineDay(
       day,
@@ -68,6 +71,7 @@ export async function loadCombined(dates, force = false) {
           .map((f) => ({ ...f, records: aliasRecords(f.records, names) })),
       ],
       mode,
+      labels,
     ),
   );
   return { days, combined, others, ownId: device.id, ownAvailable };
@@ -77,6 +81,7 @@ function emptyOthers() {
   return {
     files: [],
     latest: [],
+    seen: [],
     settings: [],
     invalid: 0,
     pending: 0,

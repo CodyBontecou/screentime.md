@@ -32,9 +32,10 @@ import { updatePrefs } from '../../client/prefs.js';
 import { syncBackgroundTask } from '../../client/background.js';
 import { today } from '../../client/data.js';
 import { sampleMode } from '../../client/env.js';
-import { seenDevices, viewOnlyDevices } from '../../core/multi-device.js';
 import { ago as agoMs, syncHealth } from '../../core/insights.js';
 import { copy } from '../../client/platform.js';
+import { deviceChoices } from '../../client/device-list.js';
+import { deviceRows } from '../ui/devices.js';
 
 /** @param {number|null} at */
 function ago(at) {
@@ -283,12 +284,7 @@ export default function SyncScreen() {
       pr.date ? `Reading ${pr.date} (day ${pr.done + 1} of up to ${pr.total})…` : 'Writing files…',
     );
 
-  const devices = seenDevices(others?.latest ?? [], state.deviceId);
-  const viewOnly = viewOnlyDevices(
-    others?.settings ?? [],
-    (others?.latest ?? []).map((d) => d.device.id),
-    { id: state.deviceId, name: state.deviceName },
-  );
+  const rows = deviceRows(others, state, deviceChoices());
   const now = Date.now();
   const folderError = others?.folderError ?? '';
   const on = !!state.folderId || sampleMode;
@@ -380,18 +376,31 @@ export default function SyncScreen() {
         <>
           <Label>Other devices in the folder</Label>
           <Card padded={false}>
-            {devices.length || viewOnly.length ? (
-              [
-                ...devices.map((d, i) => {
-                  const h = syncHealth(d.updatedAt, now);
-                  return (
-                    <Row
-                      key={d.device.id}
-                      first={i === 0}
-                      title={d.device.name}
-                      hint={`${platformName[d.device.platform] ?? d.device.platform} · ${h.label}`}
-                      testID={`sync-seen-${d.device.id}`}
-                      right={
+            {rows.active.length ? (
+              rows.active.map((d, i) => {
+                const kind =
+                  d.viewOnly?.model || (platformName[d.info.platform] ?? d.info.platform);
+                const h = d.day ? syncHealth(d.day.updatedAt, now) : null;
+                return (
+                  <Row
+                    key={d.id}
+                    first={i === 0}
+                    title={d.label}
+                    hint={[
+                      d.nickname ? d.info.name : '',
+                      kind,
+                      d.viewOnly
+                        ? `reads only · seen ${agoMs(Math.max(0, now - Date.parse(d.viewOnly.seenAt)))}`
+                        : (h?.label ?? 'files deleted'),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    testID={`sync-seen-${d.id}`}
+                    onPress={() => router.push({ pathname: '/device', params: { id: d.id } })}
+                    right={
+                      d.viewOnly ? (
+                        <Badge>View only</Badge>
+                      ) : h ? (
                         <Badge tone={h.state === 'fresh' ? 'good' : 'warn'}>
                           {h.state === 'fresh'
                             ? 'Up to date'
@@ -399,22 +408,13 @@ export default function SyncScreen() {
                               ? 'Never'
                               : 'Stale'}
                         </Badge>
-                      }
-                    />
-                  );
-                }),
-                // Phones without Screen Time data access: they read the folder but write no days.
-                ...viewOnly.map((a, i) => (
-                  <Row
-                    key={a.info.id}
-                    first={!devices.length && i === 0}
-                    title={a.info.name}
-                    hint={`${a.model || (platformName[a.info.platform] ?? a.info.platform)} · reads only · seen ${agoMs(Math.max(0, now - Date.parse(a.seenAt)))}`}
-                    testID={`sync-seen-${a.info.id}`}
-                    right={<Badge>View only</Badge>}
+                      ) : (
+                        <Badge>No files</Badge>
+                      )
+                    }
                   />
-                )),
-              ]
+                );
+              })
             ) : (
               <View style={{ padding: 14, gap: 4 }} testID="sync-waiting">
                 <Text style={{ fontSize: 15, fontWeight: '500', color: color.ink }}>
@@ -428,6 +428,24 @@ export default function SyncScreen() {
               </View>
             )}
           </Card>
+          <Text style={s.small}>Tap a device to rename it, archive it or delete its files.</Text>
+          {!!rows.archived.length && (
+            <>
+              <Label>Archived devices</Label>
+              <Card padded={false}>
+                {rows.archived.map((d, i) => (
+                  <Row
+                    key={d.id}
+                    first={i === 0}
+                    title={d.label}
+                    hint="Hidden from your views. Its files are kept."
+                    testID={`sync-archived-${d.id}`}
+                    onPress={() => router.push({ pathname: '/device', params: { id: d.id } })}
+                  />
+                ))}
+              </Card>
+            </>
+          )}
           {!!others?.pending && (
             <Text style={s.small} testID="sync-pending">
               {others.pending} {others.pending === 1 ? 'file is' : 'files are'} still downloading

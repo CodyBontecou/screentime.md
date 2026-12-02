@@ -6,14 +6,18 @@ import { syncState } from './sync-state.js';
 import { saveOtherAliases } from './names.js';
 import { localDays } from '../core/days.js';
 import { parseDeviceDay, parseDeviceSettings, syncRoot } from '../core/sync.js';
+import { visibleDays } from '../core/device-list.js';
+import { deviceChoices } from './device-list.js';
 import { sampleComputerDay } from '../core/sample.js';
 
 /** Read the other devices' files from the sync folder (docs/sync-and-bridge.md). Only reads; this
  * phone writes in client/sync.js. Nothing leaves the device. */
 
 /** `settings`: the other devices' settings files, which also say what each device is (a phone
- * without Screen Time data access shows up only there).
- * @typedef {{files:import('../core/sync.js').DeviceDay[],latest:import('../core/sync.js').DeviceDay[],settings:import('../core/sync.js').DeviceSettings[],invalid:number,pending:number,folderError:string,folder:boolean}} OtherDevices */
+ * without Screen Time data access shows up only there). `files` and `latest` leave out archived
+ * devices and deleted days (core/device-list.js); `seen` is each device's newest file regardless,
+ * for managing the list.
+ * @typedef {{files:import('../core/sync.js').DeviceDay[],latest:import('../core/sync.js').DeviceDay[],seen:import('../core/sync.js').DeviceDay[],settings:import('../core/sync.js').DeviceSettings[],invalid:number,pending:number,folderError:string,folder:boolean}} OtherDevices */
 
 /** @type {{readText:(uri:string)=>Promise<string>,download?:(uri:string)=>Promise<void>}|null} */
 const native = requireOptionalNativeModule(/** @type {string} */ ('ExportFolder'));
@@ -57,6 +61,7 @@ export async function readOtherDevices(dates, force = false) {
   const value = {
     files: [],
     latest: [],
+    seen: [],
     settings: [],
     invalid: 0,
     pending: 0,
@@ -69,6 +74,7 @@ export async function readOtherDevices(dates, force = false) {
     const now = Date.now();
     value.files = dates.flatMap((date) => localDays(date, 1).map((d) => sampleComputerDay(d, now)));
     value.latest = value.files.slice(-1);
+    value.seen = value.latest;
     // Sample mode also reads real day files from Documents/Sample sync when it exists, so QA can
     // add a device while the app runs (.argent/e2e/phone-live-reload-sample.yaml).
     root = new Directory(Paths.document, 'Sample sync');
@@ -142,6 +148,10 @@ export async function readOtherDevices(dates, force = false) {
     }
   }
   if (settingsDir) saveOtherAliases(settings);
+  const choices = deviceChoices();
+  value.seen = value.latest;
+  value.files = visibleDays(value.files, choices, state.deviceId);
+  value.latest = visibleDays(value.latest, choices, state.deviceId);
   if (!value.pending && !sampleMode) cache.set(key, { at: Date.now(), value });
   return value;
 }

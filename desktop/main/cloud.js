@@ -16,6 +16,7 @@ import {
   parseIndex,
   parseRecoveryKey,
   recoveryKey,
+  removeDeviceDays,
   removeOwn,
   renewing,
   runMirror,
@@ -259,6 +260,21 @@ export class Cloud {
       keys,
       cloudClient(fetchBytes, this.base, keys).files,
       await this.index(),
+    );
+    await writeAtomic(this.indexFile, JSON.stringify(index));
+  }
+
+  /** Delete another device's day files from the server and this Mac's mirror; the other devices
+   * drop theirs on their next pass. @param {string} id */
+  async removeDevice(id) {
+    if (!this.on) return;
+    const keys = await this.keys();
+    const index = await removeDeviceDays(
+      nodeCrypto,
+      keys,
+      cloudClient(fetchBytes, this.base, keys).files,
+      await this.index(),
+      id,
     );
     await writeAtomic(this.indexFile, JSON.stringify(index));
   }

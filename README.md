@@ -44,6 +44,7 @@ A free download with a hard paywall: there is no free tier. Without Pro the app 
 - `npm run format`, then `npm run check` (Prettier, `tsc` checkJs for the app and for the environment-free core, `scripts/verify-core.js`).
 - `npm run bundle` — Metro export for both platforms.
 - `npx expo prebuild`, then `npm run ios` / `npm run android`. `ios/` and `android/` are generated and not checked in.
+- Desktop app: build, run with test Pro (`--dev-pro`) and test profiles in `docs/development.md`.
 - Sample data for simulators: start Metro with `EXPO_PUBLIC_SAMPLE_DATA=1 npx expo start`. Every number is fictional and labelled; purchases are simulated; state lives in a separate database.
 
 ## Widget builds

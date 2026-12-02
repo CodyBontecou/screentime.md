@@ -1,3 +1,5 @@
+import { parseDeviceChoices } from './device-list.js';
+
 /** @typedef {'ios'|'android'|'macos'|'windows'|'linux'} DevicePlatform */
 /** @typedef {{id:string,name:string,platform:DevicePlatform,kind:'phone'|'computer'}} DeviceInfo */
 /** @typedef {{format:typeof deviceDayFormat,device:DeviceInfo,date:string,timezone:string,updatedAt:string,partial:boolean,records:import('./record.js').UsageRecord[]}} DeviceDay */
@@ -159,15 +161,24 @@ export function deviceSettingsPath(id) {
 /** What a device says about itself in its settings file. A phone without Screen Time data access
  * writes no day files, so this is the only way the other devices learn it is there.
  * @typedef {{info:DeviceInfo,model:string,viewOnly:boolean,seenAt:string}} DeviceAbout */
-/** @typedef {{device:string,updatedAt:string,aliases:Record<string,string>,times:Record<string,string>,about:DeviceAbout|null}} DeviceSettings */
+/** `devices`: what the user chose for each device on this one (core/device-list.js).
+ * @typedef {{device:string,updatedAt:string,aliases:Record<string,string>,times:Record<string,string>,about:DeviceAbout|null,devices:import('./device-list.js').DeviceChoices}} DeviceSettings */
 
 /** `times` (optional) holds when each name was set or cleared (ISO), so merging picks the newest
  * name per app even when an older device writes its file later. A cleared name is kept as "".
  * `about` (optional) describes the device: name, model, whether it is view only, last seen.
  * @param {string} deviceId @param {Record<string,string>} aliases @param {Date} now
  * @param {Record<string,string>} [times]
- * @param {{info:DeviceInfo,model?:string,viewOnly:boolean,seenAt:Date}|null} [about] */
-export function serializeDeviceSettings(deviceId, aliases, now, times = {}, about = null) {
+ * @param {{info:DeviceInfo,model?:string,viewOnly:boolean,seenAt:Date}|null} [about]
+ * @param {import('./device-list.js').DeviceChoices} [devices] nicknames, archive, deleted files */
+export function serializeDeviceSettings(
+  deviceId,
+  aliases,
+  now,
+  times = {},
+  about = null,
+  devices = {},
+) {
   return JSON.stringify({
     format: deviceSettingsFormat,
     device: deviceId,
@@ -184,6 +195,7 @@ export function serializeDeviceSettings(deviceId, aliases, now, times = {}, abou
           },
         }
       : {}),
+    ...(Object.keys(devices).length ? { devices } : {}),
   });
 }
 
@@ -213,6 +225,7 @@ export function parseDeviceSettings(text) {
     aliases,
     times,
     about: parseAbout(v.about, /** @type {string} */ (v.device)),
+    devices: parseDeviceChoices(v.devices),
   };
 }
 

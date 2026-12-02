@@ -20,6 +20,17 @@ import {
   productIds,
 } from '../core/plans.js';
 import { sampleRecords } from '../core/sample.js';
+import {
+  applyDeviceAction,
+  keepsDay,
+  managedDevices,
+  mergeDeviceChoices,
+  nicknames,
+  parseDeviceAction,
+  parseDeviceChoices,
+  visibleDays,
+} from '../core/device-list.js';
+import { parseDeviceSettings, serializeDeviceSettings } from '../core/sync.js';
 
 // Session reconstruction from Android activity events.
 /** @param {import('../core/usage-sessions.js').UsageEvent['kind']} kind @param {number} timeMs @param {string} [identifier] @param {string} [activity] */
@@ -927,4 +938,89 @@ console.log('core: names, categories, insights ok');
     'zero days are skipped',
   );
   console.log('core: overview slices and insights ok');
+}
+
+// Managing the device list: nicknames, archive and deleted files, merged across devices.
+{
+  /** @type {import('../core/sync.js').DeviceInfo} */
+  const mac = { id: 'mac-1', name: 'MacBook Pro', platform: 'macos', kind: 'computer' };
+  /** @type {import('../core/sync.js').DeviceInfo} */
+  const ipad = { id: 'ipad-2', name: 'iPad', platform: 'ios', kind: 'phone' };
+  const t = (/** @type {number} */ m) => new Date(Date.UTC(2026, 11, 2, 10, m));
+  const renamed = applyDeviceAction(undefined, mac, { type: 'rename', nickname: 'Work' }, t(0));
+  assert.equal(renamed.nickname, 'Work');
+  const cleared = applyDeviceAction(
+    renamed,
+    mac,
+    parseDeviceAction({ type: 'deleteFiles', today: '2026-12-31' }),
+    t(1),
+  );
+  assert.equal(cleared.clearedBefore, '2027-01-01', 'Files go through the end of today');
+  assert.equal(cleared.nickname, 'Work', 'Other choices stay');
+  assert.throws(() => parseDeviceAction({ type: 'rename', nickname: 'x'.repeat(61) }));
+  assert.throws(() => parseDeviceAction({ type: 'drop' }));
+
+  // Settings files carry the choices; the newest entry per device wins, whichever file.
+  const text = serializeDeviceSettings('phone-3', {}, t(2), {}, null, { 'mac-1': cleared });
+  const fromPhone = parseDeviceSettings(text)?.devices ?? {};
+  assert.deepEqual(fromPhone['mac-1'], cleared);
+  const fromIpad = parseDeviceChoices({
+    'mac-1': { nickname: 'Old', archived: true, clearedBefore: '', at: t(0).toISOString() },
+    'ipad-2': { nickname: '', archived: true, clearedBefore: 'bad', at: t(3).toISOString() },
+    'Bad Id': { at: t(3).toISOString() },
+  });
+  assert.equal(fromIpad['ipad-2']?.clearedBefore, '', 'Invalid dates are dropped');
+  assert.ok(!('Bad Id' in fromIpad));
+  const merged = mergeDeviceChoices([fromPhone, fromIpad]);
+  assert.equal(merged['mac-1']?.nickname, 'Work');
+  assert.equal(merged['mac-1']?.archived, false, 'The newer entry wins as a whole');
+  assert.deepEqual(merged['mac-1']?.info, mac);
+  assert.deepEqual(nicknames(merged), { 'mac-1': 'Work' });
+
+  // Readers skip deleted days and archived devices, never this device's own.
+  assert.equal(keepsDay(merged, 'mac-1', '2026-12-31'), false);
+  assert.equal(keepsDay(merged, 'mac-1', '2027-01-01'), true);
+  const day = (
+    /** @type {import('../core/sync.js').DeviceInfo} */ device,
+    /** @type {string} */ date,
+  ) => ({ device, date });
+  assert.deepEqual(
+    visibleDays(
+      [day(mac, '2026-12-30'), day(mac, '2027-01-02'), day(ipad, '2027-01-02')],
+      merged,
+      'phone-3',
+    ).map((d) => `${d.device.id} ${d.date}`),
+    ['mac-1 2027-01-02'],
+  );
+  assert.equal(visibleDays([day(ipad, '2027-01-02')], merged, 'ipad-2').length, 1);
+
+  // The list: a device whose files are gone stays while not archived; an archived one stays in
+  // the archive while it has files, and is gone once they are deleted too.
+  const list = managedDevices([{ info: ipad, files: true }], merged, 'phone-3');
+  assert.deepEqual(
+    list.active.map((d) => [d.label, d.files]),
+    [['Work', false]],
+  );
+  assert.deepEqual(
+    list.archived.map((d) => d.id),
+    ['ipad-2'],
+  );
+  const gone = mergeDeviceChoices([
+    merged,
+    {
+      'ipad-2': applyDeviceAction(
+        merged['ipad-2'],
+        ipad,
+        { type: 'delete', today: '2026-12-02' },
+        t(4),
+      ),
+    },
+  ]);
+  const after = managedDevices([{ info: ipad, files: false }], gone, 'phone-3');
+  assert.deepEqual(after.archived, []);
+  assert.deepEqual(
+    after.active.map((d) => d.id),
+    ['mac-1'],
+  );
+  console.log('core: device list ok');
 }

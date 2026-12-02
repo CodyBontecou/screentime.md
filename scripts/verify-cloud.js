@@ -17,6 +17,7 @@ import {
   parseRecoveryKey,
   pathOwner,
   recoveryKey,
+  removeDeviceDays,
   removeOwn,
   renewing,
   runMirror,
@@ -235,9 +236,22 @@ const rows = sqlite.prepare('select * from files').all();
 assert.ok(!JSON.stringify(rows).includes('mac-1'), 'No device id in the index');
 assert.ok(!JSON.stringify(rows).includes('2026-11-26'), 'No date in the index');
 
+// Another device deletes the Mac's day files (Devices › Delete files); its settings file stays,
+// a new device never gets the days, and the Mac doesn't upload them again unchanged.
+phone.index = await removeDeviceDays(c, phoneKeys, client.files, phone.index, 'mac-1');
+phone.files.delete('devices/mac-1/2026-11-26.json');
+assert.deepEqual(Object.keys(phone.index.pulled), ['settings/mac-1.json']);
+const ipad = device('ipad-3');
+await pass(ipad, keys);
+assert.deepEqual([...ipad.files.keys()].sort(), [
+  'devices/phone-2/2026-11-26.json',
+  'settings/mac-1.json',
+]);
+assert.equal((await pass(mac, keys)).pushed, 0);
+
 // Removing its files leaves tombstones; the other device drops its copies.
 mac.index = await removeOwn(c, keys, client.files, mac.index);
-assert.deepEqual(await pass(phone, phoneKeys), { pushed: 0, pulled: 0, removed: 2, failed: 0 });
+assert.deepEqual(await pass(phone, phoneKeys), { pushed: 0, pulled: 0, removed: 1, failed: 0 });
 assert.deepEqual([...phone.files.keys()], ['devices/phone-2/2026-11-26.json']);
 
 // Deleting the group removes everything it stored.

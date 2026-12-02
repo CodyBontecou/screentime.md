@@ -62,8 +62,8 @@ async function exists(file) {
 /** Writes exports and runs the schedule. */
 export class Exporter {
   /** `read` returns the day's files and the devices whose file is still downloading from
-   * iCloud; `aliases` the names the user gave apps on any device.
-   * @param {{settings:()=>DesktopSettings,update:(c:(s:DesktopSettings)=>void)=>Promise<DesktopSettings>,read:(date:string)=>Promise<{days:import('../shared/core/sync.js').DeviceDay[],pending:string[]}>,flush:(date:string)=>Promise<void>,notify:(title:string,body:string)=>void,aliases?:()=>Promise<Record<string,string>>,waitMs?:number}} options */
+   * iCloud; `aliases` the names the user gave apps on any device; `labels` device nicknames.
+   * @param {{settings:()=>DesktopSettings,update:(c:(s:DesktopSettings)=>void)=>Promise<DesktopSettings>,read:(date:string)=>Promise<{days:import('../shared/core/sync.js').DeviceDay[],pending:string[]}>,flush:(date:string)=>Promise<void>,notify:(title:string,body:string)=>void,aliases?:()=>Promise<Record<string,string>>,labels?:()=>Promise<Record<string,string>>,waitMs?:number}} options */
   constructor(options) {
     this.options = options;
     this.running = false;
@@ -79,6 +79,7 @@ export class Exporter {
       localHourSlots(days),
       withAliases(files, aliases),
       this.options.settings().sync.duplicates,
+      (await this.options.labels?.()) ?? {},
     );
     return { day, pending };
   }
