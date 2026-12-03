@@ -132,6 +132,16 @@ The Google service account needs the Play Developer API enabled in its Google Cl
 in Play Console › Users and permissions, access to the app with "View financial data, orders and
 cancellation survey responses". Until a store's secrets are set, purchases from it get 503.
 
+After that, `.github/workflows/deploy-cloud.yml` deploys the Worker on every push to main that
+touches `cloud/`, `core/` (the Worker imports `core/plans.js`) or the workflow, and from the
+Actions tab by hand. It runs `npm run check` (with `scripts/verify-cloud.js`), then
+`wrangler deploy`, then checks that `GET /v1/status` answers 200 and that `POST /v1/groups`
+without a purchase gets 402. It deploys code only: it leaves the Worker's secrets alone and does
+not apply `schema.sql`, so run a migration by hand (`wrangler d1 execute --remote`) before
+merging code that needs it. It uses the repo secrets `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID`; the token needs D1 and R2 access besides Workers Scripts and Routes.
+Don't deploy `cloud/` by hand from a branch: main is what runs.
+
 Local runs: `npx wrangler dev --var ALLOW_DEV_PROOF:1` in `cloud/` (apply `schema.sql` with
 `--local` first), then start the desktop app with `--cloud-base=http://127.0.0.1:8797 --dev-pro`
 (the phone: `EXPO_PUBLIC_DEV_PRO=1`). Those send the test proof, which only a server with

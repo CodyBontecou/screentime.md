@@ -1,0 +1,75 @@
+# Deploys cloud/ (the screentime.md Cloud Worker at sync.screentime.md) when it changes on main,
+# after the same checks as `npm run check` (which runs scripts/verify-cloud.js). The Worker
+# imports core/plans.js, so core/ changes deploy it too. Run it by hand from the Actions tab to
+# redeploy without a change.
+#
+# Only the code is deployed. The Worker's secrets (PURCHASE_SECRET, APPLE_*, GOOGLE_SERVICE_ACCOUNT)
+# are set on it already and are not touched here, schema changes in cloud/schema.sql are applied
+# by hand, and ALLOW_DEV_PROOF must never be set on this server.
+#
+# Needs two repo secrets (shared with deploy-website.yml):
+#   CLOUDFLARE_API_TOKEN   a token with "Workers Scripts: Edit", "Workers Routes: Edit" on the
+#                          screentime.md zone, "D1: Edit" and "Workers R2 Storage: Edit"
+#   CLOUDFLARE_ACCOUNT_ID  the account that owns the screentime-md-cloud worker
+name: deploy cloud
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - cloud/**
+      - core/**
+      - .github/workflows/deploy-cloud.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer push waits rather than cancelling one halfway.
+concurrency:
+  group: deploy-cloud
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy sync.screentime.md
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://sync.screentime.md
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - name: Deploy
+        working-directory: cloud
+        run: npx --yes wrangler@4.120.1 deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # The status route answers, and the real server turns away a new group without a purchase
+      # (a random group that does not exist, so nothing is written). A 201 here would mean the
+      # server accepts groups without Pro. Retries cover the few seconds a new version takes to
+      # reach every location.
+      - name: Smoke check
+        run: |
+          base=https://sync.screentime.md
+          rand() { node -p "require('node:crypto').randomBytes(32).toString('hex').slice(0, $1)"; }
+          expect() {
+            local want=$1; shift
+            local got=
+            for attempt in 1 2 3 4 5 6; do
+              got=$(curl -sS -o /dev/null -w '%{http_code}' "$@" || true)
+              [ "$got" = "$want" ] && { echo "ok $want: $*"; return 0; }
+              sleep 10
+            done
+            echo "::error::expected $want, got $got: $*"
+            return 1
+          }
+          expect 200 "$base/v1/status"
+          expect 402 -X POST "$base/v1/groups" -H 'content-type: application/json' \
+            --data "{\"group\":\"$(rand 26)\",\"token\":\"$(rand 52)\"}"
