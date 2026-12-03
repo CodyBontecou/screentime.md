@@ -19,7 +19,7 @@ import {
   SettingsStore,
 } from '../main/store.js';
 import { Tracker } from '../main/tracker.js';
-import { dashboardView, overviewView, periodView, sessionsView } from '../main/views.js';
+import { appView, dashboardView, overviewView, periodView, sessionsView } from '../main/views.js';
 import { Icons } from '../main/icons.js';
 import { localDays, localHourSlots, dateKey } from '../shared/core/days.js';
 import {
@@ -1220,6 +1220,158 @@ await test('day dashboard: hourly trend, change by the same hour, shares, breakd
   // The overview carries one dashboard per filter.
   const o = overviewView(c, 'mac', { slots: localHourSlots([/** @type {any} */ (d)]) });
   assert.deepEqual(Object.keys(o.dashboards), ['all', 'mac']);
+});
+
+await test('app view: one app across days and devices, its hours, sessions and neighbours', () => {
+  const days = localDays('2026-11-25', 3);
+  const slots = localHourSlots(days);
+  const start = (/** @type {number} */ i) => Date.parse(/** @type {string} */ (days[i]?.start));
+  /** @param {string} id @param {string} kind @param {string} platform */
+  const dev = (id, kind, platform) => ({ id, name: id, kind, platform });
+  /** One device's day: apps as [name, identifier, minutes, hour]. @param {string} key
+   * @param {string} kind @param {[string,string,number,number][]} apps */
+  const view = (key, kind, apps) => ({
+    key,
+    label: key,
+    device: dev(key, kind, kind === 'phone' ? 'ios' : 'macos'),
+    via: null,
+    duplicate: false,
+    minutes: apps.reduce((a, x) => a + x[2], 0),
+    granularity: 'hourly-aggregate',
+    apps: {
+      apps: apps.map(([name, identifier, minutes]) => ({
+        name,
+        identifier,
+        minutes,
+        category: 'Social',
+      })),
+      categories: [],
+      hours: Array.from({ length: 24 }, (_, hour) => {
+        const here = apps.filter((x) => x[3] === hour);
+        return {
+          hour,
+          minutes: here.length ? here.reduce((a, x) => a + x[2], 0) : 0,
+          apps: here.map(([name, identifier, minutes]) => ({
+            name,
+            identifier,
+            minutes,
+            category: 'Social',
+          })),
+        };
+      }),
+    },
+    sites: null,
+    sessions: [],
+    siteSessions: [],
+    updatedAt: '',
+    partial: false,
+  });
+  /** @param {number} i @param {any[]} devices */
+  const day = (i, devices) =>
+    /** @type {any} */ ({
+      date: days[i]?.date,
+      devices,
+      combinedMinutes: 0,
+      apps: [],
+      sites: [],
+      categories: [],
+      duplicates: [],
+      partial: false,
+    });
+  const c = [
+    day(0, [view('mac', 'computer', [['Chat', 'com.chat.mac', 30, 9]])]),
+    day(1, []),
+    day(2, [
+      view('mac', 'computer', [
+        ['Chat', 'com.chat.mac', 20, 10],
+        ['Code', 'com.code', 60, 11],
+      ]),
+      view('phone', 'phone', [['chat', 'com.chat.ios', 40, 21]]),
+    ]),
+  ];
+  /** @param {string} id @param {number} s @param {number} e */
+  const fs = (id, s, e) => ({
+    identifier: id,
+    name: id === 'com.chat.mac' ? 'Chat' : 'Code',
+    startMs: start(2) + s * M,
+    endMs: start(2) + e * M,
+    durationMs: (e - s) * M,
+    endReason: 'focus',
+    granularity: 'foreground-session',
+  });
+  const v = appView({
+    days: c,
+    previous: [day(0, [view('mac', 'computer', [['Chat', 'com.chat.mac', 45, 9]])]), day(1, [])],
+    slots,
+    app: { name: 'Chat', identifier: 'com.chat.mac' },
+    filter: 'all',
+    sessions: [
+      fs('com.code', 600, 610),
+      fs('com.chat.mac', 610, 620),
+      fs('com.code', 620, 640),
+      fs('com.chat.mac', 700, 702),
+    ],
+    aliases: {},
+    ownId: 'mac',
+    now: start(2) + 23 * H,
+  });
+  assert.equal(v.name, 'chat', 'named as the newest device reports it');
+  assert.deepEqual(v.identifiers, ['com.chat.mac', 'com.chat.ios'], 'same name, both devices');
+  assert.equal(v.category, 'Social');
+  assert.equal(v.today, true);
+  assert.equal(v.day.time, '1h 00m');
+  assert.equal(v.day.share, '50%');
+  assert.equal(v.day.rank, 1, 'Chat (60m on two devices) ties Code: both rank first');
+  assert.equal(v.total, '1h 30m');
+  assert.equal(v.average, '45m', 'the day without files is left out');
+  assert.equal(v.knownDays, 2);
+  assert.equal(v.usedDays, 2);
+  assert.equal(v.change, 100);
+  assert.equal(v.streak, 1, 'the unknown day breaks the streak');
+  assert.deepEqual(
+    v.trend.map((t) => [t.known, t.time]),
+    [
+      [true, '30m'],
+      [false, 'No data'],
+      [true, '1h 00m'],
+    ],
+  );
+  assert.deepEqual(
+    v.devices.map((d) => [d.label, d.time, d.pct, d.days]),
+    [
+      ['mac', '50m', '56%', 2],
+      ['phone', '40m', '44%', 1],
+    ],
+  );
+  assert.equal(v.hours[10]?.time, '20m');
+  assert.equal(v.hours[21]?.level, 1);
+  assert.equal(v.hours[11]?.time, '0m', "another app's hour is known, not this app's time");
+  assert.equal(v.sessions?.count, 2);
+  assert.equal(v.sessions?.longest?.time, '10m');
+  assert.deepEqual(
+    v.sessions?.from.map((n) => [n.name, n.count]),
+    [['Code', 1]],
+  );
+  assert.deepEqual(
+    v.sessions?.to.map((n) => [n.name, n.count]),
+    [['Code', 1]],
+    'the break before 11:40 is not a switch',
+  );
+  assert.ok(v.insights.some((i) => i.key === 'device'));
+  // Another device's filter has no exact sessions and only that device's time.
+  const phone = appView({
+    days: c,
+    previous: [],
+    slots,
+    app: { name: 'Chat', identifier: 'com.chat.mac' },
+    filter: 'phone',
+    sessions: [],
+    aliases: {},
+    ownId: 'mac',
+  });
+  assert.equal(phone.sessions, null);
+  assert.equal(phone.total, '40m');
+  assert.equal(phone.change, null);
 });
 
 if (failures) {

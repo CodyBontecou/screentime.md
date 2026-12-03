@@ -1,3 +1,4 @@
+import { appHistory, appSessions } from '../shared/core/app-detail.js';
 import { localDays } from '../shared/core/days.js';
 import { syncHealth } from '../shared/core/insights.js';
 import { displayName, unnamed } from '../shared/core/names.js';
@@ -474,5 +475,226 @@ export function sessionsView(sessions, aliases) {
         bar: longestMs ? Math.round((s.durationMs / longestMs) * 1000) / 1000 : 0,
         open: s.endReason === 'open',
       })),
+  };
+}
+
+const weekdayLong = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/** One app's detail page: the picked day, the period ending on it (7 or 30 days) against the
+ * period before, per-device totals, hours and weekdays, and this Mac's exact sessions that day.
+ * @param {{days:CombinedDay[],previous:CombinedDay[],slots:import('../shared/core/days.js').HourSlot[],app:{name:string,identifier?:string|null},filter:string,sessions:import('../shared/core/focus-sessions.js').FocusSession[],aliases:Record<string,string>,ownId:string,now?:number}} input */
+export function appView(input) {
+  const { app, filter } = input;
+  const h = appHistory(input.days, input.slots, app, filter);
+  const before = appHistory(input.previous, [], app, filter);
+  const last = h.days[h.days.length - 1];
+  const now = input.now ?? Date.now();
+  /** @param {number} ms */
+  const clock = (ms) =>
+    new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  /** @param {number} ms */
+  const length = (ms) =>
+    ms < 60000 ? `${Math.max(1, Math.round(ms / 1000))}s` : formatMinutes(ms / 60000);
+  /** @param {number} part @param {number} whole */
+  const pct = (part, whole) => (whole > 0 ? sharePct(part / whole) : '—');
+  const named = input.sessions
+    .filter((s) => s.name && s.identifier)
+    .map((s) => ({ ...s, name: displayName(s.identifier, s.name, input.aliases) }));
+  // Exact sessions belong to this Mac; another device's filter has none.
+  const s = filter === 'all' || filter === input.ownId ? appSessions(named, app) : null;
+  const dayStart = input.slots.filter((x) => x.date === last?.date)[0]?.start ?? 0;
+  const at = (/** @type {number} */ ms) => Math.max(0, Math.min(24, (ms - dayStart) / 3600000));
+  const maxDay = Math.max(0, ...h.days.map((d) => d.minutes));
+  const dayHours = last?.hours ?? Array(24).fill(null);
+  const maxHour = Math.max(0, ...dayHours.map((m) => m ?? 0));
+  const cells = h.heatmap.flat().filter((/** @type {number|null} */ m) => m !== null);
+  const hot = Math.max(0, ...cells);
+  const topWeekday = Math.max(0, ...h.weekdays.map((m) => m ?? 0));
+  const change = periodChange(h.totalMinutes, before.totalMinutes);
+  const devTotal = h.devices.reduce((a, d) => a + d.minutes, 0);
+  /** @type {import('../shared/core/overview.js').Insight[]} */
+  const insights = [];
+  if (h.usedDays)
+    insights.push({
+      key: 'days',
+      icon: 'calendar',
+      tone: 'neutral',
+      text: `Used on ${h.usedDays} of ${h.days.length} days`,
+    });
+  if (h.streak > 1)
+    insights.push({
+      key: 'streak',
+      icon: 'flame',
+      tone: 'neutral',
+      text: `${h.streak}-day streak`,
+    });
+  if (h.peakHour !== null)
+    insights.push({
+      key: 'peak',
+      icon: 'clock',
+      tone: 'neutral',
+      text: `Most used ${hourLabel(h.peakHour)}–${hourLabel((h.peakHour + 1) % 24)}`,
+    });
+  const bestDay = h.weekdays.reduce(
+    (/** @type {number} */ best, m, w) => (m !== null && m > (h.weekdays[best] ?? -1) ? w : best),
+    0,
+  );
+  if (input.days.length >= 14 && topWeekday > 0)
+    insights.push({
+      key: 'weekday',
+      icon: 'bars',
+      tone: 'neutral',
+      text: `Busiest on ${weekdayLong[bestDay]}s`,
+    });
+  if (change !== null && Math.abs(change) >= 0.05)
+    insights.push({
+      key: 'change',
+      icon: change > 0 ? 'trend-up' : 'trend-down',
+      tone: change > 0 ? 'negative' : 'positive',
+      text: `${Math.round(Math.abs(change) * 100)}% ${change > 0 ? 'more' : 'less'} than the ${input.previous.length} days before`,
+    });
+  if (h.devices.length > 1 && h.devices[0])
+    insights.push({
+      key: 'device',
+      icon: 'grid',
+      tone: 'neutral',
+      text: `${pct(h.devices[0].minutes, devTotal)} on ${h.devices[0].label}`,
+    });
+  if (s?.longest && s.longest.durationMs >= 60000)
+    insights.push({
+      key: 'longest',
+      icon: 'timer',
+      tone: 'neutral',
+      text: `Longest stretch ${length(s.longest.durationMs)} at ${clock(s.longest.startMs)}`,
+    });
+  const lengthMax = Math.max(0, ...(s?.lengths ?? []).map((b) => b.count));
+  return {
+    name: h.name,
+    identifier: h.identifiers[0] ?? app.identifier ?? '',
+    identifiers: h.identifiers,
+    category: h.category,
+    date: last?.date ?? '',
+    from: h.days[0]?.date ?? '',
+    count: h.days.length,
+    today: !!last && input.slots.some((x) => x.date === last.date && now < x.end),
+    day: {
+      known: !!last?.known,
+      time: formatMinutes(last?.minutes ?? 0),
+      share: last?.known ? pct(last.minutes, last.dayMinutes) : '—',
+      rank: last?.rank ?? null,
+      of: last?.dayMinutes ? formatMinutes(last.dayMinutes) : null,
+      vsAverage:
+        last?.known && h.averageMinutes > 0
+          ? Math.round(((last.minutes - h.averageMinutes) / h.averageMinutes) * 100)
+          : null,
+    },
+    total: formatMinutes(h.totalMinutes),
+    totalShare: pct(h.totalMinutes, h.screenMinutes),
+    average: formatMinutes(h.averageMinutes),
+    knownDays: h.knownDays,
+    usedDays: h.usedDays,
+    change: change === null ? null : Math.round(change * 100),
+    streak: h.streak,
+    longestStreak: h.longestStreak,
+    bestRank: h.bestRank,
+    busiest: h.busiest
+      ? {
+          date: h.busiest.date,
+          label: shortDate(h.busiest.date),
+          time: formatMinutes(h.busiest.minutes),
+        }
+      : null,
+    peakHour:
+      h.peakHour === null ? null : `${hourLabel(h.peakHour)}–${hourLabel((h.peakHour + 1) % 24)}`,
+    devices: h.devices.map((d) => ({
+      key: d.key,
+      label: d.label,
+      platform: platformLabel[d.platform] ?? d.platform,
+      time: formatMinutes(d.minutes),
+      share: devTotal ? Math.round((d.minutes / devTotal) * 1000) / 1000 : 0,
+      pct: pct(d.minutes, devTotal),
+      days: d.days,
+    })),
+    filters: [
+      ...new Map(
+        input.days.flatMap((d) =>
+          d.devices.filter((x) => !x.duplicate).map((x) => [x.key, { key: x.key, label: x.label }]),
+        ),
+      ).values(),
+    ],
+    trend: h.days.map((d) => ({
+      date: d.date,
+      label: shortDate(d.date),
+      weekday: new Date(`${d.date}T12:00:00`).getDay(),
+      known: d.known,
+      time: d.known ? formatMinutes(d.minutes) : 'No data',
+      share: d.known ? pct(d.minutes, d.dayMinutes) : null,
+      bar: maxDay ? Math.round((d.minutes / maxDay) * 1000) / 1000 : 0,
+      parts: d.perDevice.map((x) => ({
+        key: x.key,
+        label: x.label,
+        time: formatMinutes(x.minutes),
+        share: d.minutes ? Math.round((x.minutes / d.minutes) * 1000) / 1000 : 0,
+      })),
+    })),
+    averageBar: maxDay ? Math.round((h.averageMinutes / maxDay) * 1000) / 1000 : 0,
+    hours: dayHours.map((m, hour) => ({
+      hour,
+      minutes: m,
+      time: m === null ? null : formatMinutes(m),
+      level: m === null || !maxHour ? 0 : Math.round((m / maxHour) * 1000) / 1000,
+    })),
+    hourMax: formatMinutes(maxHour),
+    heatmap: h.heatmap.map((row) =>
+      row.map((m) =>
+        m === null
+          ? null
+          : { level: hot ? Math.round((m / hot) * 1000) / 1000 : 0, time: formatMinutes(m) },
+      ),
+    ),
+    heatmapMax: formatMinutes(hot),
+    weekdays: h.weekdays.map((m, weekday) => ({
+      weekday,
+      time: m === null ? null : formatMinutes(m),
+      bar: m === null || !topWeekday ? 0 : Math.round((m / topWeekday) * 1000) / 1000,
+    })),
+    insights,
+    sessions: s
+      ? {
+          count: s.count,
+          total: length(s.totalMs),
+          average: s.count ? length(s.averageMs) : '—',
+          longest: s.longest
+            ? { time: length(s.longest.durationMs), at: clock(s.longest.startMs) }
+            : null,
+          first: s.firstMs === null ? null : clock(s.firstMs),
+          last: s.lastMs === null ? null : clock(s.lastMs),
+          track: s.sessions.map((x) => ({
+            from: at(x.startMs),
+            to: at(x.endMs),
+            title: `${clock(x.startMs)} – ${x.endReason === 'open' ? 'now' : clock(x.endMs)} · ${length(x.durationMs)}`,
+          })),
+          list: s.sessions
+            .slice()
+            .reverse()
+            .map((x) => ({
+              start: clock(x.startMs),
+              end: x.endReason === 'open' ? 'now' : clock(x.endMs),
+              time: length(x.durationMs),
+              open: x.endReason === 'open',
+              bar: s.longest?.durationMs
+                ? Math.round((x.durationMs / s.longest.durationMs) * 1000) / 1000
+                : 0,
+            })),
+          from: s.from,
+          to: s.to,
+          lengths: s.lengths.map((b) => ({
+            label: b.label,
+            count: b.count,
+            time: length(b.totalMs),
+            bar: lengthMax ? Math.round((b.count / lengthMax) * 1000) / 1000 : 0,
+          })),
+        }
+      : null,
   };
 }
