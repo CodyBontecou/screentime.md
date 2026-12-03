@@ -76,6 +76,10 @@ await test('settings actions are validated', () => {
   assert.ok(s.export.state.enabledAt, 'turning the schedule on starts it from now');
   assert.throws(() => settingsChange({ type: 'schedule', patch: { minuteOfDay: 2000 } }));
   assert.throws(() => settingsChange({ type: 'exportFormat', format: 'exe', on: true }));
+  assert.equal(s.tracking.menuBar, true, 'the menu bar item is on by default');
+  settingsChange({ type: 'menuBar', on: false })(s);
+  assert.equal(s.tracking.menuBar, false);
+  assert.throws(() => settingsChange({ type: 'menuBar', on: 'no' }));
 });
 
 await test('first-run setup: new installs see it, existing settings skip it', async () => {

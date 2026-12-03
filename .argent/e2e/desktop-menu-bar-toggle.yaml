@@ -1,0 +1,45 @@
+# Desktop: the "Show in menu bar" switch in Tracking & privacy turns the menu bar item off (the app
+# keeps recording in the background with nothing on screen) and back on.
+#
+# Prerequisites: a fictional sample profile, made once with
+#     cd desktop && node scripts/prepare.js && node scripts/sample-folder.js /tmp/screentime-md-e2e/desktop-menu-bar
+#   Run: argent e2e run desktop-menu-bar-toggle --platform chromium
+# Side effects: none outside /tmp/screentime-md-e2e/desktop-menu-bar. The test ends with the switch
+#   back on, so the profile is left as it was and can be replayed without a reset.
+# Not covered: the menu bar item itself (macOS does not expose an Electron status item to the
+#   accessibility tree here) and the quiet start at login (needs a real login).
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: chromium
+steps:
+  - launch:
+      chromium:
+        path: ../../desktop
+        args:
+          - --data-dir=/tmp/screentime-md-e2e/desktop-menu-bar/data
+          - --dev-pro
+  - echo: App started on the sample profile; expect the Overview
+  - await:
+      visible: { id: nav-overview }
+      timeout: 20000
+  - await: { idle: true }
+  - echo: On Overview; open Tracking & privacy, expect the Show in menu bar switch
+  - tap:
+      id: nav-tracking
+  - await:
+      visible: { id: menu-bar-switch }
+      timeout: 10000
+  - await: { idle: true }
+  - assert:
+      text: { in: { id: menu-bar-note }, contains: pause and quit }
+  - echo: Turn Show in menu bar off; expect the background-recording note
+  - tap:
+      id: menu-bar-switch
+  - await:
+      text: { in: { id: menu-bar-note }, contains: Recording runs in the background }
+  - echo: Turn Show in menu bar back on; expect the menu bar note again
+  - tap:
+      id: menu-bar-switch
+  - await:
+      text: { in: { id: menu-bar-note }, contains: pause and quit }

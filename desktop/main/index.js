@@ -407,6 +407,7 @@ async function act(action) {
   const before = settings();
   const next = await store.update(change);
   if (next.tracking.startAtLogin !== before.tracking.startAtLogin) applyLoginItem();
+  if (next.tracking.menuBar !== before.tracking.menuBar) applyTray();
   if (next.tracking.pausedUntil !== before.tracking.pausedUntil) await tracker.poll();
   if (
     next.tracking.excludedApps.length !== before.tracking.excludedApps.length ||
@@ -417,6 +418,19 @@ async function act(action) {
   await refreshTray();
   notifyWindow();
   return stateView();
+}
+
+/** The menu bar item, when the user wants one. Without it the app records in the background
+ * with nothing on screen; opening screentime.md again shows the window. */
+function applyTray() {
+  if (settings().tracking.menuBar) {
+    if (tray) return;
+    tray = new Tray(nativeImage.createFromPath(trayIcon));
+    tray.on('click', () => void tray?.popUpContextMenu());
+  } else {
+    tray?.destroy();
+    tray = null;
+  }
 }
 
 function applyLoginItem() {
@@ -977,9 +991,14 @@ void app.whenReady().then(async () => {
   await bridge.listen();
   await purchases.start();
   applyLoginItem();
-  tray = new Tray(nativeImage.createFromPath(trayIcon));
-  tray.on('click', () => void tray?.popUpContextMenu());
-  createWindow();
+  applyTray();
+  // Opened at login after setup: record without opening the window or showing in the Dock.
+  const quiet =
+    process.platform === 'darwin' &&
+    settings().onboarded &&
+    app.getLoginItemSettings().wasOpenedAtLogin;
+  if (quiet) app.dock?.hide();
+  else createWindow();
   await minute();
   setInterval(() => void minute(), 60000);
 });

@@ -1275,7 +1275,8 @@ function trackingPage() {
         <div class="row"><span class="label"><span>Stop counting when idle</span><span class="small muted">No keyboard or mouse input</span></span>
           <select data-change="idle" aria-label="Idle after">${[1, 2, 5, 10].map((m) => `<option value="${m}" ${m === t.idleMinutes ? 'selected' : ''}>After ${m} minute${m === 1 ? '' : 's'}</option>`).join('')}</select></div>
         <div class="row"><span class="label"><span>Count video and calls while idle</span><span class="small muted">When an app keeps the display awake.</span></span>${sw('Count video and calls while idle', t.countMedia, 'count-media')}</div>
-        <div class="row"><span class="label"><span>Start at login</span><span class="small muted">Keeps tracking in the menu bar without opening the window.</span></span>${sw('Start at login', t.startAtLogin, 'login')}</div>
+        <div class="row"><span class="label"><span>Start at login</span><span class="small muted">Starts recording without opening the window.</span></span>${sw('Start at login', t.startAtLogin, 'login')}</div>
+        <div class="row"><span class="label"><span>Show in menu bar</span><span class="small muted" data-testid="menu-bar-note">${t.menuBar ? "Today's total, pause and quit." : 'Recording runs in the background. Open screentime.md again to see this window; quit with ⌘Q.'}</span></span>${sw('Show in menu bar', t.menuBar, 'menu-bar', 'data-testid="menu-bar-switch"')}</div>
       </section>
       <section class="card flush"><h2>Never track</h2>
         <div class="row"><span class="small muted">Time in these is recorded as “Excluded”, with no name. Private browser windows are never tracked.</span></div>
@@ -2053,6 +2054,8 @@ document.addEventListener('click', (event) => {
       return void act({ type: 'countMedia', on: !s.tracking.countMedia });
     case 'login':
       return void act({ type: 'startAtLogin', on: !s.tracking.startAtLogin });
+    case 'menu-bar':
+      return void act({ type: 'menuBar', on: !s.tracking.menuBar });
     case 'include-app':
       return void act({ type: 'includeApp', identifier: d.id });
     case 'include-domain':
