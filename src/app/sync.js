@@ -262,12 +262,18 @@ export default function SyncScreen() {
     setMessage(null);
     try {
       const r = await work();
-      setMessage({
-        tone: 'good',
-        text: syncState().viewOnly
-          ? `Read your other devices from ${r.folder}. ${copy.noOwnData}`
-          : `Wrote ${r.written} ${r.written === 1 ? 'day' : 'days'} to ${r.folder}.`,
-      });
+      const after = syncState();
+      // Leaving the cloud clears the folder: don't name one that is no longer chosen.
+      setMessage(
+        !after.folderId
+          ? null
+          : {
+              tone: 'good',
+              text: after.viewOnly
+                ? `Read your other devices from ${r.folder}. ${copy.noOwnData}`
+                : `Wrote ${r.written} ${r.written === 1 ? 'day' : 'days'} to ${r.folder}.`,
+            },
+      );
       void syncBackgroundTask().catch(() => {});
     } catch (error) {
       const text = error instanceof Error ? error.message : 'Sync failed.';
