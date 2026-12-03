@@ -76,7 +76,9 @@ export function writeText(target, text) {
   if (Platform.OS === 'android' && target.uri.startsWith('content://')) {
     const handle = target.open(FileMode.Truncate);
     try {
-      handle.writeBytes(new TextEncoder().encode(text));
+      // writeBytes is async since SDK 58: unawaited, `finally` closed the handle first and every
+      // file came out empty. The sync variant finishes before close.
+      handle.writeBytesSync(new TextEncoder().encode(text));
     } finally {
       handle.close();
     }

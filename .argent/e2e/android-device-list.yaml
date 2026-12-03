@@ -1,0 +1,107 @@
+# Android device list with a folder (SAF): another device in the sync folder is listed, renamed
+# (synced nickname), archived, restored, then deleted with its files ("Delete files and device").
+# Also covers reading other devices' files from a picked folder and writing this phone's files
+# there (both were broken on Android: empty files, unreadable others).
+#
+# Prerequisites: an Android phone with a Debug build of tech.isolated.screentime, Metro reachable
+#   (`adb reverse tcp:8081 tcp:8081`), onboarded with Usage Access, English locale, and
+#   Download/screentime-qa (a QA-only folder) chosen as the sync folder (Export > Sync with your
+#   computer > Choose sync folder). Before EACH run, plant a fresh fictional device in it:
+#     node .argent/e2e/scripts/qa-throwaway-device.mjs <tmp>/screentime-qa
+#     adb push <tmp>/screentime-qa/screentime.md/devices/. /sdcard/Download/screentime-qa/screentime.md/devices/
+#   and make sure it holds no other QA throwaway device (`adb shell ls` the devices folder).
+# Side effects: only in Download/screentime-qa and the app's own data. The run deletes the planted
+#   device's folder, writes this phone's day files and settings/<id>.json (with the choice) there.
+# Coordinate exceptions: none. The Export tab tap was recorded as a point (its label sits in an
+#   unlabelled child view); it is replayed through the tab's id.
+version: 2
+requires:
+  platform: android
+steps:
+  - echo: Launch with the QA folder chosen. Expect Today with the All devices switcher
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: tab-export }
+      timeout: 90000
+  - await:
+      visible: { id: view-all }
+      timeout: 20000
+  - await: { idle: true }
+
+  - echo: Export > Sync with your computer. Expect the planted device under Other devices
+  - tap: { id: tab-export }
+  - await:
+      visible: { id: sync-row }
+      timeout: 15000
+  - await: { idle: true }
+  - tap: { id: sync-row }
+  - await:
+      visible: { id: cloud-start }
+      timeout: 15000
+  - await: { idle: true }
+  - scroll-to:
+      target: { text: Tap a device to rename it }
+  - assert:
+      visible: { text: QA throwaway device }
+
+  - echo: Open it and rename it QA renamed; expect the nickname in the list
+  - tap: { text: QA throwaway device }
+  - await:
+      visible: { id: device-nickname }
+      timeout: 15000
+  - await: { idle: true }
+  - tap: { id: device-nickname }
+  - tool: keyboard
+    args:
+      text: QA renamed
+  - tool: keyboard
+    args:
+      key: enter
+  - await:
+      visible: { text: QA renamed }
+      timeout: 15000
+  - await: { idle: true }
+
+  - echo: Archive it; expect it to leave the list and show under Archived devices
+  - tap: { text: QA renamed }
+  - await:
+      visible: { id: device-archive }
+      timeout: 15000
+  - await: { idle: true }
+  - tap: { id: device-archive }
+  - await:
+      visible: { text: Hidden from your views }
+      timeout: 15000
+  - assert:
+      visible: { text: Waiting for your Mac }
+
+  - echo: Restore it from the archive; expect it back in Other devices
+  - tap: { text: QA renamed }
+  - await:
+      visible: { id: device-restore }
+      timeout: 15000
+  - await: { idle: true }
+  - tap: { id: device-restore }
+  - await:
+      hidden: { text: Hidden from your views }
+      timeout: 15000
+  - assert:
+      visible: { text: QA renamed }
+
+  - echo: Delete files and device, confirm; expect it gone from both lists
+  - tap: { text: QA renamed }
+  - await:
+      visible: { id: device-delete }
+      timeout: 15000
+  - await: { idle: true }
+  - tap: { id: device-delete }
+  - await:
+      visible: { id: device-confirm }
+      timeout: 10000
+  - tap: { id: device-confirm }
+  - await:
+      visible: { text: Waiting for your Mac }
+      timeout: 15000
+  - await: { idle: true }
+  - assert:
+      hidden: { text: QA renamed }

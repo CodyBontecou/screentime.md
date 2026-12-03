@@ -31,13 +31,14 @@ const fileUri = (dir, name) => `${dir.uri.replace(/\/$/, '')}/${encodeURICompone
 
 /** @param {Directory} dir @param {string} name */
 export async function readText(dir, name) {
-  // Android's picked folders are content:// document trees: a child's URI is its own document id,
-  // not the folder's URI plus its name, so take it from the listing.
-  const listed = dir.uri.startsWith('content://')
-    ? dir.list().find((i) => i instanceof File && i.name === name)
-    : null;
-  if (dir.uri.startsWith('content://') && !listed) throw new Error(`${name} is missing.`);
-  const uri = listed ? listed.uri : fileUri(dir, name);
+  // An Android document URI (SAF folder) is not a path: a child's URI can't be built by appending
+  // its name, so find the file in the listing.
+  if (dir.uri.startsWith('content://')) {
+    const file = dir.list().find((i) => i instanceof File && i.name === name);
+    if (!(file instanceof File)) throw new Error('File not found.');
+    return file.text();
+  }
+  const uri = fileUri(dir, name);
   if (native?.readText) return native.readText(uri);
   return new File(uri).text();
 }
