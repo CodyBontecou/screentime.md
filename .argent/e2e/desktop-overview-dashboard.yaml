@@ -5,22 +5,28 @@
 # Prerequisites: a fictional sample profile, then the desktop app started on it (the app's own
 #   tracker adds this Mac as a third device; nothing here asserts on it):
 #     cd desktop && node scripts/prepare.js && node scripts/sample-folder.js <dir>
-#     boot-device electronAppPath=desktop electronArgs=["--data-dir=<dir>/data"]
-#   The Overview must be open on Day (the app's start page).
+#     boot-device electronAppPath=desktop electronArgs=["--data-dir=<dir>/data","--dev-pro"]
+#   --dev-pro grants Pro (test-only, ignored in the MAS build); without it the hard paywall's
+#   unlock screen covers the app. The Overview must be open on Day (the app's start page).
+#   The test checks yesterday: the sample generator writes nothing for today before ~10:00.
 # Side effects: none outside <dir>. The app writes this Mac's sessions into <dir>/sync and its
 #   settings into <dir>/data. No real sync folder or data dir is touched.
 version: 2
 requires:
   platform: chromium
 executionPrerequisite: screentime.md desktop app running with
-  --data-dir=<dir>/data from desktop/scripts/sample-folder.js, Overview open on
-  Day
+  --data-dir=<dir>/data from desktop/scripts/sample-folder.js and --dev-pro,
+  Overview open on Day
 steps:
   - echo: 'Overview opens on Day: expect insights, stat tiles, hourly trend and
       distribution'
   - await:
       visible: { id: hourly-trend }
       timeout: 15000
+  - await: { idle: true }
+  - echo: Go to yesterday, a full sample day
+  - tap:
+      text: Previous day
   - await: { idle: true }
   - assert:
       visible: { id: insight-total }
