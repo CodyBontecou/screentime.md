@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import { requireOptionalNativeModule } from 'expo';
 import { record } from '../core/record.js';
 import { usageSessions } from '../core/usage-sessions.js';
+import { runningIntervals } from '../core/running-sessions.js';
 import { sampleRecords } from '../core/sample.js';
 import { sampleMode, sampleTwoPhones } from './env.js';
 
@@ -11,12 +12,15 @@ const native = /** @type {ScreenTimeModule|null} */ (
 );
 
 /** Record types this platform can read. iOS: hourly aggregates for apps and websites.
- * Android: daily app aggregates plus sessions rebuilt from activity events.
+ * Android: daily app aggregates plus sessions rebuilt from activity events, and running time
+ * (visible or with a foreground service) from the same events.
  * @returns {import('../core/record.js').UsageType[]} */
 export function supportedTypes() {
   if (sampleMode) return ['applications', 'websites'];
   if (!native) return [];
-  return Platform.OS === 'ios' ? ['applications', 'websites'] : ['applications', 'sessions'];
+  return Platform.OS === 'ios'
+    ? ['applications', 'websites']
+    : ['applications', 'sessions', 'running'];
 }
 
 /** Why this phone can't read its own usage, in the platform's words. */
@@ -93,6 +97,26 @@ export async function usagePage(query, token) {
       ],
     };
   }
+  if (query.type === 'running') {
+    if (!module.readEvents) throw new Error('Running time is Android only.');
+    const result = await module.readEvents(start, end);
+    const intervals = runningIntervals(result.events, start, Math.min(end, result.observedEndMs));
+    return {
+      records: intervals.slice(offset, offset + query.limit).map((interval) => {
+        const displayName = result.names?.[interval.identifier];
+        return record(
+          'running',
+          'native-usage',
+          displayName ? { ...interval, displayName } : interval,
+        );
+      }),
+      nextCursor: offset + query.limit < intervals.length ? String(offset + query.limit) : null,
+      capture: 'native-usage-running',
+      warnings: [
+        'Running time: an app counts while the screen is on and it is visible or runs a foreground service (music, navigation, calls). It is never added to screen time.',
+      ],
+    };
+  }
   const result = await module.read(start, end, query.type, offset, query.limit);
   return {
     records: result.records.map((r) => record(query.type, 'native-usage', r)),
@@ -155,9 +179,14 @@ async function readRangeNow(start, end, websites) {
     websites && supportedTypes().includes('websites')
       ? await readAll('websites', start, end)
       : { records: [], warnings: [] };
+  // Running time must never stop a read of screen time: without it the phone shows focus only.
+  const running = supportedTypes().includes('running')
+    ? await readAll('running', start, end).catch(() => ({ records: [], warnings: [] }))
+    : { records: [], warnings: [] };
   return {
     apps: apps.records,
     websites: web.records,
+    running: running.records,
     warnings: [...new Set([...apps.warnings, ...web.warnings])],
   };
 }

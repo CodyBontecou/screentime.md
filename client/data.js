@@ -8,7 +8,7 @@ import { whoAmI } from './own.js';
 import { prefs } from './prefs.js';
 import { sampleRecords } from '../core/sample.js';
 
-/** @typedef {{days:import('../core/days.js').Day[],apps:import('../core/summary.js').DaySummary[],websites:import('../core/summary.js').DaySummary[],warnings:string[],own:{name:string|null,ambiguous:boolean,candidates:string[]}}} Loaded */
+/** @typedef {{days:import('../core/days.js').Day[],apps:import('../core/summary.js').DaySummary[],websites:import('../core/summary.js').DaySummary[],running:import('../core/summary.js').DaySummary[],warnings:string[],own:{name:string|null,ambiguous:boolean,candidates:string[]}}} Loaded */
 
 /** @type {Map<string,{at:number,value:Loaded}>} */
 const cache = new Map();
@@ -39,6 +39,7 @@ export async function loadDays(last, count, force = false) {
         days,
         apps: [],
         websites: [],
+        running: [],
         warnings: [],
         own: { name: null, ambiguous: false, candidates: [] },
       };
@@ -52,6 +53,9 @@ export async function loadDays(last, count, force = false) {
       days,
       apps: days.map((d) => daySummary(d, slots, read.apps, s.devices, own.name)),
       websites: days.map((d) => daySummary(d, slots, read.websites, s.devices, own.name)),
+      running: days.map((d) =>
+        daySummary(d, slots, aliasRecords(raw.running, names), 'main', own.name),
+      ),
       warnings: read.warnings,
       own,
     };
@@ -77,6 +81,7 @@ export function sampleDay(date) {
     days,
     apps: days.map((d) => daySummary(d, slots, apps, s.devices, own)),
     websites: days.map((d) => daySummary(d, slots, websites, s.devices, own)),
+    running: [],
     warnings: ['Sample data: these records are fictional.'],
     own: { name: own, ambiguous: false, candidates: [] },
   };

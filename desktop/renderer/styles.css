@@ -233,6 +233,18 @@ h2 {
   font-size: 16px;
   font-weight: 600;
 }
+/* A card title with a small switch beside it (Top apps: Focused / Running). */
+h2:has(.seg) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+h2 .seg button {
+  height: 24px;
+  padding: 0 10px;
+  font-size: 12px;
+}
 
 .card {
   background: var(--surface);

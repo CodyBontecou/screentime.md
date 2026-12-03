@@ -226,7 +226,8 @@ async function flush(date) {
     ...b,
     sessions: clipToActive(b.sessions, appSessions),
   }));
-  await files.write(date, appSessions, siteSessions, date === dateKey(new Date()));
+  const running = await tracker.running(day, excludedApps());
+  await files.write(date, appSessions, siteSessions, running, date === dateKey(new Date()));
   await writeNames().catch((error) => console.error('names', error));
 }
 
@@ -870,6 +871,8 @@ function registerIpc() {
         name: tracker.front.name,
         timeMs: Date.now(),
       });
+    if (tracker.open)
+      await tracker.record({ kind: 'running', apps: tracker.open, timeMs: Date.now() });
     await flush(dateKey(new Date()));
     notifyWindow();
     return stateView();

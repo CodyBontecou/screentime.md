@@ -123,7 +123,7 @@ async function readDay(date) {
   if (!day) return [];
   const end = new Date(Math.min(Date.parse(day.end), Date.now())).toISOString();
   const data = await readRange(day.start, end, true);
-  return [...data.apps, ...data.websites];
+  return [...data.apps, ...data.websites, ...data.running];
 }
 
 export const chooseOwnMessage =

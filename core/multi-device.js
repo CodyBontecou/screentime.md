@@ -10,7 +10,7 @@ import { sorted } from './collections.js';
 /** @typedef {import('./summary.js').SeriesSummary} SeriesSummary */
 /** @typedef {import('./combined.js').CombinedDay} CombinedDay */
 /** @typedef {{key:string,identifier:string|null,name:string,minutes:number,detail:string,perDevice?:{label:string,minutes:number}[]}} ViewItem */
-/** @typedef {{minutes:number|null,pickups:number|null,notifications:number|null,hours:HourTotal[],apps:ViewItem[],sites:ViewItem[],categories:{name:string,minutes:number}[],unallocated:number,devices:{key:string,label:string,minutes:number,duplicate:boolean,updatedAt:string}[]}} UsageView */
+/** @typedef {{minutes:number|null,pickups:number|null,notifications:number|null,hours:HourTotal[],apps:ViewItem[],sites:ViewItem[],running:ViewItem[],categories:{name:string,minutes:number}[],unallocated:number,devices:{key:string,label:string,minutes:number,duplicate:boolean,updatedAt:string}[]}} UsageView */
 
 /** Give records the names the user chose (aliases win over the OS label). Websites keep their
  * domain. Identifiers never change.
@@ -68,8 +68,10 @@ export function resolveOwn(records, ownModel, chosen) {
   return { name: null, ambiguous: candidates.length > 1, candidates };
 }
 
-/** @param {SeriesSummary|null|undefined} apps @param {SeriesSummary|null|undefined} sites @returns {UsageView} */
-export function seriesView(apps, sites) {
+/** `running`: apps open while the device was in use, focused or not; never part of `minutes`.
+ * @param {SeriesSummary|null|undefined} apps @param {SeriesSummary|null|undefined} sites
+ * @param {SeriesSummary|null} [running] @returns {UsageView} */
+export function seriesView(apps, sites, running = null) {
   return {
     minutes: apps ? apps.minutes : null,
     pickups: apps?.pickups ?? null,
@@ -86,6 +88,13 @@ export function seriesView(apps, sites) {
       key: a.identifier,
       identifier: null,
       name: a.identifier,
+      minutes: a.minutes,
+      detail: a.category,
+    })),
+    running: (running?.apps ?? []).map((a) => ({
+      key: a.identifier,
+      identifier: a.identifier,
+      name: a.name,
       minutes: a.minutes,
       detail: a.category,
     })),
@@ -154,6 +163,7 @@ export function combinedView(c) {
     }),
     apps: items(c.apps, true),
     sites: items(c.sites, false),
+    running: items(c.running ?? [], true),
     categories: c.categories.map((x) => ({ name: x.name, minutes: x.minutes })),
     unallocated: counted.reduce((s, d) => s + (d.apps?.unallocated ?? 0), 0),
     devices: c.devices.map((d) => ({
@@ -169,7 +179,7 @@ export function combinedView(c) {
 /** One device out of a combined day. @param {CombinedDay} c @param {string} key */
 export function deviceView(c, key) {
   const d = c.devices.find((x) => x.key === key);
-  return seriesView(d?.apps ?? null, d?.sites ?? null);
+  return seriesView(d?.apps ?? null, d?.sites ?? null, d?.running ?? null);
 }
 
 const round = (/** @type {number} */ n) => Math.round(n * 10) / 10;

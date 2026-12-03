@@ -15,6 +15,16 @@ version: 2
 requires:
   platform: chromium
 steps:
+  # The runner boots the first launch before step 1, so the profile is reset under a running
+  # app; the second launch starts a fresh app on the fresh profile and closes the first one.
+  - launch:
+      chromium:
+        path: ../../desktop
+        args:
+          - --data-dir=/tmp/screentime-md-e2e/desktop-focus-write/data
+          - --notify-log=/tmp/screentime-md-e2e/desktop-focus-write/notify.log
+          # Pro (test-only switch): without it the hard paywall's unlock screen covers the app.
+          - --dev-pro
   - echo: 'Setup: fresh sample profile (idle after 24 h); fails at once if the screen is locked'
   - script:
       path: scripts/desktop-focus-write-setup.mjs

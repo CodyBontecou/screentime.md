@@ -9,7 +9,7 @@ import { parseDeviceChoices } from './device-list.js';
 export const deviceDayFormat = 'screentime.md.device-day.v1';
 export const syncRoot = 'screentime.md';
 const platforms = ['ios', 'android', 'macos', 'windows', 'linux'];
-const types = ['applications', 'websites', 'sessions'];
+const types = ['applications', 'websites', 'sessions', 'running'];
 const maxRecords = 200000;
 
 /** Lower-case id from a display name plus a random suffix chosen once per install.
@@ -124,9 +124,9 @@ export function parseDeviceDay(text) {
   };
 }
 
-/** Usage records for exact sessions (desktop apps or browser sites).
+/** Usage records for exact sessions (desktop apps, browser sites, or running apps).
  * @param {import('./focus-sessions.js').FocusSession[]} sessions
- * @param {{type:'sessions'|'websites',source:string,deviceName:string,browser?:string}} meta
+ * @param {{type:'sessions'|'websites'|'running',source:string,deviceName:string,browser?:string}} meta
  * @returns {import('./record.js').UsageRecord[]} */
 export function sessionRecords(sessions, meta) {
   return sessions.map((s) => ({

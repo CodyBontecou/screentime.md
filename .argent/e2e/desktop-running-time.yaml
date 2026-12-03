@@ -1,0 +1,76 @@
+# Desktop running time: an app kept open behind another one gets running time, not focus time,
+# and the Overview's Top apps card switches between Focused and Running.
+#
+# Prerequisites: this Mac's console session logged in and UNLOCKED (no monitor needed; set Lock
+#   Screen › Require password to Never on a headless host). The setup script fails at once when
+#   the screen is locked. No permission prompts: apps are opened with `open -a`.
+#   Run: argent e2e run desktop-running-time --platform chromium
+# Side effects: rewrites /tmp/screentime-md-e2e/desktop-running-time (fictional sample profile;
+#   idle detection set to 24 h, since scripted app switches are not input). Quits Calculator,
+#   opens it, brings Finder (and Calculator briefly) to the front, and quits Calculator at the
+#   end. Real front-app and open-app tracking is recorded only into that profile. No real sync
+#   folder or data dir is touched.
+# Note: on a headless host where no app ever comes to the front, this Mac records running time
+#   and no focus time; the checks hold either way.
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: chromium
+steps:
+  # The runner boots the first launch before step 1, so the profile is reset under a running
+  # app; the second launch starts a fresh app on the fresh profile and closes the first one.
+  - launch:
+      chromium:
+        path: ../../desktop
+        args:
+          - --data-dir=/tmp/screentime-md-e2e/desktop-running-time/data
+          - --notify-log=/tmp/screentime-md-e2e/desktop-running-time/notify.log
+          - --dev-pro
+  - echo: 'Setup: fresh sample profile (idle after 24 h), Calculator quit; fails at once if the
+      screen is locked'
+  - script:
+      path: scripts/desktop-running-time-setup.mjs
+      timeout: 120000
+  - launch:
+      chromium:
+        path: ../../desktop
+        args:
+          - --data-dir=/tmp/screentime-md-e2e/desktop-running-time/data
+          - --notify-log=/tmp/screentime-md-e2e/desktop-running-time/notify.log
+          - --dev-pro
+  - await:
+      visible: { id: nav-overview }
+      timeout: 20000
+  - await: { idle: true }
+  - echo: Open Calculator, keep Finder in front ~45 s; this Mac's day file must give it >= 45 s
+      running time, at least 30 s more than its focus time
+  - script:
+      path: scripts/desktop-running-time-check.mjs
+      timeout: 120000
+  - echo: "On Overview (today), Top apps on Focused: expect the sample's Sample Editor listed"
+  - scroll-to:
+      target: { id: metric-running }
+  - await:
+      visible: { text: Sample Editor, within: { id: top-apps } }
+  - echo: "Switch to Running: expect the Running title and this Mac's open apps (Finder)"
+  - tap:
+      id: metric-running
+  - await:
+      visible: { text: 'Running apps, every device' }
+  - scroll-to:
+      target: { text: Finder, within: { id: top-apps } }
+  - await:
+      visible: { text: Finder, within: { id: top-apps } }
+      timeout: 15000
+  - echo: 'Back to Focused: expect the Top apps title and Sample Editor again; the Running title
+      goes away'
+  - tap:
+      id: metric-focused
+  - await:
+      visible: { text: 'Top apps, every device' }
+  - await:
+      hidden: { text: 'Running apps, every device' }
+  - await:
+      visible: { text: Sample Editor, within: { id: top-apps } }
+  - script:
+      path: scripts/desktop-running-time-cleanup.mjs

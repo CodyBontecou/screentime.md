@@ -5,12 +5,22 @@ import { createInterface } from 'node:readline';
 import { EventEmitter } from 'node:events';
 import { dateKey } from '../shared/core/days.js';
 import { focusSessions } from '../shared/core/focus-sessions.js';
+import { runningSessions } from '../shared/core/running-sessions.js';
 import { readText, writeAtomic } from './store.js';
 
 /** @typedef {import('../shared/core/focus-sessions.js').FocusEvent} FocusEvent */
 /** @typedef {{getSystemIdleTime:()=>number,on:(event:any,listener:()=>void)=>unknown}} PowerMonitor */
 
 const idlePollMs = 5000;
+
+/** Some apps put invisible direction marks in their names (e.g. "\u200eWhatsApp").
+ * @param {unknown} name @param {string} identifier */
+function cleanName(name, identifier) {
+  const clean = String(name ?? identifier)
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+    .trim();
+  return clean || identifier;
+}
 
 /** Records "what is in front" events to one JSON-lines file per local day and rebuilds exact
  * sessions from them. A session crossing midnight is rebuilt from both days' events. */
@@ -34,6 +44,9 @@ export class Tracker extends EventEmitter {
     this.heartbeat = null;
     /** @type {{identifier:string,name:string}|null} */
     this.front = null;
+    /** Every app open now (the helper's last report), for running time.
+     * @type {{identifier:string,name:string}[]|null} */
+    this.open = null;
     this.stopped = false;
   }
 
@@ -92,15 +105,19 @@ export class Tracker extends EventEmitter {
     }
     const timeMs = Math.round(Number(m.timeMs) || this.now());
     if (m.kind === 'focus' && typeof m.identifier === 'string') {
-      // Some apps put invisible direction marks in their names (e.g. "\u200eWhatsApp").
-      const name = String(m.name ?? m.identifier)
-        .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
-        .trim();
-      this.front = { identifier: m.identifier, name: name || m.identifier };
+      this.front = { identifier: m.identifier, name: cleanName(m.name, m.identifier) };
       await this.record({ kind: 'focus', identifier: m.identifier, name: this.front.name, timeMs });
       this.emit('focus');
     } else if (m.kind === 'pause' || m.kind === 'resume') {
       await this.record({ kind: m.kind, reason: String(m.reason ?? ''), timeMs });
+    } else if (m.kind === 'running' && Array.isArray(m.apps)) {
+      /** @type {{identifier:string,name:string}[]} */
+      const apps = [];
+      for (const a of m.apps.slice(0, 500))
+        if (a && typeof a.identifier === 'string' && a.identifier && a.identifier.length <= 512)
+          apps.push({ identifier: a.identifier, name: cleanName(a.name, a.identifier) });
+      this.open = apps;
+      await this.record({ kind: 'running', apps, timeMs });
     } else if (m.kind === 'media') {
       this.media = m.active === true;
     }
@@ -187,6 +204,16 @@ export class Tracker extends EventEmitter {
     const previous = dateKey(new Date(start - 1));
     const events = [...(await this.events(previous)), ...(await this.events(day.date))];
     return focusSessions(events, start, end, { granularity: 'foreground-session', excluded });
+  }
+
+  /** How long each app was open while this Mac was in use, focused or not, for one local day.
+   * @param {{date:string,start:string,end:string}} day @param {Set<string>} excluded */
+  async running(day, excluded) {
+    const start = Date.parse(day.start),
+      end = Math.min(Date.parse(day.end), this.now());
+    const previous = dateKey(new Date(start - 1));
+    const events = [...(await this.events(previous)), ...(await this.events(day.date))];
+    return runningSessions(events, start, end, { excluded });
   }
 
   status() {
