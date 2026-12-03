@@ -300,6 +300,8 @@ const appleTx = {
     tx: { productId: productIds.lifetime, originalTransactionId: '5000', revocationDate: now },
   },
   6000: { tx: { productId: 'com.other.app.pro', originalTransactionId: '6000' } },
+  // Before the app is on the App Store, production answers 401 and the sandbox has the purchase.
+  8000: { tx: { productId: productIds.lifetime, originalTransactionId: '8000' }, sandbox: true },
 };
 /** @type {Record<string,{kind:'sub'|'product',body:Record<string,unknown>}>} */
 const playTokens = {
@@ -361,6 +363,7 @@ env.storeFetch = async (/** @type {string} */ url, /** @type {RequestInit} */ in
       'The App Store request is signed with the key',
     );
     const sandbox = u.hostname.includes('sandbox');
+    if (!sandbox && u.pathname.endsWith('/8000')) return reply({}, 401);
     const m = /^\/inApps\/v1\/(transactions|subscriptions)\/(\d+)$/.exec(u.pathname);
     const known = m ? appleTx[Number(m[2])] : undefined;
     if (!m || !known || !!known.sandbox !== sandbox) return reply({ errorCode: 4040010 }, 404);
@@ -455,6 +458,7 @@ assert.ok(
   storeCalls.some((u) => u.includes('sandbox') && u.endsWith('/4000')),
   'Sandbox fallback',
 );
+await (await freshGroup()).join(applePurchase('8000'));
 await assert.rejects((await freshGroup()).join(applePurchase('3000')), /subscription has ended/);
 await assert.rejects((await freshGroup()).join(applePurchase('5000')), /refunded/);
 await assert.rejects((await freshGroup()).join(applePurchase('6000')), /not screentime\.md Pro/);
@@ -485,7 +489,7 @@ for (const raw of ['1000', '2000', 'GPA.', 'token-'])
 assert.equal(
   sqlite.prepare('select count(distinct purchase) as n from groups where purchase != ?').get('dev')
     ?.n,
-  5,
+  6,
 );
 
 // Three groups per purchase; a renewed Google subscription (order id `..N`) is the same purchase.
