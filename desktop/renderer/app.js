@@ -9,12 +9,16 @@ const syncEl = /** @type {HTMLElement} */ (document.getElementById('sync-status'
 /** First-run setup (steps 1–5) and the unlock screen (step 6). `kind`: how this Mac joins the
  * iPhone; `writer`: which device writes the daily note.
  * @typedef {{active:boolean,step:number,kind:'folder'|'cloud'|'solo'|null,writer:'phone'|'mac'|null,restoring:boolean,pairStarted:boolean}} Setup */
-/** @type {{page:string,date:string,span:number,filter:string,period:Json,sessions:Json,sessionApp:string|null,sessionLimit:number,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],archived:Json[],deviceEdit:string|null,deviceConfirm:{id:string,type:'deleteFiles'|'delete'}|null,pairing:{code:string,expiresAt:number}|null,cloudLink:{code:string,expiresAt:number}|null,cloudRecovery:string|null,cloudConfirm:''|'leave'|'destroy',confirmDelete:boolean,recent:Json[],preview:Json[]|null,renaming:string|null,weekly:{title:string,body:string}|null,progress:Json[],setup:Setup}} */
+/** @type {{page:string,date:string,span:number,filter:string,app:{name:string,identifier:string}|null,appSpan:number,appData:Json,appBack:string|null,period:Json,sessions:Json,sessionApp:string|null,sessionLimit:number,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],archived:Json[],deviceEdit:string|null,deviceConfirm:{id:string,type:'deleteFiles'|'delete'}|null,pairing:{code:string,expiresAt:number}|null,cloudLink:{code:string,expiresAt:number}|null,cloudRecovery:string|null,cloudConfirm:''|'leave'|'destroy',confirmDelete:boolean,recent:Json[],preview:Json[]|null,renaming:string|null,weekly:{title:string,body:string}|null,progress:Json[],setup:Setup}} */
 const ui = {
   page: 'overview',
   date: today(),
   span: 1,
   filter: 'all',
+  app: null,
+  appSpan: 30,
+  appData: null,
+  appBack: null,
   period: null,
   sessions: null,
   sessionApp: null,
@@ -57,6 +61,12 @@ const appIcon = (id, name) => {
     src ? `<img src="${esc(src)}" alt="">` : esc((name.trim()[0] ?? '?').toUpperCase())
   }</span>`;
 };
+/** Attributes that make an app row open its detail page (click, or Enter/Space when focused).
+ * @param {string} name @param {string|null|undefined} id */
+const opensApp = (name, id) =>
+  name && name !== 'Other'
+    ? `data-act="open-app" data-name="${esc(name)}" data-id="${esc(id ?? '')}" role="link" tabindex="0" title="${esc(`Details for ${name}`)}"`
+    : '';
 function today() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -124,7 +134,7 @@ const barCard = (title, list, empty, id, icons = false) =>
       ? list
           .map(
             (t) =>
-              `<div class="list-item bar-item" data-testid="category-row" data-name="${esc(t.name)}">${icons ? appIcon(t.identifier, t.name) : ''}<span class="what"><span>${esc(t.name)}</span><span class="share"><i data-share="${t.bar}"></i></span>${
+              `<div class="list-item bar-item ${icons ? 'opens' : ''}" data-testid="category-row" data-name="${esc(t.name)}" ${icons ? opensApp(t.name, t.identifier) : ''}>${icons ? appIcon(t.identifier, t.name) : ''}<span class="what"><span>${esc(t.name)}</span><span class="share"><i data-share="${t.bar}"></i></span>${
                 t.chips?.length > 1
                   ? `<span class="chips">${t.chips.map((/** @type {string} */ c) => `<span class="chip">${esc(c)}</span>`).join('')}</span>`
                   : ''
@@ -255,13 +265,13 @@ function donut(slices, id) {
       const title = `<title>${esc(s.name)}: ${esc(s.time)} (${esc(s.pct)})</title>`;
       if (slices.length === 1)
         return `<circle class="slice s${s.slot}" cx="${c}" cy="${c}" r="${r}">${title}</circle>`;
-      return `<path class="slice s${s.slot}" data-name="${esc(s.name)}" d="M${pt(a0)} A${r},${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${pt(a1)}">${title}</path>`;
+      return `<path class="slice s${s.slot}" ${opensApp(s.name, s.identifier).replace(/ role="link" tabindex="0"/, '')} d="M${pt(a0)} A${r},${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${pt(a1)}">${title}</path>`;
     })
     .join('');
   return `<div class="donut-wrap" data-testid="${id}"><svg class="donut" viewBox="0 0 100 100" role="img" aria-label="Share of time by app">${arcs}</svg><div class="donut-legend">${slices
     .map(
       (/** @type {Json} */ s) =>
-        `<div class="legend-row" data-testid="slice-row"><i class="s${s.slot}"></i><span class="name" title="${esc(s.name)}">${esc(s.name)}</span><span class="num">${esc(s.time)}</span><span class="num muted pct">${esc(s.pct)}</span></div>`,
+        `<div class="legend-row ${s.slot === 'other' ? '' : 'opens'}" data-testid="slice-row" ${opensApp(s.name, s.identifier)}><i class="s${s.slot}"></i><span class="name" title="${esc(s.name)}">${esc(s.name)}</span><span class="num">${esc(s.time)}</span><span class="num muted pct">${esc(s.pct)}</span></div>`,
     )
     .join('')}</div></div>`;
 }
@@ -274,7 +284,7 @@ const breakdown = (rows, subtitle) =>
     <table><thead><tr><th class="rank">#</th><th>App</th><th class="r">Time</th>${rows[0].sessions === null ? '' : '<th class="r">Sessions</th>'}<th class="r">%</th></tr></thead><tbody>${rows
       .map(
         (/** @type {Json} */ a) =>
-          `<tr data-testid="breakdown-row"><td class="rank num muted">${a.rank}</td><td><span class="app-cell"><i class="swatch s${a.slot}"></i>${appIcon(a.identifier, a.name)}<span>${esc(a.name)}</span></span><span class="share thin"><i class="s${a.slot}" data-share="${a.share}"></i></span></td><td class="r num">${esc(a.time)}</td>${a.sessions === null ? '' : `<td class="r num muted">${a.sessions}</td>`}<td class="r num muted">${esc(a.pct)}</td></tr>`,
+          `<tr class="opens" data-testid="breakdown-row" ${opensApp(a.name, a.identifier)}><td class="rank num muted">${a.rank}</td><td><span class="app-cell"><i class="swatch s${a.slot}"></i>${appIcon(a.identifier, a.name)}<span>${esc(a.name)}</span></span><span class="share thin"><i class="s${a.slot}" data-share="${a.share}"></i></span></td><td class="r num">${esc(a.time)}</td>${a.sessions === null ? '' : `<td class="r num muted">${a.sessions}</td>`}<td class="r num muted">${esc(a.pct)}</td></tr>`,
       )
       .join('')}</tbody></table></details>`
     : '';
@@ -376,7 +386,7 @@ function overviewPage() {
         ? list
             .map(
               (t) =>
-                `<div class="list-item" data-testid="list-row" data-name="${esc(t.name)}">${icons ? appIcon(t.identifier, t.name) : ''}<span class="what"><span>${esc(t.name)} ${naming(t)}</span><span class="chips">${t.chips
+                `<div class="list-item ${icons ? 'opens' : ''}" data-testid="list-row" data-name="${esc(t.name)}" ${icons ? opensApp(t.name, t.identifier) : ''}>${icons ? appIcon(t.identifier, t.name) : ''}<span class="what"><span>${esc(t.name)} ${naming(t)}</span><span class="chips">${t.chips
                   .map((/** @type {string} */ c) => `<span class="chip">${esc(c)}</span>`)
                   .join('')}</span></span><span class="num">${esc(t.time)}</span></div>`,
             )
@@ -591,6 +601,188 @@ function periodPage() {
   </div>`;
 }
 
+// ---------- One app ----------
+
+/** Neighbour apps (came from / went to), each opening its own page. @param {Json[]} list @param {string} empty */
+const neighbours = (list, empty) =>
+  list.length
+    ? list
+        .map(
+          (/** @type {Json} */ n) =>
+            `<div class="list-item opens" data-testid="neighbour-row" ${opensApp(n.name, n.identifier)}>${appIcon(n.identifier, n.name)}<span class="what"><span>${esc(n.name)}</span></span><span class="num">${n.count}×</span></div>`,
+        )
+        .join('')
+    : `<p class="muted small">${empty}</p>`;
+
+function appPage() {
+  const a = ui.appData;
+  const back = `<button class="link back" data-act="app-back" data-testid="app-back">‹ Back</button>`;
+  if (!a) return `<div class="page">${back}<p class="muted">Loading…</p></div>`;
+  /** @type {Record<string,number>} */
+  const color = {};
+  a.filters.forEach((/** @type {Json} */ d, /** @type {number} */ i) => (color[d.key] = i % 4));
+  const dayWord = a.today ? 'Today' : shortDay(a.date);
+  const change =
+    a.change === null
+      ? ''
+      : `<span class="badge ${a.change > 0 ? 'up' : a.change < 0 ? 'down' : ''}" data-testid="app-change" title="Compared with the ${a.count} days before">${a.change > 0 ? '▲' : a.change < 0 ? '▼' : '='} ${Math.abs(a.change)}% vs previous ${a.count} days</span>`;
+  const vsAvg =
+    a.day.vsAverage === null || a.today
+      ? ''
+      : ` · ${a.day.vsAverage >= 0 ? '+' : '−'}${Math.abs(a.day.vsAverage)}% vs average`;
+  const tiles = `<div class="tiles" data-testid="app-tiles">
+    <div class="tile lead-tile"><div class="top"><span>${esc(dayWord)}</span><span>${a.day.rank ? `#${a.day.rank} app` : ''}</span></div><div class="big num" data-testid="app-day-time">${a.day.known ? esc(a.day.time) : 'No data'}</div><div class="small">${a.day.known ? `${esc(a.day.share)} of ${esc(a.day.of ?? '0m')}${esc(vsAvg)}` : 'No device files for this day.'}</div></div>
+    <div class="tile"><div class="top"><span>Daily average</span><span data-testid="app-period">${a.count} days</span></div><div class="big num">${esc(a.average)}</div><div class="small">Used on ${a.usedDays} of ${a.knownDays} day${a.knownDays === 1 ? '' : 's'} with data</div></div>
+    <div class="tile"><div class="top"><span>Total</span><span>${esc(a.totalShare)} of screen time</span></div><div class="big num" data-testid="app-total">${esc(a.total)}</div><div class="small">${change || 'Nothing to compare with yet.'}</div></div>
+    <div class="tile"><div class="top"><span>Streak</span><span>best ${a.longestStreak} day${a.longestStreak === 1 ? '' : 's'}</span></div><div class="big num">${a.streak} day${a.streak === 1 ? '' : 's'}</div><div class="small">${a.bestRank ? `Highest rank #${a.bestRank}` : 'Not used in this period'}${a.busiest ? ` · most ${esc(a.busiest.time)} on ${esc(a.busiest.label)}` : ''}</div></div>
+  </div>`;
+  const every = a.count > 7 ? 5 : 1;
+  const bars = a.trend
+    .map((/** @type {Json} */ d, /** @type {number} */ i) => {
+      const title = d.known
+        ? `${shortDay(d.date)}: ${d.time}${d.share ? ` (${d.share} of the day)` : ''}${d.parts.length > 1 ? ` · ${d.parts.map((/** @type {Json} */ x) => `${x.label} ${x.time}`).join(', ')}` : ''}`
+        : `${shortDay(d.date)}: no data`;
+      const label =
+        a.count <= 7
+          ? `${weekdayNames[d.weekday]}<br>${esc(d.label)}`
+          : (a.count - 1 - i) % every === 0
+            ? esc(d.label)
+            : '';
+      return `<button class="col ${d.date === a.date ? 'current' : ''}" data-act="app-day" data-date="${esc(d.date)}" title="${esc(title)}" aria-label="${esc(title)}" data-testid="app-trend-day"><span class="plot"><span class="bar ${d.known ? '' : 'unk'}" style="height:${d.known ? Math.max(d.bar * 100, d.bar ? 2 : 0) : 12}%">${d.parts
+        .slice()
+        // Same device order every day, so a device's colour sits at the same height.
+        .sort(
+          (/** @type {Json} */ p, /** @type {Json} */ q) =>
+            (color[p.key] ?? 0) - (color[q.key] ?? 0),
+        )
+        .map(
+          (/** @type {Json} */ x) =>
+            `<i class="dev${color[x.key] ?? 0}" style="flex:${x.share}"></i>`,
+        )
+        .join('')}</span></span><span class="lbl">${label}</span></button>`;
+    })
+    .join('');
+  const legend =
+    a.devices.length > 1
+      ? `<div class="legend">${a.devices.map((/** @type {Json} */ d) => `<span><i class="dev${color[d.key] ?? 0}"></i>${esc(d.label)}</span>`).join('')}<span><i class="avg"></i>Average</span></div>`
+      : `<div class="legend"><span><i class="avg"></i>Average ${esc(a.average)}</span><span><i class="unk"></i>No data</span></div>`;
+  const hoursAxis = Array.from({ length: 24 }, (_, h) =>
+    h % 3 === 0
+      ? `<span>${h % 12 === 0 ? 12 : h % 12}${h < 12 ? 'a' : 'p'}</span>`
+      : '<span></span>',
+  ).join('');
+  const heat = weekOrder
+    .map((w) => {
+      const row = a.heatmap[w];
+      return `<span class="wd">${weekdayNames[w]}</span>${row
+        .map((/** @type {Json} */ c, /** @type {number} */ h) => {
+          const at = `${weekdayNames[w]} ${h % 12 === 0 ? 12 : h % 12}${h < 12 ? 'a' : 'p'}`;
+          return c === null
+            ? `<i class="unk" title="${at}: no data"></i>`
+            : `<i style="opacity:${c.level ? 0.12 + c.level * 0.88 : 0.06}" title="${at}: ${esc(c.time)} average"></i>`;
+        })
+        .join('')}`;
+    })
+    .join('');
+  const x = a.sessions;
+  const sessions = x
+    ? `<section class="card" data-testid="app-sessions"><div class="head" style="align-items:baseline"><h2>Sessions on this Mac · ${esc(dayWord)}</h2><span class="small muted">${x.count ? `${x.count} session${x.count === 1 ? '' : 's'} · ${esc(x.total)} · first ${esc(x.first)}, last ${esc(x.last)}` : 'None this day'}</span></div>
+      ${
+        x.count
+          ? `<div class="tiles mini-tiles"><div class="tile"><div class="top"><span>Sessions</span></div><div class="big num">${x.count}</div></div><div class="tile"><div class="top"><span>Average</span></div><div class="big num">${esc(x.average)}</div></div><div class="tile"><div class="top"><span>Longest</span></div><div class="big num">${esc(x.longest?.time ?? '—')}</div><div class="small">${x.longest ? `at ${esc(x.longest.at)}` : ''}</div></div></div>
+      <div class="timeline"><div class="inner"><div class="tl-row"><span class="name">${esc(a.name)}</span><div class="track" role="img" aria-label="${esc(a.name)} sessions by time of day">${x.track
+        .map(
+          (/** @type {Json} */ t) =>
+            `<span data-from="${t.from}" data-to="${t.to}" title="${esc(t.title)}"></span>`,
+        )
+        .join(
+          '',
+        )}</div><span class="total num">${esc(x.total)}</span></div><div class="tl-row"><span></span><div class="axis mono"><span>12a</span><span>3a</span><span>6a</span><span>9a</span><span>12p</span><span>3p</span><span>6p</span><span>9p</span><span>12a</span></div><span></span></div></div></div>`
+          : '<p class="muted small">This Mac recorded no sessions of this app on this day.</p>'
+      }
+    </section>
+    ${
+      x.count
+        ? `<div class="grid top">
+      <section class="card" data-testid="app-from"><h2>Came from</h2>${neighbours(x.from, 'Opened after a break, not straight from another app.')}</section>
+      <section class="card" data-testid="app-to"><h2>Went to</h2>${neighbours(x.to, 'Left for a break, not straight to another app.')}</section>
+      <section class="card" data-testid="app-lengths"><h2>Session lengths</h2>${x.lengths
+        .map(
+          (/** @type {Json} */ b) =>
+            `<div class="list-item bar-item"><span class="what"><span>${esc(b.label)}</span><span class="share"><i data-share="${b.bar}"></i></span></span><span class="num">${b.count}${b.count ? ` <span class="muted small">· ${esc(b.time)}</span>` : ''}</span></div>`,
+        )
+        .join('')}</section>
+    </div>
+    <section class="card" data-testid="app-session-list"><h2>Every session</h2>${x.list
+      .slice(0, 100)
+      .map(
+        (/** @type {Json} */ s) =>
+          `<div class="list-item session"><span class="when mono">${esc(s.start)} – ${esc(s.end)}</span><span class="what"><span>${esc(s.time)}${s.open ? ' <span class="badge live">now</span>' : ''}</span><span class="share"><i data-share="${s.bar}"></i></span></span></div>`,
+      )
+      .join(
+        '',
+      )}${x.list.length > 100 ? `<p class="small muted">Showing the latest 100 of ${x.list.length}.</p>` : ''}</section>`
+        : ''
+    }`
+    : `<p class="note small">Exact sessions come from this Mac. Pick “All devices” or this Mac to see them.</p>`;
+  return `<div class="page app-page" data-testid="app-page">
+    ${back}
+    <div class="head">
+      <div class="app-title">${appIcon(a.identifier, a.name).replace('class="app-icon"', 'class="app-icon big"')}<div><div class="eyebrow">${esc(shortDay(a.from))} – ${esc(shortDay(a.date))}${a.category ? ` · ${esc(a.category)}` : ''}</div><h1 data-testid="app-name">${esc(a.name)}</h1>${a.identifier && a.identifier !== a.name ? `<div class="small muted mono" title="${esc(a.identifiers.join(', '))}">${esc(a.identifier)}${a.identifiers.length > 1 ? ` +${a.identifiers.length - 1}` : ''}</div>` : ''}</div></div>
+      <div style="display:contents">${deviceControls(a.filters)}<div class="seg" role="radiogroup" aria-label="Period">${[
+        [7, '7 days'],
+        [30, '30 days'],
+      ]
+        .map(
+          ([n, label]) =>
+            `<button role="radio" aria-checked="${ui.appSpan === n}" data-act="app-span" data-n="${n}" data-testid="app-span-${n}">${label}</button>`,
+        )
+        .join(
+          '',
+        )}</div><div class="seg"><button aria-label="Previous day" data-act="day" data-n="-1">‹</button><button data-act="day" data-n="0" aria-checked="${ui.date === today()}">Today</button><button aria-label="Next day" data-act="day" data-n="1" ${a.date >= today() ? 'disabled' : ''}>›</button></div></div>
+    </div>
+    ${tiles}
+    ${insightStrip(a.insights, 'app-insights')}
+    <section class="card" data-testid="app-trend">
+      <div class="head" style="align-items:baseline"><h2>Time per day</h2>${legend}</div>
+      <div class="trend-wrap"><div class="trend ${a.count > 7 ? 'dense' : ''}">${bars}</div><i class="avg-line" data-avg="${a.averageBar}" title="Average ${esc(a.average)}"></i></div>
+      <p class="small muted">Click a day to show it below. <button class="link" data-act="open-day" data-date="${esc(a.date)}">Open ${esc(dayWord.toLowerCase() === 'today' ? 'today' : shortDay(a.date))} in Overview</button></p>
+    </section>
+    <div class="grid top">
+      <div class="stack">
+      <section class="card" data-testid="app-hours"><div class="head" style="align-items:baseline"><h2>By hour · ${esc(dayWord)}</h2><div class="legend"><span><i></i>Observed</span><span><i class="unk"></i>No data</span></div></div>${
+        a.hours.some((/** @type {Json} */ h) => h.minutes)
+          ? areaChart(a.hours, a.hourMax)
+          : `<p class="empty">Not used ${a.today ? 'yet today' : 'on this day'}.</p>`
+      }</section>
+      <section class="card" data-testid="app-heatmap"><div class="head" style="align-items:baseline"><h2>When you use it</h2><div class="legend"><span>Average per hour, darkest ${esc(a.heatmapMax)}</span></div></div>
+        <div class="heatmap"><span></span>${hoursAxis}${heat}</div>
+        <p class="small muted">${a.peakHour ? `Most used ${esc(a.peakHour)} over the last ${a.count} days.` : 'No hourly data yet.'}</p>
+      </section>
+      </div>
+      <div class="stack">
+      <section class="card" data-testid="app-devices"><h2>By device</h2>${
+        a.devices.length
+          ? a.devices
+              .map(
+                (/** @type {Json} */ d) =>
+                  `<div class="list-item bar-item" data-testid="app-device-row"><span class="what"><span>${esc(d.label)} <span class="muted small">${esc(d.platform)} · ${d.days} day${d.days === 1 ? '' : 's'}</span></span><span class="share"><i class="dev${color[d.key] ?? 0}" data-share="${d.share}"></i></span></span><span class="num">${esc(d.time)} <span class="muted small">${esc(d.pct)}</span></span></div>`,
+              )
+              .join('')
+          : '<p class="muted small">Not used on any device in this period.</p>'
+      }</section>
+      <section class="card" data-testid="app-weekdays"><h2>Average by weekday</h2>${weekOrder
+        .map((w) => {
+          const d = a.weekdays[w];
+          return `<div class="list-item bar-item"><span class="what"><span>${weekdayNames[w]}</span><span class="share">${d.time ? `<i data-share="${d.bar}"></i>` : ''}</span></span><span class="num ${d.time ? '' : 'muted'}">${esc(d.time ?? 'No data')}</span></div>`;
+        })
+        .join('')}</section>
+      </div>
+    </div>
+    ${sessions}
+  </div>`;
+}
+
 // ---------- Sessions ----------
 
 function sessionsPage() {
@@ -651,7 +843,7 @@ function sessionsPage() {
           ? `<table><thead><tr><th>App</th><th>Sessions</th><th>Longest</th><th>Share</th><th>Time</th></tr></thead><tbody>${x.byApp
               .map(
                 (/** @type {Json} */ a) =>
-                  `<tr data-testid="app-breakdown-row"><td><span class="pair">${appIcon(a.identifier, a.name)}${esc(a.name)}</span><div class="share"><i data-share="${a.bar}"></i></div></td><td class="num">${a.count}</td><td class="num">${esc(a.longest)}</td><td class="num">${a.share}%</td><td class="num">${esc(a.time)}</td></tr>`,
+                  `<tr class="opens" data-testid="app-breakdown-row" ${opensApp(a.name, a.identifier)}><td><span class="pair">${appIcon(a.identifier, a.name)}${esc(a.name)}</span><div class="share"><i data-share="${a.bar}"></i></div></td><td class="num">${a.count}</td><td class="num">${esc(a.longest)}</td><td class="num">${a.share}%</td><td class="num">${esc(a.time)}</td></tr>`,
               )
               .join('')}</tbody></table>`
           : '<p class="muted small" style="padding:0 18px 16px">No sessions recorded for this day.</p>'
@@ -684,6 +876,8 @@ function placeBars() {
     el.style.width = `calc(${(Math.max(to - from, 0.02) / 24) * 100}% - ${gap * 2}px)`;
     if (el.dataset.level) el.style.opacity = String(0.25 + Number(el.dataset.level) * 0.6);
   }
+  for (const el of /** @type {NodeListOf<HTMLElement>} */ (main.querySelectorAll('i[data-avg]')))
+    el.style.bottom = `calc(${Number(el.dataset.avg)} * (100% - 2.4em - 6px) + 2.4em + 6px)`;
   for (const el of /** @type {NodeListOf<HTMLElement>} */ (main.querySelectorAll('i[data-share]')))
     el.style.width = `${Math.max(1, Number(el.dataset.share) * 100)}%`;
   for (const el of /** @type {NodeListOf<HTMLElement>} */ (main.querySelectorAll('.legend i.half')))
@@ -1524,6 +1718,8 @@ async function load() {
   if (ui.page === 'overview' && ui.span > 1)
     ui.period = await api.period(ui.date, ui.span, ui.filter);
   if (ui.page === 'sessions') ui.sessions = await api.sessions(ui.date);
+  if (ui.page === 'app' && ui.app)
+    ui.appData = await api.app(ui.app, ui.date, ui.appSpan, ui.filter);
   if (ui.page === 'export') ui.preview = await api.preview();
   if (ui.page === 'tracking') ui.recent = await api.recentApps();
   if (ui.page === 'nudges') ui.progress = await api.goalProgress();
@@ -1534,6 +1730,7 @@ function render() {
   const pages = /** @type {Record<string,()=>string>} */ ({
     overview: overviewPage,
     sessions: sessionsPage,
+    app: appPage,
     devices: devicesPage,
     export: exportPage,
     tracking: trackingPage,
@@ -1633,10 +1830,26 @@ document.addEventListener('click', (event) => {
   if (!el || el.hasAttribute('disabled')) return;
   const d = el.dataset;
   const s = ui.state;
+  // Typing in a row's rename form doesn't open the app.
+  if (d.act === 'open-app' && /** @type {HTMLElement} */ (event.target).closest('form, input'))
+    return;
   switch (d.act) {
+    case 'open-app': {
+      const params = new URLSearchParams({ name: d.name ?? '', id: d.id ?? '' });
+      location.hash = `app?${params}`;
+      return;
+    }
+    case 'app-back':
+      return ui.appBack ? history.back() : void (location.hash = 'overview');
+    case 'app-span':
+      ui.appSpan = Number(d.n) === 7 ? 7 : 30;
+      return void refresh();
+    case 'app-day':
+      ui.date = d.date ?? today();
+      return void refresh();
     case 'filter':
       ui.filter = d.key ?? 'all';
-      return ui.span > 1 ? void refresh() : render();
+      return ui.span > 1 || ui.page === 'app' ? void refresh() : render();
     case 'day': {
       const step = ui.page === 'overview' ? ui.span : 1;
       ui.date = d.n === '0' ? today() : shift(ui.date, Number(d.n) * step);
@@ -1650,6 +1863,7 @@ document.addEventListener('click', (event) => {
     case 'open-day':
       ui.span = 1;
       ui.date = d.date ?? today();
+      if (ui.page !== 'overview') return void (location.hash = 'overview');
       return void refresh();
     case 'session-app':
       ui.sessionApp = d.id || null;
@@ -1868,6 +2082,14 @@ document.addEventListener('click', (event) => {
   }
 });
 
+document.addEventListener('keydown', (event) => {
+  const el = /** @type {HTMLElement} */ (event.target);
+  if ((event.key === 'Enter' || event.key === ' ') && el.dataset?.act === 'open-app') {
+    event.preventDefault();
+    el.click();
+  }
+});
+
 document.addEventListener('change', (event) => {
   const el = /** @type {HTMLInputElement|HTMLSelectElement} */ (event.target);
   const kind = el.dataset?.change;
@@ -1930,13 +2152,29 @@ document.addEventListener('submit', (event) => {
   void act({ type: 'excludeDomain', domain: input.value }, 'Website excluded.');
 });
 
+/** Whether a page was shown before: an app page opened first has nothing to go back to. */
+let routed = false;
 function route() {
-  const page = location.hash.replace('#', '') || 'overview';
+  const [page = '', query = ''] = (location.hash.replace('#', '') || 'overview').split('?');
+  const from = ui.page;
+  if (page === 'app') {
+    const q = new URLSearchParams(query);
+    const name = q.get('name') ?? '';
+    const identifier = q.get('id') ?? '';
+    const same = ui.app && ui.app.name === name && ui.app.identifier === identifier;
+    if (!same) ui.appData = null;
+    // Back returns to the page the app was opened from (another app counts too).
+    if (from !== 'app' || !same) ui.appBack = routed ? from : null;
+    ui.app = name || identifier ? { name, identifier } : null;
+  }
   ui.page = ['overview', 'sessions', 'devices', 'export', 'tracking', 'nudges', 'pro'].includes(
     page,
   )
     ? page
-    : 'overview';
+    : page === 'app' && ui.app
+      ? 'app'
+      : 'overview';
+  routed = true;
   ui.preview = null;
   main.scrollTop = 0;
   void refresh();

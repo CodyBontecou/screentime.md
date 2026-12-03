@@ -1,0 +1,43 @@
+# App detail page on the phone: tapping an app in Today's Distribution legend opens that app's
+# page (name, the picked day, period tiles, per-day bars, hours, weekday grid, devices), the
+# 7 / 30 day picker changes the period, and Back returns to Today. Asserts structure and fixed
+# labels only, never usage values.
+#
+# Prerequisites: iOS simulator; a Debug build already onboarded (e.g. after
+#   onboarding-first-note); Metro started with EXPO_PUBLIC_SAMPLE_DATA=1, so the fictional
+#   "Sample iPhone" and "Sample MacBook" (id sample-macbook-0001) are shown and Safari is one of
+#   today's top apps on both.
+# Side effects: none (read-only views of sample data).
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: ios
+steps:
+  - launch: tech.isolated.screentime
+  - await: { visible: { id: tile-top-app }, timeout: 60000 }
+  - await: { idle: true }
+
+  - echo: Today shows the Distribution donut. Tap Safari in its legend; expect Safari's page
+  - scroll-to: { target: { id: today-distribution-app-com.apple.Safari } }
+  - tap: { id: today-distribution-app-com.apple.Safari }
+  - await: { visible: { id: app-day }, timeout: 20000 }
+  - await: { idle: true }
+  - assert: { text: { in: { id: app-name }, equals: Safari } }
+  - assert: { text: { in: { id: app-total }, contains: 'Total, 7 days' } }
+
+  - echo: On Safari's page (7 days). Pick 30 days; expect the total tile to cover 30 days
+  - tap: { id: segment-30 }
+  - await: { text: { in: { id: app-total }, contains: 'Total, 30 days' }, timeout: 30000 }
+  - await: { idle: true }
+
+  - echo: The page lists the app's time per device, the sample MacBook included
+  - scroll-to: { target: { id: app-device-sample-macbook-0001 } }
+  - assert: { visible: { id: app-device-sample-macbook-0001 } }
+
+  - echo: Back returns to Today
+  - scroll-to: { target: { id: app-back }, direction: up }
+  - await: { idle: true }
+  - tap: { id: app-back }
+  - await: { visible: { id: today-distribution-ring } }
+  - await: { idle: true }
+  - await: { hidden: { id: app-back } }

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { router } from 'expo-router';
 import { Card, color, mono, s, series, seriesOther } from './kit.js';
 import { formatMinutes, hourLabel } from '../../core/summary.js';
 import { donutArcs, sharePct } from '../../core/overview.js';
@@ -301,9 +302,15 @@ export function AreaTrend({ hours, selected, onSelect, height = 120 }) {
   );
 }
 
-/** App shares as a donut beside its legend (name, time, share).
- * @param {{slices:import('../../core/overview.js').Slice[],size?:number,testID?:string}} props */
-export function ShareDonut({ slices, size = 112, testID }) {
+/** Open an app's detail page (src/app/app-detail.js). @param {{name:string,identifier?:string|null}} app */
+export function openApp(app) {
+  router.push({ pathname: '/app-detail', params: { name: app.name, id: app.identifier ?? '' } });
+}
+
+/** App shares as a donut beside its legend (name, time, share). With `apps`, a legend row opens
+ * that app's page; otherwise it highlights its slice.
+ * @param {{slices:import('../../core/overview.js').Slice[],size?:number,testID?:string,apps?:boolean}} props */
+export function ShareDonut({ slices, size = 112, testID, apps = false }) {
   const [picked, setPicked] = useState(/** @type {string|null} */ (null));
   const stroke = size * 0.2;
   const r = (size - stroke) / 2;
@@ -363,8 +370,17 @@ export function ShareDonut({ slices, size = 112, testID }) {
         {slices.map((x) => (
           <Pressable
             key={x.name}
-            onPress={() => setPicked((p) => (p === x.name ? null : x.name))}
-            accessibilityRole="button"
+            onPress={() =>
+              apps && x.slot !== 'other'
+                ? openApp(x)
+                : setPicked((p) => (p === x.name ? null : x.name))
+            }
+            accessibilityRole={apps && x.slot !== 'other' ? 'link' : 'button'}
+            testID={
+              testID && apps && x.slot !== 'other'
+                ? `${testID}-app-${x.identifier ?? x.name}`
+                : undefined
+            }
             accessibilityLabel={`${x.name}, ${formatMinutes(x.minutes)}, ${sharePct(x.share)}`}
             style={{
               flexDirection: 'row',
@@ -390,7 +406,8 @@ export function ShareDonut({ slices, size = 112, testID }) {
 }
 
 /** Every app, ranked: #, name, time and share of the total, with a share bar. Collapsed to a
- * header until opened. @param {{items:{key:string,name:string,minutes:number}[],total:number|null,testID?:string}} props */
+ * header until opened; a row opens its app's page.
+ * @param {{items:{key:string,name:string,identifier?:string|null,minutes:number}[],total:number|null,testID?:string}} props */
 export function Breakdown({ items, total, testID }) {
   const [open, setOpen] = useState(false);
   const list = items.filter((a) => a.minutes >= 0.5);
@@ -431,10 +448,11 @@ export function Breakdown({ items, total, testID }) {
             const pct = (a.minutes / sum) * 100;
             const tone = i < series.length ? slotColor(i) : seriesOther;
             return (
-              <View
+              <Pressable
                 key={a.key}
+                onPress={() => openApp(a)}
+                accessibilityRole="link"
                 style={{ borderTopWidth: 1, borderTopColor: color.faint, paddingVertical: 7 }}
-                accessible
                 accessibilityLabel={`${i + 1}, ${a.name}, ${formatMinutes(a.minutes)}, ${pct.toFixed(1)}%`}
                 testID={`breakdown-row-${i + 1}`}
               >
@@ -474,7 +492,7 @@ export function Breakdown({ items, total, testID }) {
                     }}
                   />
                 </View>
-              </View>
+              </Pressable>
             );
           })}
         </View>

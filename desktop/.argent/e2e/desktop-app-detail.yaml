@@ -1,0 +1,39 @@
+# App detail page: clicking an app in the Overview's Distribution legend opens that app's page
+# (name, period tiles, per-day trend), the 7 / 30 day picker changes the period, and Back returns
+# to the Overview. Asserts structure and fixed labels only, never usage values.
+#
+# Prerequisites: a fictional sample profile at the data dir below, made from desktop/ with
+#   node scripts/prepare.js && node scripts/sample-folder.js <scratch>/st-app
+#   node -e "const f='<scratch>/st-app/data/settings.json',fs=require('fs');const s=JSON.parse(fs.readFileSync(f));s.onboarded=true;fs.writeFileSync(f,JSON.stringify(s))"
+# (30 days of a sample iPhone and MacBook; "Safari" is one of the sample apps on both).
+# Adjust the paths in `launch` to your scratch folder.
+#
+# Side effects: the app writes only inside that scratch data dir and its sample sync folder;
+# real front-app tracking is recorded there too. Notifications go to a log file.
+version: 2
+requires:
+  platform: chromium
+steps:
+  - launch:
+      chromium:
+        path: ../..
+        args:
+          - --data-dir=/private/tmp/claude-501/s/321180848706/scratchpad/st-app/data
+          - --dev-pro
+          - --notify-log=/private/tmp/claude-501/s/321180848706/scratchpad/st-app/notify.log
+  - await: { visible: { id: distribution }, timeout: 20000 }
+  - await: { idle: true }
+  - echo: Overview shows the Distribution donut. Click Safari in its legend; expect Safari's detail page
+  - tap: { text: Safari, within: { id: distribution } }
+  - await: { visible: { id: app-page }, timeout: 10000 }
+  - await: { idle: true }
+  - assert: { text: { in: { id: app-name }, equals: Safari } }
+  - assert: { text: { in: { id: app-period }, equals: 30 days } }
+  - echo: On Safari's page (30 days). Pick 7 days; expect the period label to read 7 days
+  - tap: { id: app-span-7 }
+  - await: { text: { in: { id: app-period }, equals: 7 days } }
+  - echo: Back returns to the Overview it was opened from
+  - tap: { id: app-back }
+  - await: { visible: { id: distribution } }
+  - await: { idle: true }
+  - await: { hidden: { id: app-page } }

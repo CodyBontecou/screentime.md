@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('screentime', {
   state: call('st:state'),
   overview: call('st:overview'),
   period: call('st:period'),
+  app: call('st:app'),
   sessions: call('st:sessions'),
   icons: call('st:icons'),
   deviceList: call('st:deviceList'),

@@ -168,7 +168,7 @@ export default function TrendsScreen() {
               <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
                 {kind === 'web' ? 'Distribution of websites' : 'Distribution this week'}
               </Text>
-              <ShareDonut slices={slices} testID="trends-distribution" />
+              <ShareDonut slices={slices} testID="trends-distribution" apps={kind === 'apps'} />
             </Card>
           )}
           {showPlaces && (

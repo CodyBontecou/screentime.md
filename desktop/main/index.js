@@ -38,7 +38,7 @@ import { Purchases } from './purchases.js';
 import { clipToActive, SiteStore } from './sites.js';
 import { defaultDesktopSettings, removeDir, SettingsStore } from './store.js';
 import { Tracker } from './tracker.js';
-import { freshness, overviewView, periodView, sessionsView } from './views.js';
+import { appView, freshness, overviewView, periodView, sessionsView } from './views.js';
 import { viewOnlyDevices } from '../shared/core/multi-device.js';
 import {
   applyDeviceAction,
@@ -582,6 +582,46 @@ function registerIpc() {
       for (const day of all) combined.push(await exporter.combined(day.date));
       const current = all.slice(n);
       return periodView(combined.slice(n), combined.slice(0, n), localHourSlots(current), f);
+    },
+  );
+  // One app over `count` days (7 or 30) ending on `date`, plus the span before for the change,
+  // and this Mac's sessions on `date`.
+  handle(
+    'st:app',
+    async (
+      /** @type {unknown} */ ref,
+      /** @type {unknown} */ date,
+      /** @type {unknown} */ count,
+      /** @type {unknown} */ filter,
+    ) => {
+      const r = /** @type {{name?:unknown,identifier?:unknown}} */ (ref ?? {});
+      const name = typeof r.name === 'string' ? r.name.slice(0, 200) : '';
+      const identifier =
+        typeof r.identifier === 'string' && r.identifier ? r.identifier.slice(0, 300) : null;
+      if (!name.trim() && !identifier) throw new Error('No app picked.');
+      const today = dateKey(new Date());
+      const d =
+        typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= today
+          ? date
+          : today;
+      const n = count === 7 ? 7 : 30;
+      const f = typeof filter === 'string' && filter.length <= 200 ? filter : 'all';
+      if (d === today) await flush(d);
+      const all = localDays(d, n * 2);
+      const combined = [];
+      for (const day of all) combined.push(await exporter.combined(day.date));
+      const current = all.slice(n);
+      const last = current[current.length - 1];
+      return appView({
+        days: combined.slice(n),
+        previous: combined.slice(0, n),
+        slots: localHourSlots(current),
+        app: { name: name || identifier || '', identifier },
+        filter: f,
+        sessions: last ? await tracker.sessions(last, excludedApps()) : [],
+        aliases: await aliases(),
+        ownId: settings().device.id,
+      });
     },
   );
   handle('st:icons', (/** @type {unknown} */ identifiers) => icons.get(identifiers));

@@ -67,6 +67,7 @@ export default function RootLayout() {
         <Stack.Screen name="nudges" />
         <Stack.Screen name="places" />
         <Stack.Screen name="place" />
+        <Stack.Screen name="app-detail" />
         <Stack.Screen name="places-privacy" options={{ presentation: 'modal' }} />
         <Stack.Screen name="paywall" options={{ presentation: 'modal' }} />
         <Stack.Screen name="lapsed" options={{ gestureEnabled: false }} />
