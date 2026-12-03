@@ -711,6 +711,7 @@ console.log('core: names, categories, insights ok');
     granularity: 'foreground-session',
     apps: null,
     sites: null,
+    running: null,
     sessions: [],
     siteSessions: [],
     updatedAt: '',
@@ -723,6 +724,7 @@ console.log('core: names, categories, insights ok');
     devices,
     combinedMinutes: devices.reduce((a, d) => a + d.minutes, 0),
     apps: [],
+    running: [],
     sites: [],
     categories: [],
     duplicates: [],
@@ -1293,4 +1295,119 @@ console.log('core: names, categories, insights ok');
   assert.equal(ins.find((i) => i.key === 'change')?.text, '200% more than the 3 days before');
   assert.deepEqual(appInsights(none, none, 7), []);
   console.log('core: app detail ok');
+}
+
+// Running time: apps open while the device is in use, focused or not. Never focus time.
+{
+  const { runningSessions, runningIntervals } = await import('../core/running-sessions.js');
+  const { focusSessions } = await import('../core/focus-sessions.js');
+  const M = 60000;
+  const app = (/** @type {string} */ id) => ({ identifier: id, name: id });
+  /** @type {import('../core/focus-sessions.js').FocusEvent[]} */
+  const events = [
+    { kind: 'resume', reason: 'start', timeMs: 0 },
+    { kind: 'running', apps: [app('Code'), app('Music')], timeMs: 0 },
+    { kind: 'focus', identifier: 'Code', name: 'Code', timeMs: 0 },
+    { kind: 'pause', reason: 'idle', timeMs: 30 * M },
+    { kind: 'running', apps: [app('Code'), app('Music')], timeMs: 35 * M },
+    { kind: 'resume', reason: 'active', timeMs: 40 * M },
+    { kind: 'running', apps: [app('Code')], timeMs: 50 * M },
+    { kind: 'pause', reason: 'quit', timeMs: 60 * M },
+    // Restarted: the old list of open apps is stale until the helper reports again.
+    { kind: 'resume', reason: 'start', timeMs: 70 * M },
+    { kind: 'running', apps: [app('Notes')], timeMs: 75 * M },
+  ];
+  const run = runningSessions(events, 0, 90 * M);
+  const total = (/** @type {string} */ id) =>
+    run.filter((s) => s.identifier === id).reduce((a, s) => a + s.durationMs, 0) / M;
+  assert.equal(total('Code'), 50, 'Code runs while in use, not while idle');
+  assert.equal(total('Music'), 40, 'Music runs unfocused until it quits');
+  assert.equal(total('Notes'), 15);
+  assert.ok(run.every((s) => s.granularity === 'running-session'));
+  assert.equal(runningSessions(events, 0, 90 * M, { excluded: new Set(['Music']) }).length, 3);
+  // A running event never resumes focus (the one at 35 falls inside the idle pause). After the
+  // restart focus reopens the last app in front, as it always has.
+  const focus = focusSessions(events, 0, 90 * M, { granularity: 'foreground-session' });
+  assert.equal(focus.reduce((a, s) => a + s.durationMs, 0) / M, 70);
+
+  /** @param {any} kind @param {number} t @param {string} [id] @param {string} [activity] */
+  const ev = (kind, t, id = 'music', activity = 'A') => ({
+    kind,
+    timeMs: t * M,
+    identifier: id,
+    activity,
+  });
+  const android = runningIntervals(
+    [
+      ev('resume', 0),
+      ev('service-start', 1, 'music', 'Player'),
+      ev('pause', 5),
+      ev('stop', 6),
+      ev('resume', 6, 'chat'),
+      ev('screen-off', 20, ''),
+      ev('screen-on', 30, ''),
+      ev('service-stop', 40, 'music', 'Player'),
+    ],
+    0,
+    60 * M,
+  );
+  const sum = (/** @type {string} */ id) =>
+    android.filter((s) => s.identifier === id).reduce((a, s) => a + s.durationMs, 0) / M;
+  assert.equal(
+    sum('music'),
+    30,
+    'Foreground service keeps an app running, not with the screen off',
+  );
+  assert.equal(sum('chat'), 14, 'Screen-off closes visible apps');
+
+  // combineDay keeps running time out of focus totals.
+  const { combineDay } = await import('../core/combined.js');
+  const day = /** @type {import('../core/days.js').Day} */ (localDays('2026-11-25', 1)[0]);
+  const at = Date.parse(day.start) + 9 * 3600000;
+  const rec = (/** @type {any} */ type, /** @type {string} */ id, /** @type {number} */ mins) =>
+    record(type, 'desktop-app', {
+      identifier: id,
+      displayName: id,
+      startMs: at,
+      endMs: at + mins * M,
+      durationMs: mins * M,
+      granularity: type === 'running' ? 'running-session' : 'foreground-session',
+    });
+  const mac = /** @type {import('../core/sync.js').DeviceDay} */ ({
+    format: 'screentime.md.device-day.v1',
+    device: { id: 'mac-1', name: 'Mac', platform: 'macos', kind: 'computer' },
+    date: day.date,
+    timezone: 'UTC',
+    updatedAt: '',
+    partial: false,
+    records: [
+      rec('sessions', 'Code', 30),
+      rec('running', 'Code', 45),
+      rec('running', 'Music', 120),
+    ],
+  });
+  const c = combineDay(day, localHourSlots([day]), [mac], 'computer');
+  assert.equal(c.combinedMinutes, 30);
+  assert.deepEqual(
+    c.apps.map((a) => a.name),
+    ['Code'],
+  );
+  assert.deepEqual(
+    c.running.map((a) => [a.name, a.minutes]),
+    [
+      ['Music', 120],
+      ['Code', 45],
+    ],
+  );
+  // A device with running time but no focus time this day is still listed, with 0 focus minutes.
+  const quiet = combineDay(
+    day,
+    localHourSlots([day]),
+    [{ ...mac, records: [rec('running', 'Music', 20)] }],
+    'computer',
+  );
+  assert.equal(quiet.devices.length, 1);
+  assert.equal(quiet.combinedMinutes, 0);
+  assert.equal(quiet.running[0]?.minutes, 20);
+  console.log('core: running time ok');
 }

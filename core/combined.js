@@ -5,11 +5,13 @@ import { sorted } from './collections.js';
 /** @typedef {import('./days.js').Day} Day */
 /** @typedef {import('./days.js').HourSlot} HourSlot */
 /** @typedef {'computer'|'phone'|'both'} DuplicateMode */
-/** @typedef {{key:string,label:string,device:import('./sync.js').DeviceInfo,via:string|null,duplicate:boolean,minutes:number,granularity:string,apps:import('./summary.js').SeriesSummary|null,sites:import('./summary.js').SeriesSummary|null,sessions:{startMs:number,endMs:number}[],siteSessions:{startMs:number,endMs:number,name:string}[],updatedAt:string,partial:boolean}} DeviceView */
+/** @typedef {{key:string,label:string,device:import('./sync.js').DeviceInfo,via:string|null,duplicate:boolean,minutes:number,granularity:string,apps:import('./summary.js').SeriesSummary|null,sites:import('./summary.js').SeriesSummary|null,running:import('./summary.js').SeriesSummary|null,sessions:{startMs:number,endMs:number}[],siteSessions:{startMs:number,endMs:number,name:string}[],updatedAt:string,partial:boolean}} DeviceView */
 /** @typedef {{name:string,identifier:string,minutes:number,perDevice:{label:string,minutes:number}[]}} CrossTotal */
-/** @typedef {{date:string,devices:DeviceView[],combinedMinutes:number,apps:CrossTotal[],sites:CrossTotal[],categories:CrossTotal[],duplicates:{phone:string,computer:string,dropped:'phone'|'computer'|null}[],partial:boolean}} CombinedDay */
+/** @typedef {{date:string,devices:DeviceView[],combinedMinutes:number,apps:CrossTotal[],sites:CrossTotal[],running:CrossTotal[],categories:CrossTotal[],duplicates:{phone:string,computer:string,dropped:'phone'|'computer'|null}[],partial:boolean}} CombinedDay */
 
-const exact = new Set(['foreground-session', 'tab-session']);
+const exact = new Set(['foreground-session', 'tab-session', 'running-session']);
+const isFocus = (/** @type {import('./record.js').UsageRecord} */ r) =>
+  r.type !== 'websites' && r.type !== 'running';
 const otherKind = /\b(mac|macbook|imac|ipad|mac mini|mac studio|mac pro)\b/i;
 const norm = (/** @type {string} */ s) => s.trim().toLowerCase();
 
@@ -125,12 +127,7 @@ export function combineDay(day, slots, files, mode, labels = {}) {
   for (const f of list) {
     if (droppedComputers.has(f.device.id)) continue;
     const records = splitExact(kept.get(f.device.id) ?? f.records, daySlots);
-    const apps = daySummary(
-      day,
-      daySlots,
-      records.filter((r) => r.type !== 'websites'),
-      'each',
-    ).series;
+    const apps = daySummary(day, daySlots, records.filter(isFocus), 'each').series;
     const sites = daySummary(
       day,
       daySlots,
@@ -163,8 +160,6 @@ export function combineDay(day, slots, files, mode, labels = {}) {
       (primaryName === undefined ? false : norm(s.device) === norm(primaryName ?? ''));
     const ownApps = apps.filter(own);
     const main = ownApps[0] ?? null;
-    // A device with no data for this day (e.g. before it was set up) isn't listed.
-    if (!main && !sites.some(own) && !apps.some((x) => !own(x))) continue;
     const sessions = f.records
       .filter((r) => r.type === 'sessions' && exact.has(String(native(r).granularity)))
       .map((r) => ({ startMs: Date.parse(r.start ?? ''), endMs: Date.parse(r.end ?? '') }));
@@ -175,6 +170,17 @@ export function combineDay(day, slots, files, mode, labels = {}) {
         endMs: Date.parse(r.end ?? ''),
         name: String(native(r).identifier ?? ''),
       }));
+    // Running time (apps open, focused or not) comes only from the device's own tracker, never
+    // from a phone's Screen Time copy of another device, and is never part of `minutes`.
+    const running =
+      daySummary(
+        day,
+        daySlots,
+        records.filter((r) => r.type === 'running'),
+        'main',
+      ).series[0] ?? null;
+    // A device with no data for this day (e.g. before it was set up) isn't listed.
+    if (!main && !running && !sites.some(own) && !apps.some((x) => !own(x))) continue;
     devices.push({
       key: f.device.id,
       label: labels[f.device.id] || f.device.name,
@@ -185,6 +191,7 @@ export function combineDay(day, slots, files, mode, labels = {}) {
       granularity: main?.granularity ?? 'none',
       apps: main,
       sites: sites.filter(own)[0] ?? null,
+      running,
       sessions,
       siteSessions,
       updatedAt: f.updatedAt,
@@ -204,6 +211,7 @@ export function combineDay(day, slots, files, mode, labels = {}) {
         granularity: other.granularity,
         apps: other,
         sites: null,
+        running: null,
         sessions: [],
         siteSessions: [],
         updatedAt: f.updatedAt,
@@ -240,6 +248,7 @@ export function combineDay(day, slots, files, mode, labels = {}) {
     combinedMinutes: combinedMinutes(devices),
     apps: cross((d) => d.apps?.apps ?? []),
     sites: cross((d) => d.sites?.apps ?? []),
+    running: cross((d) => d.running?.apps ?? []),
     // Categories come from app time only: on a computer, browsing is the browser's time and
     // its sites are already inside it.
     categories: cross((d) => d.apps?.categories ?? []),
@@ -282,6 +291,11 @@ export function combinedMarkdown(c, generatedAt) {
     if (d.apps?.pickups != null) lines.push(`- Pickups ${d.apps.pickups}`);
     if (d.apps && d.granularity === 'hourly-aggregate' && d.apps.unknownHours.length)
       lines.push(`- No records for hours: ${d.apps.unknownHours.join(', ')} (unknown, not zero)`);
+    const running = d.running?.apps.slice(0, 8) ?? [];
+    if (running.length)
+      lines.push(
+        `- Running (open while in use, focused or not): ${running.map((a) => `${a.name} ${formatMinutes(a.minutes)}`).join(' · ')}`,
+      );
     const sites = d.sites?.apps.slice(0, 5) ?? [];
     if (sites.length)
       lines.push(
@@ -322,6 +336,8 @@ export function combinedJson(c, generatedAt) {
         apps: d.apps?.apps ?? [],
         hours: d.apps?.hours ?? [],
         websites: d.sites?.apps ?? [],
+        // Open while the device was in use, focused or not; never part of `minutes`.
+        running: d.running?.apps ?? [],
       })),
       categories: c.categories.map((x) => ({ name: x.name, minutes: x.minutes })),
       duplicates: c.duplicates,
@@ -354,6 +370,17 @@ export function combinedCsv(c) {
           c.date,
           d.label,
           'website',
+          String(h.hour),
+          a.identifier,
+          a.name,
+          String(a.minutes),
+        ]);
+    for (const h of d.running?.hours ?? [])
+      for (const a of h.apps)
+        rows.push([
+          c.date,
+          d.label,
+          'running',
           String(h.hour),
           a.identifier,
           a.name,

@@ -121,12 +121,19 @@ export class DeviceFiles {
    * mirror it into the sync folder.
    * @param {string} date @param {import('../shared/core/focus-sessions.js').FocusSession[]} appSessions
    * @param {{browser:string,sessions:import('../shared/core/focus-sessions.js').FocusSession[]}[]} siteSessions
+   * @param {import('../shared/core/focus-sessions.js').FocusSession[]} running Apps open while
+   *   in use, focused or not (shared/core/running-sessions.js).
    * @param {boolean} partial */
-  async write(date, appSessions, siteSessions, partial) {
+  async write(date, appSessions, siteSessions, running, partial) {
     const device = this.options.device();
     const records = [
       ...sessionRecords(appSessions, {
         type: 'sessions',
+        source: 'desktop-app',
+        deviceName: device.name,
+      }),
+      ...sessionRecords(running, {
+        type: 'running',
         source: 'desktop-app',
         deviceName: device.name,
       }),

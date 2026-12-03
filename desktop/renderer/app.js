@@ -9,12 +9,14 @@ const syncEl = /** @type {HTMLElement} */ (document.getElementById('sync-status'
 /** First-run setup (steps 1–5) and the unlock screen (step 6). `kind`: how this Mac joins the
  * iPhone; `writer`: which device writes the daily note.
  * @typedef {{active:boolean,step:number,kind:'folder'|'cloud'|'solo'|null,writer:'phone'|'mac'|null,restoring:boolean,pairStarted:boolean}} Setup */
-/** @type {{page:string,date:string,span:number,filter:string,app:{name:string,identifier:string}|null,appSpan:number,appData:Json,appBack:string|null,period:Json,sessions:Json,sessionApp:string|null,sessionLimit:number,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],archived:Json[],deviceEdit:string|null,deviceConfirm:{id:string,type:'deleteFiles'|'delete'}|null,pairing:{code:string,expiresAt:number}|null,cloudLink:{code:string,expiresAt:number}|null,cloudRecovery:string|null,cloudConfirm:''|'leave'|'destroy',confirmDelete:boolean,recent:Json[],preview:Json[]|null,renaming:string|null,weekly:{title:string,body:string}|null,progress:Json[],setup:Setup}} */
+/** @type {{page:string,date:string,span:number,filter:string,metric:'focused'|'running',app:{name:string,identifier:string}|null,appSpan:number,appData:Json,appBack:string|null,period:Json,sessions:Json,sessionApp:string|null,sessionLimit:number,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],archived:Json[],deviceEdit:string|null,deviceConfirm:{id:string,type:'deleteFiles'|'delete'}|null,pairing:{code:string,expiresAt:number}|null,cloudLink:{code:string,expiresAt:number}|null,cloudRecovery:string|null,cloudConfirm:''|'leave'|'destroy',confirmDelete:boolean,recent:Json[],preview:Json[]|null,renaming:string|null,weekly:{title:string,body:string}|null,progress:Json[],setup:Setup}} */
 const ui = {
   page: 'overview',
   date: today(),
   span: 1,
   filter: 'all',
+  /** Top apps by time in front ('focused') or time open ('running'). @type {'focused'|'running'} */
+  metric: 'focused',
   app: null,
   appSpan: 30,
   appData: null,
@@ -474,9 +476,33 @@ function overviewPage() {
       }
     </section>
     <div class="grid">${listCard(
-      picked ? `Top apps · ${esc(picked.label)}` : 'Top apps, every device',
-      picked ? picked.topApps : o.apps,
-      'No apps recorded.',
+      `${
+        ui.metric === 'running'
+          ? picked
+            ? `Running apps · ${esc(picked.label)}`
+            : 'Running apps, every device'
+          : picked
+            ? `Top apps · ${esc(picked.label)}`
+            : 'Top apps, every device'
+      }<span class="seg" role="radiogroup" aria-label="Count apps by">${[
+        ['focused', 'Focused', 'In front'],
+        ['running', 'Running', 'Open, focused or not, while the device was in use'],
+      ]
+        .map(
+          ([k, label, hint]) =>
+            `<button role="radio" aria-checked="${ui.metric === k}" data-act="metric" data-key="${k}" data-testid="metric-${k}" title="${hint}">${label}</button>`,
+        )
+        .join('')}</span>`,
+      ui.metric === 'running'
+        ? picked
+          ? (picked.topRunning ?? [])
+          : (o.running ?? [])
+        : picked
+          ? picked.topApps
+          : o.apps,
+      ui.metric === 'running'
+        ? 'No running time yet. It is recorded on Macs and Android phones from this version on.'
+        : 'No apps recorded.',
       'top-apps',
       true,
     )}${listCard(
@@ -1847,6 +1873,9 @@ document.addEventListener('click', (event) => {
     case 'app-day':
       ui.date = d.date ?? today();
       return void refresh();
+    case 'metric':
+      ui.metric = d.key === 'running' ? 'running' : 'focused';
+      return render();
     case 'filter':
       ui.filter = d.key ?? 'all';
       return ui.span > 1 || ui.page === 'app' ? void refresh() : render();

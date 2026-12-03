@@ -428,12 +428,15 @@ await test('device files: write, read other devices, export combined and split',
     date,
     [session('Code', 9, 90, 'foreground-session')],
     [{ browser: 'chrome', sessions: [session('github.com', 9, 20, 'tab-session')] }],
+    // Running time: Music open (not focused) for three hours. Never focus time.
+    [session('Music', 8, 180, 'running-session')],
     false,
   );
   const written = JSON.parse(
     await readFile(join(sync, 'screentime.md', 'devices', 'macbook-1', `${date}.json`), 'utf8'),
   );
-  assert.equal(written.records.length, 2);
+  assert.equal(written.records.length, 3);
+  assert.equal(written.records.filter((/** @type {any} */ r) => r.type === 'running').length, 1);
   // A phone and a stray file from another device id.
   const phone = {
     id: 'iphone-1',
@@ -491,6 +494,8 @@ await test('device files: write, read other devices, export combined and split',
   const view = overviewView(c, 'macbook-1');
   assert.equal(view.devices.find((d) => d.own)?.sites.length, 1);
   assert.equal(view.combined, '1h 50m');
+  assert.equal(view.running[0]?.name, 'Music');
+  assert.ok(!view.apps.some((/** @type {any} */ a) => a.name === 'Music'));
 
   // Free: one Markdown export.
   let runs = await exporter.run([{ date, partial: false, reason: 'manual' }], false);
@@ -498,6 +503,7 @@ await test('device files: write, read other devices, export combined and split',
   const note = await readFile(join(out, 'Screen Time', `${date}.md`), 'utf8');
   assert.match(note, /combined_device_minutes: 110/);
   assert.match(note, /## MacBook Pro · 1h 30m \(exact sessions\)/);
+  assert.match(note, /- Running \(open while in use, focused or not\): Music 3h/);
   await assert.rejects(
     exporter.run([{ date, partial: false, reason: 'manual' }], false),
     /Needs Pro/,
@@ -531,7 +537,7 @@ await test('device files: write, read other devices, export combined and split',
     'liar',
   ]);
   // An older day this Mac never tracked doesn't get an empty file.
-  assert.equal(await files.write('2026-01-01', [], [], false), null);
+  assert.equal(await files.write('2026-01-01', [], [], [], false), null);
 });
 
 await test('schedule runs only on the chosen device', async () => {
@@ -669,7 +675,7 @@ await test('folder problems are reported, and a missing folder is not recreated'
     folder: () => ({ path: gone, bookmark: null }),
     timezone: 'UTC',
   });
-  await files.write('2026-03-02', [], [], true);
+  await files.write('2026-03-02', [], [], [], true);
   assert.equal(files.health.state, 'missing');
   await assert.rejects(readdir(gone), /ENOENT/);
   assert.equal((await files.readStatus('2026-03-02')).days.length, 1, 'this Mac still shows');
@@ -936,6 +942,7 @@ await test('goal alerts fire once per day and the sent keys persist', async () =
       combinedMinutes: total,
       apps: [],
       sites: [],
+      running: [],
       duplicates: [],
       partial: true,
       categories: [{ name: 'Social', identifier: '', minutes: social, perDevice: [] }],
@@ -1130,6 +1137,7 @@ await test('day dashboard: hourly trend, change by the same hour, shares, breakd
       combinedMinutes: total,
       apps: list.map((a) => ({ ...a, perDevice: [] })),
       sites: [],
+      running: [],
       categories: [],
       duplicates: [],
       partial: false,
@@ -1143,6 +1151,7 @@ await test('day dashboard: hourly trend, change by the same hour, shares, breakd
           granularity: 'foreground-session',
           apps: { apps: list, hours: [], categories: [] },
           sites: null,
+          running: null,
           siteSessions: [],
           via: null,
           updatedAt: '',

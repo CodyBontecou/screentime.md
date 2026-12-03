@@ -1,7 +1,18 @@
 import { useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { Banner, Button, Card, Screen, Stat, Title, color, mono, s } from '../../ui/kit.js';
+import {
+  Banner,
+  Button,
+  Card,
+  Screen,
+  Segmented,
+  Stat,
+  Title,
+  color,
+  mono,
+  s,
+} from '../../ui/kit.js';
 import {
   AreaTrend,
   Breakdown,
@@ -61,6 +72,8 @@ export default function TodayScreen() {
   const multi = sampleMode || !!sync.folderId;
   const combined = useCombined(date, 7, multi);
   const [picked, setPicked] = useState(/** @type {number|null} */ (null));
+  /** Top apps by time in front, or by time open (focused or not). */
+  const [metric, setMetric] = useState(/** @type {'focused'|'running'} */ ('focused'));
   const series = data?.apps.at(-1)?.series ?? [];
   const main = series[0];
   const phoneLabel = ownDevice().name;
@@ -70,7 +83,11 @@ export default function TodayScreen() {
   const viewAt = (back) => {
     const c = days.at(-1 - back);
     return mode === 'phone' || !c
-      ? seriesView(data?.apps.at(-1 - back)?.series[0], data?.websites.at(-1 - back)?.series[0])
+      ? seriesView(
+          data?.apps.at(-1 - back)?.series[0],
+          data?.websites.at(-1 - back)?.series[0],
+          data?.running?.at(-1 - back)?.series[0] ?? null,
+        )
       : mode === 'all'
         ? combinedView(c)
         : deviceView(c, mode);
@@ -392,15 +409,47 @@ export default function TodayScreen() {
               <ShareDonut slices={slices} testID="today-distribution" apps />
             </Card>
           )}
-          {!!view.apps.length && (
+          {/* Running time exists only where a Mac or Android phone recorded it. */}
+          {!!view.running.length && (
+            <View style={{ alignItems: 'flex-start', gap: 6 }}>
+              <Segmented
+                label="Count apps by"
+                value={metric}
+                onChange={setMetric}
+                options={[
+                  { value: 'focused', label: 'Focused' },
+                  { value: 'running', label: 'Running' },
+                ]}
+              />
+              {metric === 'running' && (
+                <Text style={s.small}>
+                  How long each app was open while the device was in use, focused or not. Never
+                  added to screen time.
+                </Text>
+              )}
+            </View>
+          )}
+          {metric === 'running' && !!view.running.length ? (
             <AppList
-              title={mode === 'all' ? 'Top apps, all devices' : 'Top apps'}
-              items={view.apps.slice(0, 5)}
+              title={mode === 'all' ? 'Running apps, all devices' : 'Running apps'}
+              items={view.running.slice(0, 5)}
               aliases={names}
-              right={
-                <Button kind="quiet" label="See week" onPress={() => router.navigate('/trends')} />
-              }
             />
+          ) : (
+            !!view.apps.length && (
+              <AppList
+                title={mode === 'all' ? 'Top apps, all devices' : 'Top apps'}
+                items={view.apps.slice(0, 5)}
+                aliases={names}
+                right={
+                  <Button
+                    kind="quiet"
+                    label="See week"
+                    onPress={() => router.navigate('/trends')}
+                  />
+                }
+              />
+            )
           )}
           <CategoryCard
             title={mode === 'all' ? 'Categories, all devices' : 'Categories'}

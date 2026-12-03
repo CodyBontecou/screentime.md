@@ -1,9 +1,16 @@
-/** @typedef {'applications'|'websites'|'sessions'} UsageType */
+/** `running`: how long apps were open while the device was in use, focused or not. Never added
+ * to focus time (core/running-sessions.js).
+ * @typedef {'applications'|'websites'|'sessions'|'running'} UsageType */
 /** @typedef {{type:UsageType,source:string,start:string|null,end:string|null,native:unknown}} UsageRecord */
 /** @typedef {{type:UsageType,start:string,end:string,limit:number}} UsageQuery */
 /** @typedef {{records:UsageRecord[],nextCursor:string|null,warnings:string[],capture:string}} UsagePage */
 
-export const usageTypes = /** @type {const} */ (['applications', 'websites', 'sessions']);
+export const usageTypes = /** @type {const} */ ([
+  'applications',
+  'websites',
+  'sessions',
+  'running',
+]);
 
 /** Preserve platform fields; only the envelope is shared.
  * @param {UsageType} type @param {string} source @param {unknown} native

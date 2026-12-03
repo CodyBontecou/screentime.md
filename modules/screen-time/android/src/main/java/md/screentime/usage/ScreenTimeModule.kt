@@ -86,10 +86,17 @@ class ScreenTimeModule : Module() {
           UsageEvents.Event.ACTIVITY_PAUSED -> "pause"
           UsageEvents.Event.ACTIVITY_STOPPED -> "stop"
           UsageEvents.Event.SCREEN_NON_INTERACTIVE -> "screen-off"
+          UsageEvents.Event.SCREEN_INTERACTIVE -> "screen-on"
           UsageEvents.Event.DEVICE_SHUTDOWN -> "shutdown"
           UsageEvents.Event.DEVICE_STARTUP -> "startup"
+          // Foreground services (music, navigation, calls) keep an app running, focused or not.
           else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
-            event.eventType == UsageEvents.Event.KEYGUARD_HIDDEN) "unlock" else null
+            event.eventType == UsageEvents.Event.KEYGUARD_HIDDEN) "unlock"
+          else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            event.eventType == UsageEvents.Event.FOREGROUND_SERVICE_START) "service-start"
+          else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            event.eventType == UsageEvents.Event.FOREGROUND_SERVICE_STOP) "service-stop"
+          else null
         } ?: continue
         val activity = event.className ?: ""
         rows.add(mapOf("kind" to kind, "timeMs" to event.timeStamp,

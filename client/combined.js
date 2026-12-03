@@ -45,8 +45,8 @@ export async function loadCombined(dates, force = false) {
   const ownAvailable = await canReadOwn();
   const read = ownAvailable
     ? await readRange(first.start, end, true)
-    : { apps: [], websites: [], warnings: [] };
-  const mine = [...read.apps, ...read.websites];
+    : { apps: [], websites: [], running: [], warnings: [] };
+  const mine = [...read.apps, ...read.websites, ...read.running];
   const own = aliasRecords(markOwn(mine, ownModel, whoAmI(mine).name), names);
   const others = await readOtherDevices(dates, force);
   const slots = localHourSlots(days);

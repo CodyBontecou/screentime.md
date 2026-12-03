@@ -1,7 +1,8 @@
 // Reports the app in front to the Electron main process as JSON lines on stdout.
 // Works inside the App Sandbox: NSWorkspace activation notifications need no permission.
 // Also reports whether any app is keeping the display awake (video, calls), so idle time
-// can still count while media plays. Exits when stdin closes (the parent quit).
+// can still count while media plays, and every app that is open (in the Dock), focused or not,
+// for running time. Exits when stdin closes (the parent quit).
 import AppKit
 import IOKit.pwr_mgt
 
@@ -78,6 +79,19 @@ func report(_ app: NSRunningApplication?) {
   ])
 }
 
+// Every regular app (one with a Dock icon) that is open now. Agents and background-only
+// processes are not apps anyone opened.
+func reportRunning() {
+  let apps = NSWorkspace.shared.runningApplications
+    .filter { $0.activationPolicy == .regular && !$0.isTerminated }
+    .compactMap { app -> [String: String]? in
+      guard let identifier = app.bundleIdentifier ?? app.executableURL?.lastPathComponent
+      else { return nil }
+      return ["identifier": identifier, "name": app.localizedName ?? identifier]
+    }
+  emit(["kind": "running", "apps": apps, "timeMs": now()])
+}
+
 func displaySleepPrevented() -> Bool {
   var status: Unmanaged<CFDictionary>?
   guard IOPMCopyAssertionsStatus(&status) == kIOReturnSuccess,
@@ -99,7 +113,15 @@ center.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil,
   _ in emit(["kind": "resume", "reason": "display-wake", "timeMs": now()])
 }
 
+for name in [
+  NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
+  NSWorkspace.didWakeNotification,
+] {
+  center.addObserver(forName: name, object: nil, queue: .main) { _ in reportRunning() }
+}
+
 report(NSWorkspace.shared.frontmostApplication)
+reportRunning()
 
 var lastMedia: Bool? = nil
 Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in
