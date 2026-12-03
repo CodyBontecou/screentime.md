@@ -2,6 +2,7 @@ import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Badge, Banner, Button, Card, color, mono, s } from './kit.js';
 import { UsageList } from './charts.js';
+import { openApp } from './overview.js';
 import { formatMinutes } from '../../core/summary.js';
 import { syncHealth } from '../../core/insights.js';
 import { seenDevices, viewOnlyDevices } from '../../core/multi-device.js';
@@ -162,9 +163,10 @@ export function DeviceTotals({ view, health, data }) {
   );
 }
 
-/** Top apps with "Name this app" for apps Screen Time reports only as a bundle ID.
- * @param {{title:string,items:import('../../core/multi-device.js').ViewItem[],aliases:Record<string,string>,right?:React.ReactNode,showBars?:boolean}} props */
-export function AppList({ title, items, aliases, right, showBars = true }) {
+/** Top apps with "Name this app" for apps Screen Time reports only as a bundle ID; other apps
+ * (with an identifier, so not websites) open their page unless `opens` is false.
+ * @param {{title:string,items:import('../../core/multi-device.js').ViewItem[],aliases:Record<string,string>,right?:React.ReactNode,showBars?:boolean,opens?:boolean}} props */
+export function AppList({ title, items, aliases, right, showBars = true, opens = true }) {
   return (
     <Card style={{ paddingVertical: 6 }}>
       <View
@@ -189,13 +191,20 @@ export function AppList({ title, items, aliases, right, showBars = true }) {
               name: a.name,
               detail: id && unnamed(id, a.name) ? 'Name this app' : a.detail,
               minutes: a.minutes,
+              // Apps still to name (or renamed) open the name sheet; the others open their page.
               ...(nameable && id
                 ? {
                     testID: `name-${id}`,
                     onPress: () =>
                       router.push({ pathname: '/name-app', params: { id, name: a.name } }),
                   }
-                : {}),
+                : opens && id
+                  ? {
+                      testID: `app-row-${id}`,
+                      opens: true,
+                      onPress: () => openApp({ name: a.name, identifier: id }),
+                    }
+                  : {}),
             };
           })}
         />

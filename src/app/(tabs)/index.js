@@ -389,7 +389,7 @@ export default function TodayScreen() {
               <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
                 {mode === 'all' ? 'Distribution, all devices' : 'Distribution'}
               </Text>
-              <ShareDonut slices={slices} testID="today-distribution" />
+              <ShareDonut slices={slices} testID="today-distribution" apps />
             </Card>
           )}
           {!!view.apps.length && (

@@ -108,7 +108,8 @@ export function Heatmap({ rows }) {
   );
 }
 
-/** @param {{items:{key:string,name:string,detail?:string,minutes:number,onPress?:()=>void,testID?:string}[],showBars?:boolean}} props */
+/** A pressable row shows a pencil (it edits, e.g. names the app), or a chevron with `opens`.
+ * @param {{items:{key:string,name:string,detail?:string,minutes:number,onPress?:()=>void,opens?:boolean,testID?:string}[],showBars?:boolean}} props */
 export function UsageList({ items, showBars = true }) {
   const max = Math.max(1, ...items.map((i) => i.minutes));
   return (
@@ -154,7 +155,10 @@ export function UsageList({ items, showBars = true }) {
                 </Text>
                 {!!item.detail && (
                   <Text
-                    style={{ fontSize: 12, color: item.onPress ? color.accent : color.muted }}
+                    style={{
+                      fontSize: 12,
+                      color: item.onPress && !item.opens ? color.accent : color.muted,
+                    }}
                     numberOfLines={1}
                   >
                     {item.detail}
@@ -185,7 +189,13 @@ export function UsageList({ items, showBars = true }) {
               </View>
             )}
           </View>
-          {!!item.onPress && <Ionicons name="create-outline" size={16} color={color.muted} />}
+          {!!item.onPress && (
+            <Ionicons
+              name={item.opens ? 'chevron-forward' : 'create-outline'}
+              size={16}
+              color={color.muted}
+            />
+          )}
         </Pressable>
       ))}
     </View>

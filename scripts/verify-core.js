@@ -1227,3 +1227,70 @@ console.log('core: names, categories, insights ok');
   assert.equal(exportAgeDays(0, 3 * 86400000 + 5), 3);
   console.log('core: places ok');
 }
+
+// One app across days: phone days, pickups and notifications, insights.
+{
+  const { appHistory, appInsights, phoneDays } = await import('../core/app-detail.js');
+  const days = localDays('2026-11-25', 3);
+  /** @param {number} minutes @param {number|null} pickups */
+  const series = (minutes, pickups) =>
+    /** @type {any} */ ({
+      device: 'Phone',
+      minutes,
+      granularity: 'hourly-aggregate',
+      apps: [
+        {
+          identifier: 'com.chat',
+          name: 'Chat',
+          category: 'Social',
+          minutes,
+          pickups,
+          notifications: 2,
+        },
+        {
+          identifier: 'com.read',
+          name: 'Reader',
+          category: 'Books',
+          minutes: 10,
+          pickups: null,
+          notifications: null,
+        },
+      ],
+      hours: [
+        {
+          hour: 9,
+          minutes: minutes + 10,
+          apps: [{ identifier: 'com.chat', name: 'Chat', category: 'Social', minutes }],
+        },
+      ],
+      categories: [],
+    });
+  const c = phoneDays(
+    [
+      { date: days[0]?.date ?? '', series: [series(20, 3)] },
+      { date: days[1]?.date ?? '', series: [] },
+      { date: days[2]?.date ?? '', series: [series(40, null)] },
+    ],
+    { key: 'phone', label: 'This iPhone', platform: 'ios' },
+  );
+  assert.equal(c[1]?.devices.length, 0, 'a day without a series is unknown');
+  const h = appHistory(c, localHourSlots(days), { name: 'chat', identifier: null }, 'all');
+  assert.equal(h.totalMinutes, 60);
+  assert.equal(h.knownDays, 2);
+  assert.equal(h.pickups, 3, 'unknown pickups are left out, not zero');
+  assert.equal(h.notifications, 4);
+  assert.equal(h.days[2]?.pickups, null);
+  assert.equal(h.days[0]?.rank, 1);
+  assert.equal(h.days[2]?.hours[9], 40);
+  assert.equal(h.streak, 1);
+  const none = appHistory([], [], { name: 'Chat' }, 'all');
+  const before = appHistory(c.slice(0, 1), [], { name: 'Chat' }, 'all');
+  const ins = appInsights(h, before, 3);
+  assert.deepEqual(
+    ins.map((i) => i.key),
+    ['days', 'peak', 'change'],
+  );
+  assert.equal(ins.find((i) => i.key === 'change')?.text, '200% more than the 3 days before');
+  assert.deepEqual(appInsights(none, none, 7), []);
+  console.log('core: app detail ok');
+}

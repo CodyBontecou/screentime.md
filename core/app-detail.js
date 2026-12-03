@@ -1,4 +1,6 @@
 import { sorted } from './collections.js';
+import { hourLabel } from './summary.js';
+import { sharePct } from './overview.js';
 
 /** One app followed across days and devices, for its detail page. Apps are matched the way the
  * combined totals match them (by name, case ignored), or by identifier, so the same app on the
@@ -9,11 +11,16 @@ import { sorted } from './collections.js';
 /** @typedef {import('./days.js').HourSlot} HourSlot */
 /** @typedef {import('./focus-sessions.js').FocusSession} FocusSession */
 /** @typedef {{name:string,identifier?:string|null}} AppRef */
-/** @typedef {{date:string,known:boolean,minutes:number,dayMinutes:number,rank:number|null,perDevice:{key:string,label:string,minutes:number}[],hours:(number|null)[]}} AppDay */
+/** @typedef {{date:string,known:boolean,minutes:number,dayMinutes:number,rank:number|null,perDevice:{key:string,label:string,minutes:number}[],hours:(number|null)[],pickups:number|null,notifications:number|null}} AppDay */
 /** @typedef {{key:string,label:string,platform:string,minutes:number,days:number}} AppDevice */
-/** @typedef {{days:AppDay[],name:string,identifiers:string[],category:string,totalMinutes:number,screenMinutes:number,knownDays:number,usedDays:number,averageMinutes:number,hours:number[],heatmap:(number|null)[][],weekdays:(number|null)[],devices:AppDevice[],streak:number,longestStreak:number,busiest:AppDay|null,peakHour:number|null,bestRank:number|null}} AppHistory */
+/** @typedef {{days:AppDay[],name:string,identifiers:string[],category:string,totalMinutes:number,screenMinutes:number,knownDays:number,usedDays:number,averageMinutes:number,hours:number[],heatmap:(number|null)[][],weekdays:(number|null)[],devices:AppDevice[],streak:number,longestStreak:number,busiest:AppDay|null,peakHour:number|null,bestRank:number|null,pickups:number|null,notifications:number|null}} AppHistory */
 
 const norm = (/** @type {string} */ s) => s.trim().toLowerCase();
+/** Sum of the known values, `null` when none is known. @param {(number|null)[]} values */
+const total = (values) => {
+  const known = values.filter((v) => v !== null);
+  return known.length ? known.reduce((a, v) => a + v, 0) : null;
+};
 
 /** Does a listed app entry belong to the app? @param {AppRef} app
  * @param {{name:string,identifier?:string|null}} entry */
@@ -70,6 +77,11 @@ export function appHistory(days, slots, app, filter) {
     const perDevice = [];
     /** @type {Map<string,number>} */
     const ranking = new Map();
+    // Phones report pickups and notifications per app; computers don't (null, not zero).
+    /** @type {number|null} */
+    let pickups = null;
+    /** @type {number|null} */
+    let notifications = null;
     for (const d of picked) {
       let minutes = 0;
       for (const a of d.apps?.apps ?? []) {
@@ -77,6 +89,9 @@ export function appHistory(days, slots, app, filter) {
         if (!sameApp(app, a)) continue;
         minutes += a.minutes;
         if (a.identifier) identifiers.add(a.identifier);
+        if (typeof a.pickups === 'number') pickups = (pickups ?? 0) + a.pickups;
+        if (typeof a.notifications === 'number')
+          notifications = (notifications ?? 0) + a.notifications;
         if (a.category) categories.set(a.category, (categories.get(a.category) ?? 0) + a.minutes);
         name = a.name;
       }
@@ -119,6 +134,8 @@ export function appHistory(days, slots, app, filter) {
       rank: minutes >= 0.5 ? ranked.filter((m) => m > minutes + 1e-9).length + 1 : null,
       perDevice: sorted(perDevice, (a, b) => b.minutes - a.minutes),
       hours,
+      pickups,
+      notifications,
     };
   });
   const known = list.filter((d) => d.known);
@@ -161,6 +178,8 @@ export function appHistory(days, slots, app, filter) {
     ),
     peakHour: (byHour[peak] ?? 0) > 0 ? peak : null,
     bestRank: ranks.length ? Math.min(...ranks) : null,
+    pickups: total(known.map((d) => d.pickups)),
+    notifications: total(known.map((d) => d.notifications)),
   };
 }
 
@@ -240,4 +259,101 @@ export function appSessions(all, app, options = {}) {
     to: top(to),
     lengths,
   };
+}
+
+const weekdayLong = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/** Short notes about the app over the period: days used, streak, peak hour, busiest weekday
+ * (14 days or more), the change from the period before and the device it is used on most.
+ * @param {AppHistory} h @param {AppHistory} before The period just before.
+ * @param {number} previousDays Days in that period.
+ * @returns {import('./overview.js').Insight[]} */
+export function appInsights(h, before, previousDays) {
+  /** @type {import('./overview.js').Insight[]} */
+  const out = [];
+  if (h.usedDays)
+    out.push({
+      key: 'days',
+      icon: 'calendar',
+      tone: 'neutral',
+      text: `Used on ${h.usedDays} of ${h.days.length} days`,
+    });
+  if (h.streak > 1)
+    out.push({ key: 'streak', icon: 'flame', tone: 'neutral', text: `${h.streak}-day streak` });
+  if (h.peakHour !== null)
+    out.push({
+      key: 'peak',
+      icon: 'clock',
+      tone: 'neutral',
+      text: `Most used ${hourLabel(h.peakHour)}–${hourLabel((h.peakHour + 1) % 24)}`,
+    });
+  const best = h.weekdays.reduce(
+    (/** @type {number} */ b, m, w) => (m !== null && m > (h.weekdays[b] ?? -1) ? w : b),
+    0,
+  );
+  if (h.days.length >= 14 && (h.weekdays[best] ?? 0) > 0)
+    out.push({
+      key: 'weekday',
+      icon: 'bars',
+      tone: 'neutral',
+      text: `Busiest on ${weekdayLong[best]}s`,
+    });
+  const change =
+    before.totalMinutes > 0 ? (h.totalMinutes - before.totalMinutes) / before.totalMinutes : null;
+  if (change !== null && Math.abs(change) >= 0.05)
+    out.push({
+      key: 'change',
+      icon: change > 0 ? 'trend-up' : 'trend-down',
+      tone: change > 0 ? 'negative' : 'positive',
+      text: `${Math.round(Math.abs(change) * 100)}% ${change > 0 ? 'more' : 'less'} than the ${previousDays} days before`,
+    });
+  const all = h.devices.reduce((a, d) => a + d.minutes, 0);
+  const top = h.devices[0];
+  if (h.devices.length > 1 && top && all > 0)
+    out.push({
+      key: 'device',
+      icon: 'grid',
+      tone: 'neutral',
+      text: `${sharePct(top.minutes / all)} on ${top.label}`,
+    });
+  return out;
+}
+
+/** This phone's own days in the shape `appHistory` reads, for when no other device is synced:
+ * one device per day that has a Screen Time series, none (unknown) otherwise.
+ * @param {{date:string,series:import('./summary.js').SeriesSummary[]}[]} days
+ * @param {{key:string,label:string,platform:string}} phone @returns {CombinedDay[]} */
+export function phoneDays(days, phone) {
+  return days.map((d) => {
+    const series = d.series[0];
+    return /** @type {CombinedDay} */ (
+      /** @type {unknown} */ ({
+        date: d.date,
+        devices: series
+          ? [
+              {
+                key: phone.key,
+                label: phone.label,
+                device: {
+                  id: phone.key,
+                  name: phone.label,
+                  platform: phone.platform,
+                  kind: 'phone',
+                },
+                via: null,
+                duplicate: false,
+                minutes: series.minutes,
+                granularity: series.granularity,
+                apps: series,
+                sites: null,
+                sessions: [],
+                siteSessions: [],
+                updatedAt: '',
+                partial: false,
+              },
+            ]
+          : [],
+      })
+    );
+  });
 }

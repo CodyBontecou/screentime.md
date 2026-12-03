@@ -1,4 +1,4 @@
-import { appHistory, appSessions } from '../shared/core/app-detail.js';
+import { appHistory, appInsights, appSessions } from '../shared/core/app-detail.js';
 import { localDays } from '../shared/core/days.js';
 import { syncHealth } from '../shared/core/insights.js';
 import { displayName, unnamed } from '../shared/core/names.js';
@@ -478,8 +478,6 @@ export function sessionsView(sessions, aliases) {
   };
 }
 
-const weekdayLong = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
 /** One app's detail page: the picked day, the period ending on it (7 or 30 days) against the
  * period before, per-device totals, hours and weekdays, and this Mac's exact sessions that day.
  * @param {{days:CombinedDay[],previous:CombinedDay[],slots:import('../shared/core/days.js').HourSlot[],app:{name:string,identifier?:string|null},filter:string,sessions:import('../shared/core/focus-sessions.js').FocusSession[],aliases:Record<string,string>,ownId:string,now?:number}} input */
@@ -512,54 +510,7 @@ export function appView(input) {
   const topWeekday = Math.max(0, ...h.weekdays.map((m) => m ?? 0));
   const change = periodChange(h.totalMinutes, before.totalMinutes);
   const devTotal = h.devices.reduce((a, d) => a + d.minutes, 0);
-  /** @type {import('../shared/core/overview.js').Insight[]} */
-  const insights = [];
-  if (h.usedDays)
-    insights.push({
-      key: 'days',
-      icon: 'calendar',
-      tone: 'neutral',
-      text: `Used on ${h.usedDays} of ${h.days.length} days`,
-    });
-  if (h.streak > 1)
-    insights.push({
-      key: 'streak',
-      icon: 'flame',
-      tone: 'neutral',
-      text: `${h.streak}-day streak`,
-    });
-  if (h.peakHour !== null)
-    insights.push({
-      key: 'peak',
-      icon: 'clock',
-      tone: 'neutral',
-      text: `Most used ${hourLabel(h.peakHour)}–${hourLabel((h.peakHour + 1) % 24)}`,
-    });
-  const bestDay = h.weekdays.reduce(
-    (/** @type {number} */ best, m, w) => (m !== null && m > (h.weekdays[best] ?? -1) ? w : best),
-    0,
-  );
-  if (input.days.length >= 14 && topWeekday > 0)
-    insights.push({
-      key: 'weekday',
-      icon: 'bars',
-      tone: 'neutral',
-      text: `Busiest on ${weekdayLong[bestDay]}s`,
-    });
-  if (change !== null && Math.abs(change) >= 0.05)
-    insights.push({
-      key: 'change',
-      icon: change > 0 ? 'trend-up' : 'trend-down',
-      tone: change > 0 ? 'negative' : 'positive',
-      text: `${Math.round(Math.abs(change) * 100)}% ${change > 0 ? 'more' : 'less'} than the ${input.previous.length} days before`,
-    });
-  if (h.devices.length > 1 && h.devices[0])
-    insights.push({
-      key: 'device',
-      icon: 'grid',
-      tone: 'neutral',
-      text: `${pct(h.devices[0].minutes, devTotal)} on ${h.devices[0].label}`,
-    });
+  const insights = appInsights(h, before, input.previous.length);
   if (s?.longest && s.longest.durationMs >= 60000)
     insights.push({
       key: 'longest',
