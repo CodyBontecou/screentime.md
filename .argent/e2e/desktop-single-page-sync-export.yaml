@@ -16,18 +16,18 @@ executionPrerequisite: screentime.md desktop app running with
   --data-dir=<dir>/data --dev-pro from desktop/scripts/sample-folder.js <dir>,
   Overview open at the top
 steps:
-  - echo: "App open on the one-page Overview: expect the hourly trend"
+  - echo: 'App open on the one-page Overview: expect the hourly trend'
   - await:
       visible: { id: hourly-trend }
       timeout: 15000
   - await: { idle: true }
-  - echo: "No sidebar pages: the sync pill jumps to Sync & export; expect the flow hub"
+  - echo: 'No sidebar pages: the sync pill jumps to Sync & export; expect the flow hub'
   - tap:
       id: sync-status
   - await:
       visible: { id: flow-hub }
   - await: { idle: true }
-  - echo: "Pick Cloud: expect Start cloud sync without leaving the page"
+  - echo: 'Pick Cloud: expect Start cloud sync without leaving the page'
   - tap:
       id: sync-method-cloud
   - await:
@@ -44,7 +44,7 @@ steps:
       timeoutMs: 5000
   - scroll-to:
       target: { id: device-archive-sample-iphone-0001 }
-  - echo: "Archive Sample iPhone: expect Restore"
+  - echo: 'Archive Sample iPhone: expect Restore'
   - tap:
       id: device-archive-sample-iphone-0001
   - tool: await-ui-element
@@ -53,7 +53,7 @@ steps:
       selector:
         identifier: device-restore-sample-iphone-0001
       timeoutMs: 10000
-  - echo: "Restore it: expect Archive again"
+  - echo: 'Restore it: expect Archive again'
   - scroll-to:
       target: { id: device-restore-sample-iphone-0001 }
   - tap:
