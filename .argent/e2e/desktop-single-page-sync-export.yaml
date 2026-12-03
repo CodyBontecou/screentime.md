@@ -1,0 +1,66 @@
+# Desktop single page: the app is one Overview page with Sync & export at the bottom. The sync
+# pill in the title bar jumps to it; the flow diagram shows the hub; the Cloud method opens its
+# start/join controls in place; Manage devices archives and restores a device without leaving.
+#
+# Prerequisites: a FRESH fictional sample profile, then the desktop app started on it with test Pro:
+#     cd desktop && node scripts/prepare.js && node scripts/sample-folder.js <dir>
+#     boot-device electronAppPath=desktop electronArgs=["--data-dir=<dir>/data","--dev-pro"]
+#   The Overview must be open at the top (the app's start page).
+# Side effects: none outside <dir>. Archiving then restoring Sample iPhone writes the choice into
+#   this Mac's <dir>/sync/screentime.md/settings/<id>.json and ends with it restored. Picking
+#   Cloud only shows its controls; nothing is uploaded.
+version: 2
+requires:
+  platform: chromium
+executionPrerequisite: screentime.md desktop app running with
+  --data-dir=<dir>/data --dev-pro from desktop/scripts/sample-folder.js <dir>,
+  Overview open at the top
+steps:
+  - echo: 'App open on the one-page Overview: expect the hourly trend'
+  - await:
+      visible: { id: hourly-trend }
+      timeout: 15000
+  - await: { idle: true }
+  - echo: 'No sidebar pages: the sync pill jumps to Sync & export; expect the flow hub'
+  - tap:
+      id: sync-status
+  - await:
+      visible: { id: flow-hub }
+  - await: { idle: true }
+  - echo: 'Pick Cloud: expect Start cloud sync without leaving the page'
+  - tap:
+      id: sync-method-cloud
+  - await:
+      visible: { id: cloud-start }
+  - echo: "Open Manage devices: expect the sample iPhone's Archive button"
+  - tap:
+      text: Manage devices
+  # Raw wait: the button can sit below the fold, where the runner tree drops it.
+  - tool: await-ui-element
+    args:
+      condition: exists
+      selector:
+        identifier: device-archive-sample-iphone-0001
+      timeoutMs: 5000
+  - scroll-to:
+      target: { id: device-archive-sample-iphone-0001 }
+  - echo: 'Archive Sample iPhone: expect Restore'
+  - tap:
+      id: device-archive-sample-iphone-0001
+  - tool: await-ui-element
+    args:
+      condition: exists
+      selector:
+        identifier: device-restore-sample-iphone-0001
+      timeoutMs: 10000
+  - echo: 'Restore it: expect Archive again'
+  - scroll-to:
+      target: { id: device-restore-sample-iphone-0001 }
+  - tap:
+      id: device-restore-sample-iphone-0001
+  - tool: await-ui-element
+    args:
+      condition: exists
+      selector:
+        identifier: device-archive-sample-iphone-0001
+      timeoutMs: 10000

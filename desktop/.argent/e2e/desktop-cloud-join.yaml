@@ -30,10 +30,11 @@ steps:
           - --data-dir=/private/tmp/claude-501/-Users-codybontecou-dev-screentime-md/1663ab96-edc9-4088-b047-4f62afac0d9d/scratchpad/st-qa/data-cloud
           - --dev-pro
           - --cloud-base=http://127.0.0.1:8797
-  - await: { visible: { id: nav-devices }, timeout: 15000 }
+  - await: { visible: { id: sync-status }, timeout: 15000 }
   - await: { idle: true }
-  - echo: On Overview. Open Devices & sync; expect the screentime.md Cloud card, off
-  - tap: { id: nav-devices }
+  - echo: On Overview. Open Sync & export and pick Cloud; expect Cloud sync off
+  - tap: { id: sync-status }
+  - tap: { id: sync-method-cloud }
   - await: { visible: { id: cloud-code }, timeout: 10000 }
   - await: { idle: true }
   - echo: Cloud card is off. Join the seeded QA group with its test-only recovery key; expect the card to turn on
