@@ -1,4 +1,5 @@
-# Sync health, iCloud downloads, shared app names, categories, weekly summary and goals,
+# Sync health, iCloud downloads, shared app names and categories (the weekly summary and goals
+# steps were dropped with the Goals & nudges page when the desktop app became one page),
 # against a synthetic iPhone in a stand-in iCloud Drive.
 #
 # Prerequisites: run `node .argent/e2e/seed-sync-qa.mjs <qa root>` from desktop/ before EVERY
@@ -12,8 +13,7 @@
 # --notify-log writes notifications to a file instead of showing them.
 #
 # Side effects (all under <qa root>): this test Mac's day file and settings/<mac id>.json (with
-# com.acme.qatool named "QA Tool") in the stand-in sync folder; weekly summary on and a Social
-# goal of 1h in data-b's settings; real front-app tracking recorded into data-b. Adds a menu bar
+# com.acme.qatool named "QA Tool") in the stand-in sync folder; real front-app tracking recorded into data-b. Adds a menu bar
 # item while running. Never touches the real iCloud Drive or the real app's data.
 version: 2
 requires:
@@ -28,17 +28,17 @@ steps:
           - --icloud-root=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-qa/icloud
           - --pick-folder=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-qa/icloud/screentime.md sync
           - --notify-log=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-qa/notify-b.log
-  - await: { visible: { id: nav-devices }, timeout: 15000 }
+  - await: { visible: { id: sync-status }, timeout: 15000 }
   - await: { idle: true }
-  - tap: { id: nav-devices }
+  - tap: { id: sync-status }
   - await: { visible: { id: use-icloud }, timeout: 10000 }
   - await: { idle: true }
   - tap: { id: use-icloud }
   # The existing folder is used as is; the stale phone and the pending iCloud file show.
-  - await: { visible: { id: phone-status }, timeout: 10000 }
+  - await: { visible: { id: flow-device }, timeout: 10000 }
   - assert: { visible: { id: icloud-downloading } }
   - assert: { text: { in: { id: sync-health }, contains: last synced } }
-  - tap: { id: nav-overview }
+  - scroll-to: { target: { id: period-picker }, direction: up }
   # The Overview's dashboard cards push Categories below the fold: scroll to it.
   - await: { visible: { id: icloud-downloading }, timeout: 10000 }
   - await: { idle: true }
@@ -63,16 +63,3 @@ steps:
     args:
       key: enter
   - await: { visible: { text: QA Tool }, timeout: 8000 }
-  - tap: { id: nav-nudges }
-  - await: { visible: { id: weekly-preview-btn }, timeout: 8000 }
-  - await: { idle: true }
-  - tap: { id: weekly-preview-btn }
-  - await:
-      {
-        text: { in: { id: weekly-preview-title }, contains: Your week in screen time },
-        timeout: 10000,
-      }
-  - tap: { id: weekly-toggle }
-  - tap: { id: goal-add-social }
-  - await: { visible: { id: goal-row }, timeout: 8000 }
-  - assert: { hidden: { id: goal-add-social } }

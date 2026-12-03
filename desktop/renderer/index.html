@@ -12,7 +12,7 @@
   </head>
   <body>
     <div class="shell">
-      <nav class="side" aria-label="Sections">
+      <header class="topbar">
         <div class="brand">
           <span class="mark" aria-hidden="true">
             <!-- The app icon's small form (extension/scripts/build.js SMALL). -->
@@ -26,16 +26,13 @@
           </span>
           <span>screentime.md</span>
         </div>
-        <a href="#overview" data-nav="overview" data-testid="nav-overview">Overview</a>
-        <a href="#sessions" data-nav="sessions" data-testid="nav-sessions">Sessions</a>
-        <a href="#devices" data-nav="devices" data-testid="nav-devices">Devices &amp; sync</a>
-        <a href="#export" data-nav="export">Export</a>
-        <a href="#tracking" data-nav="tracking">Tracking &amp; privacy</a>
-        <a href="#nudges" data-nav="nudges" data-testid="nav-nudges">Goals &amp; nudges</a>
-        <a href="#pro" data-nav="pro">Pro</a>
-        <div class="grow"></div>
-        <a href="#devices" class="sync-status" id="sync-status"></a>
-      </nav>
+        <button
+          class="sync-status"
+          id="sync-status"
+          data-act="goto-sync"
+          data-testid="sync-status"
+        ></button>
+      </header>
       <main id="main" tabindex="-1"></main>
     </div>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>

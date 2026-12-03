@@ -16,10 +16,12 @@ executionPrerequisite: screentime.md desktop app running with
   --data-dir=<dir>/data --dev-pro from a fresh desktop/scripts/sample-folder.js
   <dir>, Overview open
 steps:
-  - echo: On Overview; open Devices & sync, expect the device table with both sample
+  - echo: On Overview; open Sync & export › Manage devices, expect the device list with both sample
       devices
   - tap:
-      id: nav-devices
+      id: sync-status
+  - tap:
+      text: Manage devices
   - tool: await-ui-element
     args:
       condition: exists
@@ -95,8 +97,9 @@ steps:
       visible: { id: device-archive-sample-macbook-0001 }
   - echo: Open Overview; expect the deleted Work laptop to be gone from the device
       chips and Sample iPhone still there
-  - tap:
-      id: nav-overview
+  - scroll-to:
+      target: { id: period-picker }
+      direction: up
   - await:
       visible: { id: hourly-trend }
       timeout: 15000
