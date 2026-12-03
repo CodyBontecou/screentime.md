@@ -1,7 +1,10 @@
 import { formatMinutes, hourLabel } from './summary.js';
+import { UNKNOWN } from './places.js';
 
 /** @typedef {{apps:boolean,websites:boolean,pickups:boolean,categories:boolean}} Include */
-/** @typedef {{date:string,apps:import('./summary.js').DaySummary|null,websites:import('./summary.js').DaySummary|null,include:Include,partial:boolean,generatedAt:string,platform:string}} DayNote */
+/** Places from Whereday for this day (core/places.js), and which formats show them.
+ * @typedef {{hours:import('./places.js').PlaceHour[],totals:import('./places.js').PlaceTotal[],formats:{md:boolean,json:boolean,csv:boolean}}} NotePlaces */
+/** @typedef {{date:string,apps:import('./summary.js').DaySummary|null,websites:import('./summary.js').DaySummary|null,include:Include,partial:boolean,generatedAt:string,platform:string,places?:NotePlaces|null}} DayNote */
 /** @typedef {'md'|'json'|'csv'} Format */
 /** @typedef {{name:string,content:string,mime:string,format:Format}} ExportFile */
 
@@ -49,6 +52,9 @@ const yamlString = (value) => JSON.stringify(value);
 /** @param {DayNote} note */
 export function markdown(note) {
   const main = note.apps?.series[0];
+  const places = note.places?.formats.md ? note.places : null;
+  /** @param {number} hour */
+  const placeOf = (hour) => places?.hours.find((p) => p.hour === hour)?.name ?? UNKNOWN;
   const lines = ['---', `date: ${note.date}`];
   if (main) {
     lines.push(`screen_time_minutes: ${Math.round(main.minutes)}`);
@@ -56,6 +62,8 @@ export function markdown(note) {
     if (note.include.pickups && main.notifications !== null)
       lines.push(`notifications: ${main.notifications}`);
     lines.push(`unknown_hours: [${main.unknownHours.join(', ')}]`);
+    const named = places?.totals.filter((t) => t.kind === 'place').map((t) => yamlString(t.name));
+    if (named?.length) lines.push(`places: [${named.join(', ')}]`);
     if (main.device) lines.push(`device: ${yamlString(main.device)}`);
   } else lines.push('screen_time_minutes: null');
   if (note.partial) lines.push('partial: true');
@@ -74,10 +82,13 @@ export function markdown(note) {
     lines.push(stats.join(' · '), '');
     const hours = series.hours.filter((h) => h.minutes !== null);
     if (hours.length) {
-      lines.push('| Hour | Minutes | Top apps |', '| --- | ---: | --- |');
+      lines.push(
+        places ? '| Hour | Place | Minutes | Top apps |' : '| Hour | Minutes | Top apps |',
+        places ? '| --- | --- | ---: | --- |' : '| --- | ---: | --- |',
+      );
       for (const h of hours)
         lines.push(
-          `| ${hourLabel(h.hour)} | ${mins(h.minutes ?? 0)} | ${cell(
+          `| ${hourLabel(h.hour)} |${places ? ` ${cell(placeOf(h.hour))} |` : ''} ${mins(h.minutes ?? 0)} | ${cell(
             h.apps
               .slice(0, 3)
               .map((a) => `${a.name} ${mins(a.minutes)}`)
@@ -113,6 +124,15 @@ export function markdown(note) {
       lines.push('');
     }
   }
+  if (places?.totals.length) {
+    lines.push('### Places', '', '| Place | Minutes |', '| --- | ---: |');
+    for (const t of places.totals) lines.push(`| ${cell(t.name)} | ${mins(t.minutes)} |`);
+    lines.push(
+      '',
+      'Places come from Whereday. Each hour is labelled with where most of it was spent.',
+      '',
+    );
+  }
   const web = note.websites?.series[0];
   if (note.include.websites && web?.apps.length) {
     lines.push('### Websites', '', '| Domain | Minutes |', '| --- | ---: |');
@@ -131,6 +151,12 @@ export function markdown(note) {
 /** Stable, versioned JSON. Unknown hours are null, never zero.
  * @param {DayNote} note */
 export function json(note) {
+  const places = note.places?.formats.json ? note.places : null;
+  /** @param {number} hour */
+  const place = (hour) => {
+    const p = places?.hours.find((x) => x.hour === hour);
+    return p ? { place: p.kind === 'place' ? p.name : null, placeKind: p.kind } : {};
+  };
   /** @param {import('./summary.js').SeriesSummary} s */
   const series = (s) => ({
     device: s.device || null,
@@ -142,7 +168,12 @@ export function json(note) {
     notifications: note.include.pickups ? s.notifications : undefined,
     unknownHours: s.unknownHours,
     unallocatedRecords: s.unallocated,
-    hours: s.hours.map((h) => ({ hour: h.hour, minutes: h.minutes, apps: h.apps })),
+    hours: s.hours.map((h) => ({
+      hour: h.hour,
+      minutes: h.minutes,
+      ...place(h.hour),
+      apps: h.apps,
+    })),
     apps: note.include.apps ? s.apps : undefined,
     categories: note.include.categories ? s.categories : undefined,
   });
@@ -156,6 +187,12 @@ export function json(note) {
       apps: note.apps?.series.map(series) ?? [],
       websites: note.include.websites ? (note.websites?.series.map(series) ?? []) : undefined,
       otherDevices: note.apps?.otherSeries ?? 0,
+      places: places
+        ? {
+            source: 'Whereday',
+            totals: places.totals.map((t) => ({ kind: t.kind, name: t.name, minutes: t.minutes })),
+          }
+        : undefined,
     },
     null,
     2,
@@ -171,7 +208,12 @@ export function csv(note) {
     const s = String(v);
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const rows = [['date', 'kind', 'device', 'hour', 'identifier', 'name', 'category', 'minutes']];
+  const places = note.places?.formats.csv ? note.places : null;
+  // The place column goes last, so readers of the older layout keep working.
+  const header = ['date', 'kind', 'device', 'hour', 'identifier', 'name', 'category', 'minutes'];
+  const rows = [places ? [...header, 'place'] : header];
+  /** @param {number} hour */
+  const placeOf = (hour) => places?.hours.find((p) => p.hour === hour)?.name ?? UNKNOWN;
   /** @param {string} kind @param {import('./summary.js').DaySummary|null} summary */
   const add = (kind, summary) => {
     for (const s of summary?.series ?? [])
@@ -186,6 +228,7 @@ export function csv(note) {
             a.name,
             a.category,
             String(a.minutes),
+            ...(places ? [placeOf(h.hour)] : []),
           ]);
   };
   add('app', note.apps);

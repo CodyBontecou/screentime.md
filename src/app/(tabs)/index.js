@@ -10,7 +10,27 @@ import {
   ShareDonut,
   StatTiles,
 } from '../../ui/overview.js';
-import { useAliases, useCombined, useDays, usePrefs, useSyncState } from '../../ui/hooks.js';
+import {
+  useAliases,
+  useCombined,
+  useDays,
+  usePlaceSettings,
+  usePlaces,
+  usePrefs,
+  useSyncState,
+} from '../../ui/hooks.js';
+import {
+  HourPlaces,
+  PlaceCard,
+  PlaceLegend,
+  PlaceLink,
+  PlaceStrip,
+  PlacesPromo,
+  placeColors,
+  shortDay,
+} from '../../ui/places.js';
+import { openWhereday, updatePlaceSettings } from '../../../client/places.js';
+import { WAITING, exportAgeDays, placeTotals, sumPlaceTotals } from '../../../core/places.js';
 import {
   AppList,
   CategoryCard,
@@ -20,7 +40,7 @@ import {
   healthById,
   viewOptions,
 } from '../../ui/devices.js';
-import { today } from '../../../client/data.js';
+import { addDays, today } from '../../../client/data.js';
 import { updatePrefs } from '../../../client/prefs.js';
 import { ownDevice } from '../../../client/combined.js';
 import { dateTitle } from '../../../core/format.js';
@@ -85,6 +105,32 @@ export default function TodayScreen() {
   const hour = picked === null ? null : view.hours.find((h) => h.hour === picked);
   const ready = mode === 'phone' ? !!data : !!combined.data;
   const goal = p.goals.dailyMinutes;
+  // Places from Whereday (docs/places.md): labels per hour, totals for today, and colours ranked
+  // over the week so a place keeps its colour on Today and Trends.
+  const ps = usePlaceSettings();
+  const placeLoad = usePlaces(date, 7);
+  const loaded = placeLoad.data;
+  const connected = !!ps.folderId;
+  const showPlaces = connected && !!loaded && !loaded.error && loaded.days.length > 0;
+  // Today's file is written at Whereday's export time (9 PM by default): until then today's
+  // later hours are waiting for it, not unknown.
+  const waitingFrom =
+    showPlaces && !loaded?.days.includes(date) ? (loaded?.newestExport ?? null) : null;
+  const todayPlaces = (loaded?.hours[date] ?? []).map((h) =>
+    waitingFrom !== null && h.kind === 'unknown' && h.end > waitingFrom
+      ? { ...h, name: WAITING }
+      : h,
+  );
+  const placesToday = placeTotals(view.hours, todayPlaces);
+  const placeWeek = sumPlaceTotals(
+    [0, 1, 2, 3, 4, 5, 6].map((b) =>
+      placeTotals(viewAt(b).hours, loaded?.hours[addDays(date, -b)] ?? []),
+    ),
+  );
+  const colors = placeColors(placeWeek);
+  const pickedPlace = picked === null ? null : todayPlaces.find((x) => x.hour === picked);
+  const age = exportAgeDays(loaded?.newestExport ?? null, Date.now());
+  const waitingForToday = waitingFrom !== null;
   return (
     <Screen testID="screen-today">
       <View
@@ -227,6 +273,8 @@ export default function TodayScreen() {
               <Text style={[s.small, { flexShrink: 1 }]} testID="hour-detail" numberOfLines={1}>
                 {hour
                   ? `${hourLabel(hour.hour)} · ${
+                      showPlaces && pickedPlace ? `${pickedPlace.name} · ` : ''
+                    }${
                       hour.minutes === null
                         ? 'unknown'
                         : `${Math.round(hour.minutes)} min · ${hour.apps
@@ -242,10 +290,34 @@ export default function TodayScreen() {
             ) : (
               <Text style={s.small}>No screen-time records today yet.</Text>
             )}
+            {showPlaces && ps.strip && view.hours.length > 0 && (
+              <>
+                <PlaceStrip
+                  hours={view.hours}
+                  places={todayPlaces}
+                  colors={colors}
+                  waitingFrom={waitingFrom}
+                  selected={picked}
+                  onSelect={setPicked}
+                />
+                <PlaceLegend hours={todayPlaces} colors={colors} />
+              </>
+            )}
+            {showPlaces && pickedPlace && (
+              <HourPlaces place={pickedPlace} minMinutes={ps.rules.minMinutes} />
+            )}
             <View style={{ flexDirection: 'row', gap: 14 }}>
               <Legend tone={color.accent} label="Observed" />
               <Legend tone={color.unknown} label="No records (unknown)" />
             </View>
+            {!connected && (
+              <PlaceLink
+                label="Add places to this chart"
+                icon
+                onPress={() => router.push('/places')}
+                testID="today-add-places"
+              />
+            )}
             {!!view.unallocated && (
               <Text style={s.small}>
                 {view.unallocated} records span more than one hour; they count in the total but not
@@ -253,6 +325,65 @@ export default function TodayScreen() {
               </Text>
             )}
           </Card>
+          {connected && !!loaded?.error && (
+            <View style={{ gap: 4 }} testID="today-places-error">
+              <Banner tone="warn">{`Places: ${loaded.error}`}</Banner>
+              <PlaceLink label="Fix in Places" onPress={() => router.push('/places')} />
+            </View>
+          )}
+          {connected && !!loaded && !loaded.error && !loaded.days.length && (
+            <View style={{ gap: 4 }} testID="today-places-empty">
+              <Banner tone="warn">
+                No Whereday files in the chosen folder yet. Places show up after Whereday's next
+                export.
+              </Banner>
+              <PlaceLink label="Check the folder" onPress={() => router.push('/places')} />
+            </View>
+          )}
+          {showPlaces && age !== null && age >= 2 && (
+            <View style={{ gap: 4 }} testID="today-places-stale">
+              <Banner tone="warn">
+                {`No new Whereday files since ${shortDay(loaded?.newestExport ?? 0)}. Check that Auto Export is on; iOS can hold exports until Whereday is opened.`}
+              </Banner>
+              <PlaceLink
+                label="Check Auto Export in Whereday"
+                icon
+                onPress={() => void openWhereday()}
+              />
+            </View>
+          )}
+          {showPlaces && (
+            <PlaceCard
+              title="By place"
+              totals={placesToday}
+              colors={colors}
+              testID="today-places"
+              footer={
+                <View>
+                  {waitingForToday && (age ?? 0) < 2 && (
+                    <Text style={s.small} testID="today-places-waiting">
+                      {`Places for today arrive after Whereday's next export${
+                        loaded?.newestExport
+                          ? ` (the last was ${new Date(loaded.newestExport).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })})`
+                          : ''
+                      }.`}
+                    </Text>
+                  )}
+                  <PlaceLink
+                    label={
+                      waitingForToday ? 'Export now in Whereday' : "See today's visits in Whereday"
+                    }
+                    icon
+                    onPress={() => void openWhereday()}
+                    testID="today-open-whereday"
+                  />
+                </View>
+              }
+            />
+          )}
+          {!connected && !ps.promoDismissed && (
+            <PlacesPromo onDismiss={() => updatePlaceSettings({ promoDismissed: true })} />
+          )}
           {slices.length > 0 && (
             <Card style={{ gap: 12 }}>
               <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
@@ -290,6 +421,7 @@ export default function TodayScreen() {
               onPress={() => {
                 void reload();
                 void combined.reload();
+                void placeLoad.reload();
               }}
               testID="today-refresh"
             />

@@ -26,6 +26,10 @@ export const copy = {
     ? 'Read from this phone just now. Save it to see how it looks in your notes.'
     : 'Read from Screen Time just now. Save it to see how it looks in your notes.',
   folderShortHint: android ? 'Any folder on this phone' : 'iCloud Drive or any folder',
+  /** Where Whereday's Auto Export should save (Places setup). */
+  wheredayFolderHint: android
+    ? 'Format JSON, data Visits, saved to a folder on this phone'
+    : 'Format JSON, data Visits, saved to a folder in Files',
   /** Where the endpoint token lives. */
   secretStore: android ? 'Android Keystore' : 'Keychain',
   store: android ? 'Google Play' : 'the App Store',

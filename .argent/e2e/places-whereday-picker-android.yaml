@@ -1,0 +1,128 @@
+# Places from Whereday through Android's system folder picker (Storage Access Framework): a
+# sample build connects its sample folder, then Change opens the picker; the test picks
+# Documents › Whereday QA, allows access, expects "Found 7 days", sees the folder's "Test …"
+# places on Today and Trends, and disconnects. Android twin of places-whereday-picker (iOS).
+# Prerequisites: Android phone or emulator (English UI, Google's DocumentsUI picker) with a sample
+#   build (EXPO_PUBLIC_SAMPLE_DATA=1 and EXPO_PUBLIC_DEV_PRO=1 at bundle time), onboarding
+#   finished. /sdcard/Documents/Whereday QA holds 7 fictional Whereday "Visits" JSON exports
+#   ending yesterday (places Test Home, Test Studio, Test Cafe, Test Park):
+#     node scripts/whereday-qa-files.mjs "Whereday QA"
+#     adb -s <serial> push "Whereday QA" /sdcard/Documents/
+# Side effects (sample data only): connects the sample folder, then Whereday QA (a persisted
+#   read grant on that folder), then disconnects; ends on Export, disconnected.
+# Coordinate exceptions: none. Picker steps use DocumentsUI's breadcrumb id and folder names.
+version: 2
+requires:
+  platform: android
+steps:
+  - echo: Launch; if an earlier run stopped while connected, disconnect first
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: tab-export }
+      timeout: 30000
+  - await: { idle: true }
+  - when: { exists: { id: places-done } }
+    steps:
+      - scroll-to: { target: { id: places-done } }
+      - tap: { id: places-done }
+  - when: { visible: { id: places-close } }
+    steps:
+      - tap: { id: places-close }
+  - tap: { id: tab-export }
+  - await: { visible: { id: places-row } }
+  - when: { visible: { text: On · a Place column } }
+    steps:
+      - tap: { id: places-row }
+      - await: { visible: { id: places-strip-toggle }, timeout: 15000 }
+      - scroll-to: { target: { id: places-disconnect } }
+      - await: { idle: true }
+      - tap: { id: places-disconnect }
+      - tap: { text: Disconnect }
+      - tap: { id: places-close }
+  - await: { idle: true }
+
+  - echo: Export › Places from Whereday › Choose (sample folder connects), then Change
+  - tap: { id: places-row }
+  - await:
+      visible: { id: places-choose }
+      timeout: 10000
+  - await: { idle: true }
+  - tap: { id: places-choose }
+  - await:
+      visible: { text: Found 13 days }
+      timeout: 15000
+  - scroll-to: { target: { id: places-change } }
+  - await: { idle: true }
+  - tap: { id: places-change }
+
+  - echo: System picker › storage root › Documents › Whereday QA › Use this folder › Allow
+  - await:
+      visible: { text: Use this folder }
+      timeout: 10000
+  - await: { idle: true }
+  # Start from the storage root: the picker opens wherever it was last used. The first
+  # breadcrumb is always the root (its label is the phone's model, so it is matched by id).
+  - tap: { id: 'com.google.android.documentsui:id/breadcrumb_text' }
+  - await: { visible: { text: Documents } }
+  - tap: { text: Documents }
+  - await: { visible: { text: Whereday QA } }
+  - tap: { text: Whereday QA }
+  - await: { visible: { text: Files in Whereday QA } }
+  - tap: { text: Use this folder }
+  - await: { visible: { text: Allow screentime.md to access folder? } }
+  - tap: { text: Allow }
+
+  - echo: Expect the picked folder - Found 7 days, folder Whereday QA
+  - await:
+      visible: { id: places-change }
+      timeout: 15000
+  - await: { idle: true }
+  - await: { visible: { text: Whereday QA } }
+  - scroll-to: { target: { text: Found 7 days }, direction: up }
+  - await: { visible: { text: Found 7 days } }
+
+  - echo: Today - the strip's legend names the folder's places; today waits for its export
+  - scroll-to: { target: { id: places-done } }
+  - await: { idle: true }
+  - tap: { id: places-done }
+  - await:
+      visible: { id: tab-today }
+      timeout: 10000
+  - tap: { id: tab-today }
+  - await: { idle: true }
+  - scroll-to: { target: { id: place-strip } }
+  - await: { visible: { text: Test Home } }
+  - await: { visible: { text: Waiting for export } }
+  - scroll-to: { target: { id: today-places-waiting } }
+  - await: { visible: { id: today-places-waiting } }
+  - await: { idle: true }
+
+  - echo: Trends - Time by place lists the folder's places
+  - tap: { id: tab-trends }
+  - await:
+      visible: { id: trends-insight-total }
+      timeout: 15000
+  - await: { idle: true }
+  - scroll-to: { target: { id: trends-places } }
+  - await: { idle: true }
+  - await: { visible: { text: Test Studio } }
+
+  - echo: Disconnect; expect the setup screen, then close it
+  - tap: { id: tab-export }
+  - await: { visible: { id: places-row } }
+  - await: { idle: true }
+  - tap: { id: places-row }
+  - await:
+      visible: { id: places-strip-toggle }
+      timeout: 15000
+  - scroll-to: { target: { id: places-disconnect } }
+  - await: { idle: true }
+  - tap: { id: places-disconnect }
+  - await: { visible: { text: Disconnect Whereday? } }
+  - tap: { text: Disconnect }
+  - await:
+      visible: { id: places-choose }
+      timeout: 10000
+  - await: { hidden: { id: places-disconnect } }
+  - tap: { id: places-close }
+  - await: { visible: { id: places-row } }

@@ -139,3 +139,41 @@ export function sampleComputerDay(day, now) {
     records,
   };
 }
+
+/** A fictional Whereday visits export for one day (docs/places.md), as Whereday writes it at
+ * 9 PM: visits that arrived that day, the last one still open. Sample mode writes these into a
+ * folder so the Places setup and views can be tried without Whereday.
+ * @param {import('./days.js').Day} day @returns {string} */
+export function sampleWheredayFile(day) {
+  const start = Date.parse(day.start);
+  const weekday = new Date(start + 12 * 3600000).getDay();
+  const at = (/** @type {number} */ h, /** @type {number} */ m) => start + (h * 60 + m) * 60000;
+  /** @type {[number,number|null,string][]} */
+  const stays =
+    weekday === 0 || weekday === 6
+      ? [
+          [at(10, 40), at(13, 15), 'Dolores Park'],
+          [at(13, 40), at(14, 30), 'Blue Bottle Coffee'],
+          [at(14, 55), null, 'Home'],
+        ]
+      : [
+          [at(8, 52), at(12, 58), 'Office'],
+          [at(13, 6), at(13, 42), 'Blue Bottle Coffee'],
+          [at(13, 50), at(17, 35), 'Office'],
+          [at(18, 10), null, 'Home'],
+        ];
+  const iso = (/** @type {number} */ t) => new Date(t).toISOString();
+  return `${JSON.stringify(
+    {
+      exportDate: iso(at(21, 0)),
+      visits: stays.map(([a, d, name]) => ({
+        arrivedAt: iso(a),
+        ...(d === null ? {} : { departedAt: iso(d), durationMinutes: (d - a) / 60000 }),
+        locationName: name,
+        source: 'automatic',
+      })),
+    },
+    null,
+    2,
+  )}\n`;
+}

@@ -29,6 +29,12 @@ export async function pickFolder() {
   return { id, name };
 }
 
+/** Drop a stored folder and its bookmark (the folder itself is untouched). @param {string} id */
+export function forgetFolder(id) {
+  const { [id]: _gone, ...rest } = folders();
+  setJSON('folders', rest);
+}
+
 /** How the app's own export folder appears in Files. */
 export function documentsLabel() {
   return `${copy.documentsRoot}/${documents().name}`;

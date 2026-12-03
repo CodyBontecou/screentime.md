@@ -23,14 +23,14 @@ import { sampleComputerDay } from '../core/sample.js';
 const native = requireOptionalNativeModule(/** @type {string} */ ('ExportFolder'));
 
 /** iCloud lists a file that is only in the cloud as `.<name>.icloud`. @param {string} name */
-const placeholder = (name) => name.startsWith('.') && name.endsWith('.icloud');
+export const placeholder = (name) => name.startsWith('.') && name.endsWith('.icloud');
 /** @param {string} name */
-const realName = (name) => (placeholder(name) ? name.slice(1, -'.icloud'.length) : name);
+export const realName = (name) => (placeholder(name) ? name.slice(1, -'.icloud'.length) : name);
 /** @param {Directory} dir @param {string} name */
 const fileUri = (dir, name) => `${dir.uri.replace(/\/$/, '')}/${encodeURIComponent(name)}`;
 
 /** @param {Directory} dir @param {string} name */
-async function readText(dir, name) {
+export async function readText(dir, name) {
   // An Android document URI (SAF folder) is not a path: a child's URI can't be built by appending
   // its name, so find the file in the listing.
   if (dir.uri.startsWith('content://')) {
@@ -45,7 +45,7 @@ async function readText(dir, name) {
 
 /** Ask iCloud to fetch a cloud-only file; it is read on a later pass, never taken as empty.
  * @param {Directory} dir @param {string} name */
-function requestDownload(dir, name) {
+export function requestDownload(dir, name) {
   void native?.download?.(fileUri(dir, realName(name))).catch(() => {});
 }
 

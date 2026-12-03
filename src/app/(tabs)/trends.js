@@ -1,8 +1,20 @@
 import { useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { Banner, Card, Screen, Segmented, Title, color, mono, s } from '../../ui/kit.js';
 import { DayBars, Heatmap } from '../../ui/charts.js';
-import { useAliases, useCombined, useDays, usePrefs, useSyncState } from '../../ui/hooks.js';
+import {
+  useAliases,
+  useCombined,
+  useDays,
+  usePlaceSettings,
+  usePlaces,
+  usePrefs,
+  useSyncState,
+} from '../../ui/hooks.js';
+import { PlaceCard, PlaceDays, PlacesPromo, placeColors } from '../../ui/places.js';
+import { openWhereday, updatePlaceSettings } from '../../../client/places.js';
+import { placeTotals, sumPlaceTotals } from '../../../core/places.js';
+import { router } from 'expo-router';
 import {
   AppList,
   CategoryCard,
@@ -103,6 +115,15 @@ export default function TrendsScreen() {
     });
   const ready = mode === 'phone' ? !!data : !!combined.data;
   const first = data?.days[0];
+  // Places from Whereday: each day split by place, and the week's totals.
+  const ps = usePlaceSettings();
+  const placeLoad = usePlaces(last, 7).data;
+  const dayPlaces = days.map((d, i) =>
+    placeTotals(views[i]?.hours ?? [], placeLoad?.hours[d.date] ?? []),
+  );
+  const placeWeek = sumPlaceTotals(dayPlaces);
+  const colors = placeColors(placeWeek);
+  const showPlaces = !!ps.folderId && !!placeLoad && !placeLoad.error && placeLoad.days.length > 0;
   return (
     <Screen testID="screen-trends">
       <Title kicker={first ? `${shortDate(first.date)} – ${shortDate(last)}` : ''}>Trends</Title>
@@ -149,6 +170,50 @@ export default function TrendsScreen() {
               </Text>
               <ShareDonut slices={slices} testID="trends-distribution" />
             </Card>
+          )}
+          {showPlaces && (
+            <PlaceCard
+              title="Time by place"
+              totals={placeWeek}
+              colors={colors}
+              testID="trends-places"
+              footer={
+                <View style={{ gap: 8 }}>
+                  <PlaceDays
+                    days={days.map((d, i) => ({
+                      label: dayName(d.date).slice(0, 1),
+                      totals: dayPlaces[i] ?? [],
+                      file: placeLoad?.days.includes(d.date) ?? false,
+                    }))}
+                    colors={colors}
+                  />
+                  <Pressable
+                    accessibilityRole="link"
+                    onPress={() => void openWhereday()}
+                    style={{ minHeight: 44, justifyContent: 'center' }}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: '500', color: color.accent }}>
+                      Rename or merge places in Whereday
+                    </Text>
+                  </Pressable>
+                </View>
+              }
+            />
+          )}
+          {!ps.folderId && !ps.promoDismissed && (
+            <PlacesPromo onDismiss={() => updatePlaceSettings({ promoDismissed: true })} />
+          )}
+          {!ps.folderId && ps.promoDismissed && (
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => router.push('/places')}
+              style={{ minHeight: 44, justifyContent: 'center' }}
+              testID="trends-add-places"
+            >
+              <Text style={{ fontSize: 13, fontWeight: '500', color: color.accent }}>
+                Split your week by place with Whereday
+              </Text>
+            </Pressable>
           )}
           <Card style={{ gap: 10 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>

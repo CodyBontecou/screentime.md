@@ -1,0 +1,127 @@
+# Places from Whereday, sample data: the Today promo (Whereday icon + Get) → Connect it → Places
+# setup → Choose Whereday folder (sample builds connect Documents/Sample Whereday, no picker) →
+# Found 13 days + settings → Today shows the place strip and By place → Trends Time by place →
+# Office detail → Export › Places from Whereday → Disconnect → setup screen again.
+# Prerequisites: iOS simulator/iPhone or Android phone/emulator; a build bundled with
+#   EXPO_PUBLIC_SAMPLE_DATA=1 and EXPO_PUBLIC_DEV_PRO=1 (fictional data, Pro on); onboarding
+#   finished; the Places promo not dismissed. A Whereday connection left by an earlier run is
+#   undone first.
+# Side effects (sample data only): writes fictional Whereday files to Documents/Sample Whereday;
+#   connects then disconnects that folder, so it ends disconnected, on Export.
+# Coordinate exceptions: none. The recorder could not resolve most taps from its pre-tap tree (a
+#   stray AXTextField); each tap was converted to the id or text `describe` showed at that point.
+version: 2
+requires:
+  platform: [ios, android]
+steps:
+  - echo: Launch onboarded sample app, Whereday not connected; expect Today
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: today-change }
+      timeout: 30000
+  - await: { idle: true }
+
+  - echo: Setup only - if an earlier run stopped while connected, disconnect first
+  # `launch` keeps a running app as it is: close a Places screen an aborted run left open.
+  - when: { visible: { id: place-done } }
+    steps:
+      - tap: { id: place-done }
+  - when: { exists: { id: places-done } }
+    steps:
+      - scroll-to: { target: { id: places-done } }
+      - tap: { id: places-done }
+  - when: { visible: { id: places-close } }
+    steps:
+      - tap: { id: places-close }
+  - tap: { id: tab-export }
+  - await: { visible: { id: places-row } }
+  - when: { visible: { text: On · a Place column } }
+    steps:
+      - tap: { id: places-row }
+      - await: { visible: { id: places-strip-toggle }, timeout: 15000 }
+      - scroll-to: { target: { id: places-disconnect } }
+      - tap: { id: places-disconnect }
+      - tap: { text: Disconnect }
+      - tap: { id: places-close }
+  - tap: { id: tab-today }
+  - scroll-to: { target: { id: today-change }, direction: up }
+  - await: { visible: { id: today-change } }
+  - await: { idle: true }
+
+  - echo: Before connecting, the promo shows Whereday's Get button; tap Connect it
+  # Scroll past the link to the next card: stopping at the link itself can leave it under the
+  # tab bar on taller phones, and the tap then lands on Trends.
+  - scroll-to: { target: { id: today-distribution-ring } }
+  - await: { idle: true }
+  - await: { visible: { id: get-whereday } }
+  - tap: { id: places-promo-connect }
+  - await:
+      visible: { id: places-choose }
+      timeout: 10000
+  - await: { idle: true }
+
+  - echo: Choose Whereday folder; expect Found 13 days and the settings
+  - tap: { id: places-choose }
+  - await:
+      visible: { id: places-strip-toggle }
+      timeout: 15000
+  - await: { visible: { text: Found 13 days } }
+  - await: { idle: true }
+
+  - echo: Done; expect Today with the place strip and the By place card
+  - scroll-to: { target: { id: places-done } }
+  - tap: { id: places-done }
+  - await:
+      visible: { id: tab-today }
+      timeout: 10000
+  - await: { idle: true }
+  # Today keeps its scroll position from before Places opened, so the strip can be above.
+  - scroll-to: { target: { id: place-strip }, direction: up }
+  - await: { visible: { id: place-strip } }
+  - scroll-to: { target: { id: today-places } }
+  - await: { visible: { id: today-places } }
+  # A tap during scroll momentum only stops the scroll: settle before switching tabs.
+  - await: { idle: true }
+
+  - echo: Trends shows Time by place; open the Office detail
+  - tap: { id: tab-trends }
+  - await:
+      visible: { id: trends-insight-total }
+      timeout: 15000
+  - await: { idle: true }
+  - scroll-to: { target: { id: trends-places } }
+  - await: { idle: true }
+  - tap: { text: Office, within: { id: trends-places } }
+  - await:
+      visible: { id: screen-place }
+      timeout: 10000
+  - await: { idle: true }
+  - await: { visible: { text: When you're on your phone here } }
+
+  - echo: Close the detail; Export › Places from Whereday › Disconnect; expect the setup screen
+  - scroll-to: { target: { id: place-done } }
+  - await: { idle: true }
+  - tap: { id: place-done }
+  - await:
+      visible: { id: tab-export }
+      timeout: 10000
+  - await: { idle: true }
+  - tap: { id: tab-export }
+  - await: { visible: { id: places-row } }
+  - await: { idle: true }
+  - tap: { id: places-row }
+  - await:
+      visible: { id: places-strip-toggle }
+      timeout: 15000
+  - await: { idle: true }
+  - scroll-to: { target: { id: places-disconnect } }
+  - await: { idle: true }
+  - tap: { id: places-disconnect }
+  - await: { visible: { text: Disconnect Whereday? } }
+  - tap: { text: Disconnect }
+  - await:
+      visible: { id: places-choose }
+      timeout: 10000
+  - await: { hidden: { id: places-disconnect } }
+  - tap: { id: places-close }
+  - await: { visible: { id: places-row } }
