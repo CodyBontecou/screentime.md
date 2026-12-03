@@ -58,6 +58,10 @@ export function settingsChange(input) {
       const on = bool(a.on);
       return (s) => void (s.tracking.startAtLogin = on);
     }
+    case 'menuBar': {
+      const on = bool(a.on);
+      return (s) => void (s.tracking.menuBar = on);
+    }
     case 'pause': {
       const minutes = int(a.minutes, 0, 24 * 60);
       return (s) => void (s.tracking.pausedUntil = minutes ? Date.now() + minutes * 60000 : null);
