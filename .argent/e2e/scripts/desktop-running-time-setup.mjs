@@ -21,5 +21,8 @@ execFileSync('node', ['scripts/sample-folder.js', profile], { cwd: desktop, stdi
 const file = join(profile, 'data', 'settings.json');
 const settings = JSON.parse(readFileSync(file, 'utf8'));
 settings.tracking = { ...settings.tracking, idleMinutes: 1440 };
+// A fixed device id: the app instance the runner retires after this script (it booted before the
+// reset) then writes to the same day file as the fresh one, not to a second "this Mac".
+settings.device = { id: 'e2e-this-mac', name: 'This Mac (e2e)' };
 writeFileSync(file, JSON.stringify(settings));
 console.log(`profile ready at ${profile} (idle after 24 h)`);
