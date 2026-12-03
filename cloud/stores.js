@@ -136,7 +136,9 @@ async function appleGet(env, fetch, path) {
   const token = await appleJwt(env);
   for (const host of appleHosts) {
     const res = await fetch(host + path, { headers: { authorization: `Bearer ${token}` } });
-    if (res.status === 404) continue;
+    // Production answers 401 for an app that isn't on the App Store yet; the sandbox still
+    // knows its TestFlight purchases. A bad key fails there too.
+    if (res.status === 404 || (res.status === 401 && host === appleHosts[0])) continue;
     if (res.status === 400) throw notPro('The App Store does not know this purchase.');
     if (!res.ok)
       throw new ProofError(502, `The App Store answered ${res.status}. Try again later.`);
