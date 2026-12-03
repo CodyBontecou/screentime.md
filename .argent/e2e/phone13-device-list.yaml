@@ -1,0 +1,115 @@
+# iPhone device list (view-only iPhone, iCloud Drive sync folder): another device in the folder is
+# opened from Sync, renamed (synced nickname), archived, restored, then deleted with its files
+# ("Delete files and device"). It only acts on a fictional device planted for the run.
+#
+# Prerequisites:
+#   - Device build of tech.isolated.screentime (Metro reachable), onboarding done, sync folder
+#     "screentime.md sync" in iCloud Drive chosen (Export > Sync with your computer).
+#   - Before EACH run, plant a fresh fictional device in that folder from the Mac and wait until the
+#     phone lists it (iCloud takes a few seconds to a minute):
+#       node .argent/e2e/scripts/qa-throwaway-device.mjs \
+#         "$HOME/Library/Mobile Documents/com~apple~CloudDocs/screentime.md sync"
+#     Only one QA throwaway device may be in the folder.
+#   - Run: argent e2e run phone13-device-list --platform ios --device <iPhone udid>
+# Side effects: deletes the planted device's folder from the iCloud sync folder (for every device)
+#   and writes this phone's settings/<id>.json there with the choice (nickname, archived, deleted).
+#   The user's real devices are listed on screen but never touched.
+# Notes: the nickname is typed as "Q" then "a renamed": on a physical iPhone the character after a
+#   capital is dropped while the keyboard leaves shift, and the field capitalizes words, so it reads
+#   "Qa renamed". The archive checks are scoped after the list's hint line, which separates the
+#   active list from Archived devices (other archived devices may exist).
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Launch. Open Export > Sync with your computer; expect the planted device listed
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: tab-export }
+      timeout: 120000
+  - await: { idle: true }
+  - tap: { id: tab-export }
+  - await:
+      visible: { id: sync-row }
+      timeout: 15000
+  - await: { idle: true }
+  - tap: { id: sync-row }
+  - await:
+      visible: { id: screen-sync }
+      timeout: 15000
+  - await: { idle: true }
+  - scroll-to:
+      target: { text: Tap a device to rename it }
+  - await:
+      visible: { text: QA throwaway device }
+      timeout: 60000
+
+  - echo: Open it and rename it; expect the nickname in the list
+  - tap: { text: QA throwaway device }
+  - await:
+      visible: { id: device-nickname }
+      timeout: 15000
+  - await: { idle: true }
+  - tap: { id: device-nickname }
+  - tool: keyboard
+    args:
+      text: Q
+  - tool: keyboard
+    args:
+      text: a renamed
+  - tap: { id: device-nickname-save }
+  - await:
+      visible: { id: screen-sync }
+      timeout: 15000
+  - await: { idle: true }
+  - assert:
+      visible: { text: Qa renamed }
+
+  - echo: Archive it; expect it under Archived devices
+  - tap: { text: Qa renamed }
+  - await:
+      visible: { id: device-archive }
+      timeout: 15000
+  - await: { idle: true }
+  - tap: { id: device-archive }
+  - await:
+      visible: { id: screen-sync }
+      timeout: 15000
+  - await: { idle: true }
+  - assert:
+      visible: { text: Qa renamed, after: { text: Tap a device to rename it } }
+
+  - echo: Restore it; expect it back in Other devices
+  - tap: { text: Qa renamed }
+  - await:
+      visible: { id: device-restore }
+      timeout: 15000
+  - await: { idle: true }
+  - tap: { id: device-restore }
+  - await:
+      visible: { id: screen-sync }
+      timeout: 15000
+  - await: { idle: true }
+  - assert:
+      visible: { text: Qa renamed }
+  - assert:
+      hidden: { text: Qa renamed, after: { text: Tap a device to rename it } }
+
+  - echo: Delete files and device, confirm; expect it gone from both lists
+  - tap: { text: Qa renamed }
+  - await:
+      visible: { id: device-delete }
+      timeout: 15000
+  - await: { idle: true }
+  - tap: { id: device-delete }
+  - await:
+      visible: { id: device-confirm }
+      timeout: 10000
+  - tap: { id: device-confirm }
+  - await:
+      visible: { id: screen-sync }
+      timeout: 20000
+  - await: { idle: true }
+  - assert:
+      hidden: { text: Qa renamed }
