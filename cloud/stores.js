@@ -7,6 +7,8 @@
  * own credentials, so their signed payloads are read without checking the signature again.
  *
  * A check returns a stable id of the purchase (the same across renewals) and when Pro ends.
+ * Sandbox and test purchases (TestFlight, App Review, Play license testers) are free, so they
+ * count for 7 days from when they were made, unless `ALLOW_SANDBOX` is set (test servers).
  */
 import { productIds, subscriptionIds } from '../core/plans.js';
 
@@ -16,7 +18,10 @@ export const appId = 'tech.isolated.screentime';
 /** @typedef {import('../core/cloud.js').PurchaseProof} PurchaseProof */
 /** @typedef {{id:string,expiresAt:number|null}} Purchase */
 /** @typedef {(url:string,init?:RequestInit)=>Promise<Response>} Fetch */
-/** @typedef {{APPLE_ISSUER_ID?:string,APPLE_KEY_ID?:string,APPLE_PRIVATE_KEY?:string,GOOGLE_SERVICE_ACCOUNT?:string,ALLOW_DEV_PROOF?:string}} StoreEnv */
+/** @typedef {{APPLE_ISSUER_ID?:string,APPLE_KEY_ID?:string,APPLE_PRIVATE_KEY?:string,GOOGLE_SERVICE_ACCOUNT?:string,ALLOW_DEV_PROOF?:string,ALLOW_SANDBOX?:string}} StoreEnv */
+/** Things a check noticed that the operator should know about (`apple-production-401`). The
+ * worker passes them on in the `x-store-warning` header, which the deploy smoke test reads.
+ * @typedef {string[]} Warnings */
 
 export class ProofError extends Error {
   /** @param {number} status @param {string} message */
@@ -29,6 +34,19 @@ export class ProofError extends Error {
 const notPro = (/** @type {string} */ why) => new ProofError(402, why);
 const unset = () => new ProofError(503, 'Purchase checks are not set up on this server yet.');
 const allIds = /** @type {string[]} */ (Object.values(productIds));
+
+/** How long a sandbox or test purchase counts, from when it was made. Covers App Review. */
+export const sandboxMs = 7 * 86400000;
+
+/** A sandbox or test purchase ends `sandboxMs` after it was made, sooner if it ends anyway.
+ * @param {Purchase} purchase @param {number} madeAt @param {StoreEnv} env @returns {Purchase} */
+function capSandbox(purchase, madeAt, env) {
+  if (env.ALLOW_SANDBOX === '1') return purchase;
+  const cap = (madeAt || Date.now()) + sandboxMs;
+  const expiresAt = purchase.expiresAt === null ? cap : Math.min(purchase.expiresAt, cap);
+  if (expiresAt <= Date.now()) throw notPro('Test purchases count for 7 days. This one has ended.');
+  return { ...purchase, expiresAt };
+}
 
 /** The proof in a request body, or null when it isn't one. @param {unknown} value
  * @returns {PurchaseProof|null} */
@@ -52,13 +70,13 @@ export function parseProof(value) {
 }
 
 /** @param {PurchaseProof} proof @param {StoreEnv} env @param {Fetch} fetch
- * @returns {Promise<Purchase>} */
-export async function verifyProof(proof, env, fetch) {
+ * @param {Warnings} [warnings] @returns {Promise<Purchase>} */
+export async function verifyProof(proof, env, fetch, warnings = []) {
   if (proof.store === 'dev') {
     if (env.ALLOW_DEV_PROOF === '1') return { id: 'dev', expiresAt: null };
     throw notPro('screentime.md Cloud is part of Pro.');
   }
-  if (proof.store === 'apple') return verifyApple(proof.transactionId, env, fetch);
+  if (proof.store === 'apple') return verifyApple(proof.transactionId, env, fetch, warnings);
   return verifyGoogle(proof.productId, proof.purchaseToken, env, fetch);
 }
 
@@ -131,36 +149,52 @@ async function appleJwt(env) {
   return value;
 }
 
-/** @param {StoreEnv} env @param {Fetch} fetch @param {string} path @returns {Promise<any>} */
-async function appleGet(env, fetch, path) {
+/** The answer and whether the sandbox gave it. @param {StoreEnv} env @param {Fetch} fetch
+ * @param {string} path @param {Warnings} warnings
+ * @returns {Promise<{body:any,sandbox:boolean}>} */
+async function appleGet(env, fetch, path, warnings) {
   const token = await appleJwt(env);
   for (const host of appleHosts) {
     const res = await fetch(host + path, { headers: { authorization: `Bearer ${token}` } });
+    const production = host === appleHosts[0];
     // Production answers 401 for an app that isn't on the App Store yet; the sandbox still
-    // knows its TestFlight purchases. A bad key fails there too.
-    if (res.status === 404 || (res.status === 401 && host === appleHosts[0])) continue;
+    // knows its TestFlight purchases. Once the app is out, a 401 there means the key is broken
+    // and every real purchase fails: say so loudly (the deploy smoke test fails on it).
+    if (res.status === 401 && production) {
+      console.error(
+        'App Store production API answered 401: the In-App Purchase key (APPLE_*) is wrong, ' +
+          'or the app is not on the App Store yet. Trying the sandbox.',
+      );
+      if (!warnings.includes('apple-production-401')) warnings.push('apple-production-401');
+      continue;
+    }
+    if (res.status === 404) continue;
     if (res.status === 400) throw notPro('The App Store does not know this purchase.');
     if (!res.ok)
       throw new ProofError(502, `The App Store answered ${res.status}. Try again later.`);
-    return res.json();
+    return { body: await res.json(), sandbox: !production };
   }
   throw notPro('The App Store does not know this purchase.');
 }
 
 /** @param {string} transactionId @param {StoreEnv} env @param {Fetch} fetch
- * @returns {Promise<Purchase>} */
-async function verifyApple(transactionId, env, fetch) {
-  const info = await appleGet(env, fetch, `/inApps/v1/transactions/${transactionId}`);
-  const tx = payloadOf(info?.signedTransactionInfo);
+ * @param {Warnings} warnings @returns {Promise<Purchase>} */
+async function verifyApple(transactionId, env, fetch, warnings) {
+  const info = await appleGet(env, fetch, `/inApps/v1/transactions/${transactionId}`, warnings);
+  const tx = payloadOf(info.body?.signedTransactionInfo);
   if (tx.bundleId !== appId || !allIds.includes(tx.productId))
     throw notPro('That purchase is not screentime.md Pro.');
   const id = `apple:${tx.originalTransactionId}`;
+  // TestFlight, App Review and Xcode purchases: free, and a sandbox lifetime never ends.
+  const sandbox = info.sandbox || (tx.environment !== undefined && tx.environment !== 'Production');
+  const madeAt = Number(tx.originalPurchaseDate ?? tx.purchaseDate) || 0;
   if (tx.productId === productIds.lifetime) {
     if (tx.revocationDate) throw notPro('That purchase was refunded.');
-    return { id, expiresAt: null };
+    return sandbox ? capSandbox({ id, expiresAt: null }, madeAt, env) : { id, expiresAt: null };
   }
   // A subscription: its newest renewal decides, whichever transaction the app sent.
-  const subs = await appleGet(env, fetch, `/inApps/v1/subscriptions/${transactionId}`);
+  const subs = (await appleGet(env, fetch, `/inApps/v1/subscriptions/${transactionId}`, warnings))
+    .body;
   let expiresAt = 0;
   for (const group of subs?.data ?? [])
     for (const last of group?.lastTransactions ?? []) {
@@ -175,7 +209,7 @@ async function verifyApple(transactionId, env, fetch) {
         );
     }
   if (expiresAt <= Date.now()) throw notPro('This subscription has ended.');
-  return { id, expiresAt };
+  return sandbox ? capSandbox({ id, expiresAt }, madeAt, env) : { id, expiresAt };
 }
 
 // Google --------------------------------------------------------------------------------------
@@ -256,7 +290,11 @@ async function verifyGoogle(productId, token, env, fetch) {
     const p = await googleGet(env, fetch, `/products/${productId}/tokens/${t}`);
     if (p?.purchaseState !== 0 || typeof p.orderId !== 'string')
       throw notPro('That purchase is not complete.');
-    return { id: `google:${p.orderId}`, expiresAt: null };
+    const purchase = { id: `google:${p.orderId}`, expiresAt: null };
+    // purchaseType 0: a license tester's test purchase (1 promo and 2 rewarded are real).
+    return p.purchaseType === 0
+      ? capSandbox(purchase, Number(p.purchaseTimeMillis) || 0, env)
+      : purchase;
   }
   const s = await googleGet(env, fetch, `/subscriptionsv2/tokens/${t}`);
   if (!liveStates.includes(s?.subscriptionState)) throw notPro('This subscription has ended.');
@@ -267,5 +305,7 @@ async function verifyGoogle(productId, token, env, fetch) {
   if (expiresAt <= Date.now() || typeof s.latestOrderId !== 'string')
     throw notPro('This subscription has ended.');
   // Renewals add `..N` to the first order id; without it the id stays the same.
-  return { id: `google:${s.latestOrderId.replace(/\.\.\d+$/, '')}`, expiresAt };
+  const purchase = { id: `google:${s.latestOrderId.replace(/\.\.\d+$/, '')}`, expiresAt };
+  // A license tester's subscription carries `testPurchase`.
+  return s.testPurchase ? capSandbox(purchase, Date.parse(s.startTime) || 0, env) : purchase;
 }

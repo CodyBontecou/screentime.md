@@ -17,6 +17,11 @@
   "ratelimits": [
     { "name": "RATE", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
   ],
+  // Hourly retention run (`scheduled` in worker.js): deletes groups whose Pro ended more than
+  // 30 days ago and expired pairings.
+  "triggers": { "crons": ["17 * * * *"] },
+  // Vars for test servers only, never on sync.screentime.md: ALLOW_DEV_PROOF=1 accepts test
+  // proofs; ALLOW_SANDBOX=1 lets sandbox/test store purchases count past 7 days.
   // Secrets (`wrangler secret put`): PURCHASE_SECRET (random; keys the purchase hashes),
   // APPLE_ISSUER_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY (App Store Connect In-App Purchase key),
   // GOOGLE_SERVICE_ACCOUNT (the service account's JSON key). See docs/cloud-sync.md.
