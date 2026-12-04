@@ -7,6 +7,7 @@ import { currentEntitlement, purchaseProof } from './purchases.js';
 import { devCloudBase } from './env.js';
 import { syncState } from './sync-state.js';
 import {
+  CloudError,
   base32,
   cloudBase,
   cloudClient,
@@ -14,6 +15,7 @@ import {
   emptyIndex,
   fromBase32,
   fromUtf8,
+  groupGone,
   joinWithCode,
   newPairingCode,
   newSyncKey,
@@ -24,6 +26,7 @@ import {
   removeDeviceDays,
   removeOwn,
   renewing,
+  rotatedMirror,
   runMirror,
   sealPairing,
 } from '../core/cloud.js';
@@ -38,6 +41,9 @@ import { syncRoot } from '../core/sync.js';
 export const cloudFolderId = 'cloud';
 export const cloudFolderName = 'screentime.md Cloud';
 const keyName = 'cloud-sync-key';
+/** The new key while a key change is under way (see rotateCloud). */
+const nextKeyName = 'cloud-sync-key-next';
+const keyOptions = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY };
 const base = devCloudBase || cloudBase;
 const indexName = 'cloud-index';
 const statusName = 'cloud-status';
@@ -97,11 +103,16 @@ export function cloudDirectory() {
   return dir;
 }
 
-async function syncKey() {
-  const text = await SecureStore.getItemAsync(keyName);
+/** @param {string} name */
+async function storedKey(name) {
+  const text = await SecureStore.getItemAsync(name);
   const key = text ? fromBase32(text) : null;
-  if (!key || key.length !== 32)
-    throw new Error('Cloud sync lost its key on this phone. Join again with a code.');
+  return key?.length === 32 ? key : null;
+}
+
+async function syncKey() {
+  const key = await storedKey(keyName);
+  if (!key) throw new Error('Cloud sync lost its key on this phone. Join again with a code.');
   return key;
 }
 
@@ -117,9 +128,8 @@ const proof = () => purchaseProof().catch(() => null);
  * @param {Uint8Array} key */
 async function use(key) {
   await cloudClient(fetchBytes, base, await cloudKeys(expoCrypto, key)).join(await proof());
-  await SecureStore.setItemAsync(keyName, base32(key), {
-    keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
-  });
+  await SecureStore.setItemAsync(keyName, base32(key), keyOptions);
+  await SecureStore.deleteItemAsync(nextKeyName);
   const dir = new Directory(Paths.document, '.cloud-sync');
   if (dir.exists) dir.delete();
   cloudDirectory();
@@ -162,6 +172,44 @@ export async function cloudRecoveryKey() {
   return recoveryKey(expoCrypto, await syncKey());
 }
 
+/** Change the sync key (docs/cloud-sync.md, "Changing the key"): the group moves to a new key,
+ * so a removed device, or anyone with the old key or recovery key, can't read what is synced
+ * afterwards. The other devices join again with a code. Returns the new recovery key. */
+export async function rotateCloud() {
+  await requirePro();
+  await syncKey();
+  // Kept before the server hears of it, so a change cut off halfway finishes on the next pass.
+  if (!(await storedKey(nextKeyName)))
+    await SecureStore.setItemAsync(nextKeyName, base32(newSyncKey(expoCrypto)), keyOptions);
+  await finishRotation();
+  return cloudRecoveryKey();
+}
+
+/** Move the group to the pending new key, then use it here: this phone's files go up again and
+ * the other devices' copies leave the mirror until they join again. */
+async function finishRotation() {
+  const next = await storedKey(nextKeyName);
+  if (!next) return;
+  const keys = await cloudKeys(expoCrypto, next);
+  try {
+    await cloudClient(fetchBytes, base, await cloudKeys(expoCrypto, await syncKey())).rotate(keys);
+  } catch (error) {
+    // The server said no for good (not a lost connection): drop the pending key.
+    if (error instanceof CloudError) await SecureStore.deleteItemAsync(nextKeyName);
+    throw error;
+  }
+  const root = new Directory(cloudDirectory(), syncRoot);
+  const reset = rotatedMirror(parseIndex(getJSON(indexName, null)));
+  for (const path of reset.drop) {
+    const f = new File(root, ...path.split('/'));
+    if (f.exists) f.delete();
+  }
+  setJSON(indexName, reset.index);
+  await SecureStore.setItemAsync(keyName, base32(next), keyOptions);
+  await SecureStore.deleteItemAsync(nextKeyName);
+  saveStatus({ error: '' });
+}
+
 /** @param {Directory} root @param {string} path */
 function fileAt(root, path) {
   const parts = path.split('/');
@@ -202,6 +250,7 @@ async function pass() {
   if (!cloudOn() || !ownId) return 0;
   try {
     await requirePro();
+    await finishRotation();
     const keys = await cloudKeys(expoCrypto, await syncKey());
     const root = new Directory(cloudDirectory(), syncRoot);
     root.create({ intermediates: true, idempotent: true });
@@ -242,10 +291,17 @@ export async function leaveCloud(everything) {
   if (key) {
     const keys = await cloudKeys(expoCrypto, key);
     const client = cloudClient(fetchBytes, base, keys);
-    if (everything) await client.destroy();
-    else await removeOwn(expoCrypto, keys, client.files, parseIndex(getJSON(indexName, null)));
+    // A group that is gone (deleted, or moved to a new key) leaves nothing to delete.
+    await (
+      everything
+        ? client.destroy()
+        : removeOwn(expoCrypto, keys, client.files, parseIndex(getJSON(indexName, null)))
+    ).catch((error) => {
+      if (!groupGone(error)) throw error;
+    });
   }
   await SecureStore.deleteItemAsync(keyName);
+  await SecureStore.deleteItemAsync(nextKeyName);
   const dir = new Directory(Paths.document, '.cloud-sync');
   if (dir.exists) dir.delete();
   setJSON(indexName, null);

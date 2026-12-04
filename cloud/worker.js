@@ -20,7 +20,7 @@ import { ProofError, parseProof, verifyProof } from './stores.js';
 /** `PURCHASE_SECRET` keys the purchase hashes. `RATE` limits the unauthenticated and store-calling
  * requests per IP. `storeFetch` replaces fetch for the store APIs in tests.
  * @typedef {import('./stores.js').StoreEnv & {DB:D1,BLOBS:R2,PURCHASE_SECRET?:string,RATE?:RateLimit,storeFetch?:import('./stores.js').Fetch}} Env */
-/** @typedef {{id:string,paidUntil:number|null}} Group */
+/** @typedef {{id:string,paidUntil:number|null,purchase:string}} Group */
 
 const limits = {
   fileBytes: 8 * 1024 * 1024,
@@ -61,21 +61,34 @@ function same(a, b) {
   return diff === 0;
 }
 
-/** The group a request is authorized for, or null. @param {Request} request @param {Env} env
- * @returns {Promise<Group|null>} */
+/** The group a request is authorized for; `moved` when its key was replaced (rotation); null
+ * otherwise. @param {Request} request @param {Env} env @returns {Promise<Group|'moved'|null>} */
 async function authorize(request, env) {
   const m = /^Bearer ([0-9a-z]{26})\.([0-9a-z]{52})$/.exec(
     request.headers.get('authorization') ?? '',
   );
   if (!m?.[1] || !m[2]) return null;
-  /** @type {{ auth_hash: string, paid_until: number|null }|null} */
-  const row = await env.DB.prepare('select auth_hash, paid_until from groups where id = ?')
+  /** @type {{ auth_hash: string, paid_until: number|null, purchase: string }|null} */
+  const row = await env.DB.prepare(
+    'select auth_hash, paid_until, purchase from groups where id = ?',
+  )
     .bind(m[1])
     .first();
-  return row && same(row.auth_hash, await sha256(m[2]))
-    ? { id: m[1], paidUntil: row.paid_until }
+  if (!row) return (await moved(m[1], env)) ? 'moved' : null;
+  return same(row.auth_hash, await sha256(m[2]))
+    ? { id: m[1], paidUntil: row.paid_until, purchase: row.purchase }
     : null;
 }
+
+/** Whether a group id was replaced by a key rotation. @param {string} id @param {Env} env */
+async function moved(id, env) {
+  return !!(await env.DB.prepare('select 1 as x from moved where id = ?').bind(id).first());
+}
+const movedError = () =>
+  fail(
+    410,
+    'The sync key was changed on another device. Stop cloud sync here, then join again with a code from one of your devices.',
+  );
 
 /** @param {Group} group */
 const lapsed = (group) => group.paidUntil !== null && group.paidUntil + limits.graceMs < Date.now();
@@ -157,6 +170,8 @@ async function createGroup(request, env) {
   const existing = await env.DB.prepare('select auth_hash from groups where id = ?')
     .bind(group)
     .first();
+  // An old key (or its recovery key) can't bring a rotated group back.
+  if (!existing && (await moved(group, env))) return movedError();
   // Joining a group needs only its key: the purchase that started it covers it.
   if (existing) return same(existing.auth_hash, hash) ? json({ ok: true }) : fail(409, 'Taken.');
   if (!(await allowed(request, env, 'create'))) return slowDown();
@@ -183,6 +198,38 @@ async function renewGroup(request, group, env) {
     .bind(paid.paidUntil, paid.purchase, group.id)
     .run();
   return json({ ok: true, paidUntil: paid.paidUntil });
+}
+
+/** Move the group to a new sync key (docs/cloud-sync.md, "Changing the key"): create the new
+ * group with the same purchase and paid-until, remember the old id, then delete everything the
+ * old group stored. Devices still on the old key then get 410 instead of reading on. The new
+ * group replaces the old one, so it takes no purchase check and doesn't count against the cap.
+ * Sending the same new key again finishes a rotation that was cut off.
+ * @param {Request} request @param {Group} group @param {Env} env */
+async function rotateGroup(request, group, env) {
+  const { group: next, token } = await body(request);
+  if (typeof next !== 'string' || !idPattern.test(next) || next === group.id)
+    return fail(400, 'Invalid group.');
+  if (typeof token !== 'string' || !tokenPattern.test(token)) return fail(400, 'Invalid token.');
+  if (!(await allowed(request, env, 'create'))) return slowDown();
+  const hash = await sha256(token);
+  /** @type {{ auth_hash: string }|null} */
+  const existing = await env.DB.prepare('select auth_hash from groups where id = ?')
+    .bind(next)
+    .first();
+  if (existing ? !same(existing.auth_hash, hash) : await moved(next, env))
+    return fail(409, 'Taken.');
+  await env.DB.batch([
+    env.DB.prepare(
+      `insert into groups (id, auth_hash, seq, bytes, files, created_at, paid_until, purchase)
+       values (?, ?, 0, 0, 0, ?, ?, ?) on conflict (id) do nothing`,
+    ).bind(next, hash, Date.now(), group.paidUntil, group.purchase),
+    env.DB.prepare(
+      'insert into moved (id, moved_at) values (?, ?) on conflict (id) do nothing',
+    ).bind(group.id, Date.now()),
+  ]);
+  await deleteGroup(group.id, env);
+  return json({ ok: true, paidUntil: group.paidUntil }, 201);
 }
 
 /** @param {URL} url @param {string} group @param {Env} env */
@@ -345,6 +392,7 @@ export default {
           : slowDown();
 
       const group = await authorize(request, env);
+      if (group === 'moved') return movedError();
       if (!group) return fail(401, 'This device is no longer in the sync group.');
       const id = group.id;
       // Reading and deleting keep working after Pro ends; adding data doesn't.
@@ -352,6 +400,8 @@ export default {
       if (path === '/v1/group' && method === 'DELETE') return await deleteGroup(id, env);
       if (path === '/v1/group/proof' && method === 'POST')
         return await renewGroup(request, group, env);
+      if (path === '/v1/group/rotate' && method === 'POST')
+        return await rotateGroup(request, group, env);
       if (path === '/v1/pairings' && method === 'POST')
         return lapsed(group) ? lapsedError() : await offerPairing(request, id, env);
       const file = /^\/v1\/files\/([0-9a-z]{26})$/.exec(path);

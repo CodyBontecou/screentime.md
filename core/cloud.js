@@ -378,6 +378,19 @@ export async function removeOwn(c, keys, cloud, index) {
   return { ...index, pushed: {} };
 }
 
+/** After a key rotation the mirror starts over: every own file goes up again under the new key,
+ * and the other devices' copies leave the mirror until those devices join the new group.
+ * Returns the fresh index and the paths to remove from the mirror. @param {MirrorIndex} index */
+export function rotatedMirror(index) {
+  return { index: emptyIndex(), drop: Object.keys(parseIndex(index).pulled) };
+}
+
+/** True when the server no longer knows this key's group: removed (401) or rotated (410). Leaving
+ * then only has to forget the key. @param {unknown} error */
+export function groupGone(error) {
+  return error instanceof CloudError && (error.status === 401 || error.status === 410);
+}
+
 /** Delete another device's day files from the server (Devices › Delete files); every device then
  * drops its copies on its next pass. Its settings file stays: it holds the names it gave apps.
  * Returns the index without those files; the caller removes them from its mirror.
@@ -425,6 +438,25 @@ export function cloudClient(fetch, base, keys) {
         headers: json,
         auth: false,
       });
+    },
+    /** Move the group to the keys of a new sync key (rotation): the server makes the new group
+     * and deletes everything of this one. When an earlier try already went through but its
+     * answer was lost, this group answers 410; the new one then exists, which ends it too.
+     * @param {CloudKeys} next */
+    async rotate(next) {
+      try {
+        await call('POST', '/v1/group/rotate', {
+          body: JSON.stringify({ group: next.group, token: next.token }),
+          headers: json,
+        });
+      } catch (error) {
+        if (!(error instanceof CloudError) || error.status !== 410) throw error;
+        await cloudClient(fetch, base, next)
+          .join(null)
+          .catch(() => {
+            throw error;
+          });
+      }
     },
     /** Renew the group's Pro with a current purchase. @param {PurchaseProof} proof */
     async prove(proof) {

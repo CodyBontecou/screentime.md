@@ -6,9 +6,11 @@ import {
   base32,
   cloudClient,
   cloudKeys,
+  cloudName,
   emptyIndex,
   fromBase32,
   fromUtf8,
+  groupGone,
   hmac,
   joinWithCode,
   newPairingCode,
@@ -20,6 +22,7 @@ import {
   removeDeviceDays,
   removeOwn,
   renewing,
+  rotatedMirror,
   runMirror,
   sealFile,
   sealPairing,
@@ -260,6 +263,122 @@ assert.equal(blobs.size, 0);
 assert.equal(sqlite.prepare('select count(*) as n from files').get()?.n, 0);
 await assert.rejects(client.files.list(0), /no longer in the sync group/);
 
+// Key rotation --------------------------------------------------------------------------------
+// Three devices share a group; the old phone stops cloud sync but someone kept its key (or the
+// recovery key). The Mac changes the key, the iPad joins again with a code from the Mac. Nothing
+// uploaded afterwards is readable with the old key, and the old group is gone from the server.
+{
+  const oldKey = newSyncKey(c);
+  const oldKeys = await cloudKeys(c, oldKey);
+  const oldClient = cloudClient(fetch, base, oldKeys);
+  await oldClient.join(dev);
+  const rMac = device('mac-1');
+  const rPad = device('ipad-3');
+  const rGone = device('phone-2');
+  rMac.files.set('devices/mac-1/2026-12-01.json', '{"before":1}');
+  rPad.files.set('devices/ipad-3/2026-12-01.json', '{"before":2}');
+  rGone.files.set('devices/phone-2/2026-12-01.json', '{"before":3}');
+  for (const d of [rMac, rPad, rGone, rMac, rPad]) await pass(d, oldKeys);
+  assert.equal(rMac.files.size, 3, 'Everyone synced under the old key');
+  await oldClient.offer(await sealPairing(c, newPairingCode(c), oldKey));
+  // The phone leaves; whoever copied its key keeps it.
+  rGone.index = await removeOwn(c, oldKeys, oldClient.files, rGone.index);
+  const stolen = await recoveryKey(c, oldKey);
+  const groupsBefore = sqlite.prepare('select count(*) as n from groups').get()?.n;
+
+  // The Mac changes the key.
+  const newKey = newSyncKey(c);
+  const newKeys = await cloudKeys(c, newKey);
+  await oldClient.rotate(newKeys);
+  assert.equal(
+    sqlite.prepare('select count(*) as n from groups').get()?.n,
+    groupsBefore,
+    'The new group replaces the old one',
+  );
+  assert.equal(
+    sqlite.prepare('select count(*) as n from files where group_id = ?').get(oldKeys.group)?.n,
+    0,
+    "The old group's files are gone",
+  );
+  assert.equal(
+    sqlite.prepare('select count(*) as n from pairings where group_id = ?').get(oldKeys.group)?.n,
+    0,
+    "The old group's pairings are gone",
+  );
+  assert.ok(
+    ![...blobs.keys()].some((k) => k.startsWith(`${oldKeys.group}/`)),
+    "The old group's blobs are gone",
+  );
+  // Sending it again (an answer that got lost) finishes without harm.
+  await oldClient.rotate(newKeys);
+  await assert.rejects(
+    oldClient.rotate(await cloudKeys(c, newSyncKey(c))),
+    (e) => groupGone(e) && /key was changed/.test(String(e)),
+    'Rotating from the old key again fails',
+  );
+
+  const reset = rotatedMirror(rMac.index);
+  for (const p of reset.drop) await rMac.folder.remove(p);
+  rMac.index = reset.index;
+  assert.deepEqual([...rMac.files.keys()], ['devices/mac-1/2026-12-01.json'], 'Only own files');
+  rMac.files.set('devices/mac-1/2026-12-02.json', '{"after":1}');
+  assert.equal((await pass(rMac, newKeys)).pushed, 2, 'The Mac uploads again under the new key');
+
+  // The iPad, offline during the change, learns it on its next pass and joins with a new code.
+  await assert.rejects(pass(rPad, oldKeys), /key was changed on another device/);
+  const padCode = newPairingCode(c);
+  const newClient = cloudClient(fetch, base, newKeys);
+  await newClient.offer(await sealPairing(c, padCode, newKey));
+  const padKey = await joinWithCode(c, fetch, base, padCode);
+  await cloudClient(fetch, base, await cloudKeys(c, padKey)).join(null);
+  rPad.index = emptyIndex();
+  for (const p of [...rPad.files.keys()]) if (pathOwner(p) !== 'ipad-3') rPad.files.delete(p);
+  rPad.files.set('devices/ipad-3/2026-12-02.json', '{"after":2}');
+  assert.deepEqual(await pass(rPad, newKeys), { pushed: 2, pulled: 2, removed: 0, failed: 0 });
+  assert.equal((await pass(rMac, newKeys)).pulled, 2);
+
+  // Whoever kept the old key or recovery key reads nothing uploaded after the change.
+  const keptKeys = await cloudKeys(
+    c,
+    /** @type {Uint8Array} */ (await parseRecoveryKey(c, stolen)),
+  );
+  assert.deepEqual(keptKeys, oldKeys);
+  const kept = cloudClient(fetch, base, keptKeys);
+  await assert.rejects(kept.files.list(0), /key was changed/, 'The old key lists nothing');
+  await assert.rejects(kept.files.get(newKeys.group), /key was changed/);
+  await assert.rejects(kept.offer({ id: newKeys.group, blob: 'X' }), /key was changed/);
+  await assert.rejects(kept.join(dev), /key was changed/, 'The old group cannot be started again');
+  await assert.rejects(pass(rGone, oldKeys), /key was changed/);
+  const after = newClient.files;
+  const listing = await after.list(0);
+  assert.equal(listing.files.length, 4);
+  for (const f of listing.files) {
+    assert.equal(await openMeta(c, keptKeys, f.hid, f.meta), null, 'Old key: no path');
+    const body = await after.get(f.hid);
+    await assert.rejects(
+      c.open(keptKeys.data, body.subarray(1, 13), body.subarray(13), c.encode(`data:${f.hid}`)),
+      'Old key: no file text',
+    );
+    assert.ok(await openMeta(c, newKeys, f.hid, f.meta), 'New key reads it');
+  }
+  // Old-key names don't point at the new files either.
+  for (const p of ['devices/mac-1/2026-12-02.json', 'devices/ipad-3/2026-12-02.json'])
+    assert.equal(blobs.get(`${newKeys.group}/${await cloudName(c, keptKeys, p)}`), undefined);
+  // The pending pairing of the old group was deleted with it; a guessed new id gives nothing.
+  assert.ok(!sqlite.prepare('select 1 from pairings where group_id = ?').get(oldKeys.group));
+
+  // Leaving with the old key works (nothing left to delete); a moved id can't be taken.
+  assert.ok(groupGone(await kept.files.remove(newKeys.group).catch((e) => e)));
+  const another = await cloudKeys(c, newSyncKey(c));
+  await cloudClient(fetch, base, another).join(dev);
+  await assert.rejects(
+    cloudClient(fetch, base, another).rotate({ ...another, group: oldKeys.group }),
+    /Taken/,
+  );
+  await cloudClient(fetch, base, another).destroy();
+  await newClient.destroy();
+}
+
 // Purchases -----------------------------------------------------------------------------------
 // The real store checks (cloud/stores.js) against stand-ins for the App Store Server API and the
 // Play Developer API, with keys made here.
@@ -497,7 +616,15 @@ const third = await freshGroup();
 await third.join(applePurchase('1000'));
 await (await freshGroup()).join(applePurchase('1000'));
 await assert.rejects((await freshGroup()).join(applePurchase('1000')), /already has 3 sync groups/);
-await third.destroy();
+// Changing the key of a group at the cap keeps its purchase and needs no new one.
+const thirdNext = await cloudKeys(c, newSyncKey(c));
+await third.rotate(thirdNext);
+const rotatedRow = sqlite
+  .prepare('select paid_until, purchase from groups where id = ?')
+  .get(thirdNext.group);
+assert.ok(rotatedRow && rotatedRow.purchase !== 'dev' && rotatedRow.purchase !== '');
+await assert.rejects((await freshGroup()).join(applePurchase('1000')), /already has 3 sync groups/);
+await cloudClient(fetch, base, thirdNext).destroy();
 await (await freshGroup()).join(applePurchase('1000'));
 playTokens['token-sub-renewed-2'] = {
   kind: 'sub',

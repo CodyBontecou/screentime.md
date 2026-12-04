@@ -19,6 +19,7 @@ import { useEntitlement, usePrefs, useSyncState } from '../ui/hooks.js';
 import {
   backfillMax,
   chooseSyncFolder,
+  rotateCloudKey,
   stopSync,
   syncHistory,
   syncNow,
@@ -67,7 +68,7 @@ function CloudSection({ busy, run, onProgress }) {
   const [code, setCode] = useState('');
   const [link, setLink] = useState(/** @type {{code:string,expiresAt:number}|null} */ (null));
   const [recovery, setRecovery] = useState(/** @type {string|null} */ (null));
-  const [confirm, setConfirm] = useState(/** @type {''|'leave'|'destroy'} */ (''));
+  const [confirm, setConfirm] = useState(/** @type {''|'leave'|'destroy'|'rotate'} */ (''));
   const [error, setError] = useState('');
   /** @param {()=>Promise<void>} work */
   const attempt = async (work) => {
@@ -85,6 +86,12 @@ function CloudSection({ busy, run, onProgress }) {
       return r;
     });
   const join = () => run(() => useCloud({ code, onProgress }).then((r) => (setCode(''), r)));
+  const rotate = () =>
+    attempt(async () => {
+      setConfirm('');
+      setLink(null);
+      setRecovery(await rotateCloudKey());
+    });
   /** @param {boolean} everything */
   const leave = (everything) =>
     run(async () => {
@@ -198,22 +205,39 @@ function CloudSection({ busy, run, onProgress }) {
               <Text>
                 {confirm === 'leave'
                   ? 'This phone stops cloud sync and its files are removed from the cloud. Your other devices keep syncing.'
-                  : 'Every device’s synced files are deleted from screentime.md Cloud and the key stops working everywhere. Data on each device stays.'}
+                  : confirm === 'rotate'
+                    ? 'A new key replaces the current one and the recovery key. Removed devices, and anyone with the old key or recovery key, can’t read anything synced after this. Your other devices stop syncing until they join again with a code from this phone.'
+                    : 'Every device’s synced files are deleted from screentime.md Cloud and the key stops working everywhere. Data on each device stays.'}
               </Text>
             </Banner>
           ) : null}
           {confirm ? (
             <>
               <Button
-                label={confirm === 'leave' ? 'Stop on this phone' : 'Delete cloud data'}
+                label={
+                  confirm === 'leave'
+                    ? 'Stop on this phone'
+                    : confirm === 'rotate'
+                      ? 'Change key'
+                      : 'Delete cloud data'
+                }
                 disabled={busy}
                 testID="cloud-confirm"
-                onPress={() => void leave(confirm === 'destroy')}
+                onPress={() =>
+                  void (confirm === 'rotate' ? rotate() : leave(confirm === 'destroy'))
+                }
               />
               <Button label="Cancel" kind="outline" onPress={() => setConfirm('')} />
             </>
           ) : (
             <>
+              <Button
+                label="Change key"
+                kind="outline"
+                disabled={busy}
+                testID="cloud-rotate"
+                onPress={() => setConfirm('rotate')}
+              />
               <Button
                 label="Stop cloud sync on this phone"
                 kind="outline"

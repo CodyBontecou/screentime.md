@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('screentime', {
   cloudRecovery: call('st:cloudRecovery'),
   cloudSyncNow: call('st:cloudSyncNow'),
   cloudLeave: call('st:cloudLeave'),
+  cloudRotate: call('st:cloudRotate'),
   rename: call('st:rename'),
   weeklyPreview: call('st:weeklyPreview'),
   goalProgress: call('st:goalProgress'),

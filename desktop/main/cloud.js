@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   CloudError,
   cloudBase,
+  groupGone,
   cloudClient,
   cloudKeys,
   emptyIndex,
@@ -19,6 +20,7 @@ import {
   removeDeviceDays,
   removeOwn,
   renewing,
+  rotatedMirror,
   runMirror,
   sealPairing,
 } from '../shared/core/cloud.js';
@@ -29,7 +31,8 @@ import { readText, writeAtomic } from './store.js';
  * private mirror in the app's data folder; each pass uploads this Mac's files, sealed, and
  * downloads the other devices' files into the mirror, where the usual readers find them. */
 
-/** @typedef {{key:string,lastAt:number,error:string,pushed:number,pulled:number}} CloudSettings */
+/** `next`: the sealed new key while a key change is under way (see rotate).
+ * @typedef {{key:string,next?:string,lastAt:number,error:string,pushed:number,pulled:number}} CloudSettings */
 /** @typedef {import('./store.js').Folder} Folder */
 
 const subtle = webcrypto.subtle;
@@ -102,9 +105,10 @@ export class Cloud {
       : `plain:${text}`;
   }
 
-  /** @returns {Uint8Array|null} */
-  syncKey() {
-    const stored = this.options.settings().key;
+  /** @param {string} [stored] the sealed key, by default the current one
+   * @returns {Uint8Array|null} */
+  syncKey(stored = this.options.settings().key) {
+    if (!stored) return null;
     try {
       const text = stored.startsWith('safe:')
         ? (this.options.safe?.decryptString(Buffer.from(stored.slice(5), 'base64')) ?? '')
@@ -175,6 +179,7 @@ export class Cloud {
     await writeAtomic(this.indexFile, JSON.stringify(emptyIndex()));
     await this.options.save((c) => {
       c.key = this.seal(key);
+      c.next = '';
       c.error = '';
       c.lastAt = 0;
       c.pushed = 0;
@@ -199,6 +204,46 @@ export class Cloud {
     return key ? recoveryKey(nodeCrypto, key) : null;
   }
 
+  /** Change the sync key (docs/cloud-sync.md, "Changing the key"): the group moves to a new key,
+   * so a removed device, or anyone with the old key or recovery key, can't read what is synced
+   * afterwards. The other devices join again with a code. Returns the new recovery key. */
+  async rotate() {
+    this.requirePro();
+    if (!this.syncKey())
+      throw new Error('Cloud sync lost its key on this Mac. Join again with a code.');
+    // Kept before the server hears of it, so a change cut off halfway finishes on the next pass.
+    if (!this.syncKey(this.options.settings().next)) {
+      const sealed = this.seal(newSyncKey(nodeCrypto));
+      await this.options.save((c) => void (c.next = sealed));
+    }
+    await this.finishRotation();
+    return { recovery: await this.recovery() };
+  }
+
+  /** Move the group to the pending new key, then use it here: this Mac's files go up again and
+   * the other devices' copies leave the mirror until they join again. */
+  async finishRotation() {
+    const next = this.syncKey(this.options.settings().next);
+    if (!next) return;
+    const keys = await cloudKeys(nodeCrypto, next);
+    try {
+      await cloudClient(fetchBytes, this.base, await this.keys()).rotate(keys);
+    } catch (error) {
+      // The server said no for good (not a lost connection): drop the pending key.
+      if (error instanceof CloudError) await this.options.save((c) => void (c.next = ''));
+      throw error;
+    }
+    const root = join(this.mirrorDir, syncRoot);
+    const reset = rotatedMirror(await this.index());
+    for (const path of reset.drop) await rm(join(root, path), { force: true });
+    await writeAtomic(this.indexFile, JSON.stringify(reset.index));
+    await this.options.save((c) => {
+      c.key = c.next ?? '';
+      c.next = '';
+      c.error = '';
+    });
+  }
+
   /** One mirror pass; concurrent calls share it. Returns how many files came in. */
   mirror() {
     this.running ??= this.pass().finally(() => (this.running = null));
@@ -209,6 +254,7 @@ export class Cloud {
     if (!this.on) return 0;
     try {
       this.requirePro();
+      await this.finishRotation();
       const keys = await this.keys();
       const root = join(this.mirrorDir, syncRoot);
       const ownId = this.options.ownId();
@@ -286,14 +332,17 @@ export class Cloud {
       const keys = await this.keys().catch(() => null);
       if (keys) {
         const client = cloudClient(fetchBytes, this.base, keys);
-        if (everything) await client.destroy();
-        else await this.removeOwn();
+        // A group that is gone (deleted, or moved to a new key) leaves nothing to delete.
+        await (everything ? client.destroy() : this.removeOwn()).catch((error) => {
+          if (!groupGone(error)) throw error;
+        });
       }
     }
     await rm(this.mirrorDir, { recursive: true, force: true });
     await rm(this.indexFile, { force: true });
     await this.options.save((c) => {
       c.key = '';
+      c.next = '';
       c.error = '';
       c.lastAt = 0;
     });
