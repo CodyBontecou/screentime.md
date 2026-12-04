@@ -1,5 +1,5 @@
 # Desktop: the "Show in menu bar" switch in Tracking & privacy turns the menu bar item off (the app
-# keeps recording in the background with nothing on screen) and back on.
+# keeps recording with its Dock icon kept, so it never runs with nothing on screen) and back on.
 #
 # Prerequisites: a fictional sample profile, made once with
 #     cd desktop && node scripts/prepare.js && node scripts/sample-folder.js /tmp/screentime-md-e2e/desktop-menu-bar
@@ -33,11 +33,11 @@ steps:
   - await: { idle: true }
   - assert:
       text: { in: { id: menu-bar-note }, contains: pause and quit }
-  - echo: Turn Show in menu bar off; expect the background-recording note
+  - echo: Turn Show in menu bar off; expect the Dock note
   - tap:
       id: menu-bar-switch
   - await:
-      text: { in: { id: menu-bar-note }, contains: Recording runs in the background }
+      text: { in: { id: menu-bar-note }, contains: screentime.md in the Dock }
   - echo: Turn Show in menu bar back on; expect the menu bar note again
   - tap:
       id: menu-bar-switch

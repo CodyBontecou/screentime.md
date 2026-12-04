@@ -14,8 +14,9 @@ import {
   Tray,
 } from 'electron';
 import { randomBytes } from 'node:crypto';
+import { statSync } from 'node:fs';
 import { appendFile, mkdir, stat } from 'node:fs/promises';
-import { hostname, userInfo } from 'node:os';
+import { hostname, uptime, userInfo } from 'node:os';
 import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dateKey, localDays, localHourSlots } from '../shared/core/days.js';
@@ -30,6 +31,7 @@ import { Cloud } from './cloud.js';
 import { DeviceFiles, withFolder } from './devices.js';
 import { Downloads } from './icloud.js';
 import { Icons } from './icons.js';
+import { dockVisible, loginItemChange, openedAtLogin } from './login.js';
 import { mergedAliases, renamed } from './names.js';
 import { goalAlerts, weekOf, weeklyDue, weeklyNotice } from './nudges.js';
 import { Exporter, exportFiles } from './exporter.js';
@@ -315,6 +317,8 @@ async function minute() {
       await flush(lastDate);
       lastDate = today;
       dirty = true;
+      // Daily: a subscription that ended takes Pro away (after the grace period).
+      await purchases.check();
     }
     if (dirty) {
       dirty = false;
@@ -405,7 +409,11 @@ async function act(action) {
   const change = settingsChange(action);
   const before = settings();
   const next = await store.update(change);
-  if (next.tracking.startAtLogin !== before.tracking.startAtLogin) applyLoginItem();
+  if (
+    next.tracking.startAtLogin !== before.tracking.startAtLogin ||
+    next.onboarded !== before.onboarded
+  )
+    applyLoginItem();
   if (next.tracking.menuBar !== before.tracking.menuBar) applyTray();
   if (next.tracking.pausedUntil !== before.tracking.pausedUntil) await tracker.poll();
   if (
@@ -419,22 +427,54 @@ async function act(action) {
   return stateView();
 }
 
-/** The menu bar item, when the user wants one. Without it the app records in the background
- * with nothing on screen; opening screentime.md again shows the window. */
+/** The menu bar item, when the user wants one. Without it the Dock icon stays while the app
+ * records (applyDock), so it never runs with nothing on screen. */
 function applyTray() {
   if (settings().tracking.menuBar) {
-    if (tray) return;
-    tray = new Tray(nativeImage.createFromPath(trayIcon));
-    tray.on('click', () => void tray?.popUpContextMenu());
+    if (!tray) {
+      tray = new Tray(nativeImage.createFromPath(trayIcon));
+      tray.on('click', () => void tray?.popUpContextMenu());
+    }
   } else {
     tray?.destroy();
     tray = null;
   }
+  applyDock();
 }
 
+/** Dock icon: while the window is open, and whenever there is no menu bar item. */
+function applyDock() {
+  if (process.platform !== 'darwin' || !app.dock) return;
+  const show = dockVisible({ windowVisible: win ? win.isVisible() : null, menuBar: !!tray });
+  if (show === true) void app.dock.show();
+  else if (show === false) app.dock.hide();
+}
+
+/** Register the login item only after setup, once the user turned "Start at login" on. */
 function applyLoginItem() {
-  if (!app.isPackaged) return;
-  app.setLoginItemSettings({ openAtLogin: settings().tracking.startAtLogin });
+  if (!app.isPackaged || process.platform !== 'darwin') return;
+  const item = app.getLoginItemSettings();
+  // Waiting for approval counts as registered: registering again would only ask again.
+  const registered = item.openAtLogin || item.status === 'requires-approval';
+  const change = loginItemChange(settings(), registered);
+  if (change !== null) app.setLoginItemSettings({ openAtLogin: change });
+}
+
+/** The login item's state for the window: `requires-approval` means macOS waits for the user
+ * in System Settings › General › Login Items. Null outside the packaged Mac app. */
+function loginItemStatus() {
+  if (!app.isPackaged || process.platform !== 'darwin') return null;
+  return app.getLoginItemSettings().status ?? null;
+}
+
+/** Time since the user logged in: /dev/console changes owner at login. Falls back to the time
+ * since startup. @returns {number|null} */
+function sinceLogin() {
+  try {
+    return Date.now() - statSync('/dev/console').ctimeMs;
+  } catch {
+    return Number.isFinite(uptime()) ? uptime() * 1000 : null;
+  }
 }
 
 function stateView() {
@@ -443,7 +483,7 @@ function stateView() {
   const root = icloudRoot();
   return {
     device: device(),
-    tracking: { ...s.tracking, status: tracker.status() },
+    tracking: { ...s.tracking, status: tracker.status(), loginItem: loginItemStatus() },
     sync: {
       ...s.sync,
       // Never the sealed key: the window only learns whether cloud sync is on.
@@ -934,12 +974,13 @@ function createWindow() {
     },
   });
   win.once('ready-to-show', () => win?.show());
+  win.on('show', () => applyDock());
   win.on('close', (e) => {
-    // Closing the window keeps tracking in the menu bar.
+    // Closing the window keeps tracking, in the menu bar or (without one) in the Dock.
     if (!quitting) {
       e.preventDefault();
       win?.hide();
-      if (process.platform === 'darwin') app.dock?.hide();
+      applyDock();
     }
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -991,13 +1032,17 @@ void app.whenReady().then(async () => {
   await purchases.start();
   applyLoginItem();
   applyTray();
-  // Opened at login after setup: record without opening the window or showing in the Dock.
+  // Opened at login after setup: record without opening the window (the Dock icon stays when
+  // there is no menu bar item).
   const quiet =
     process.platform === 'darwin' &&
+    app.isPackaged &&
     settings().onboarded &&
-    app.getLoginItemSettings().wasOpenedAtLogin;
-  if (quiet) app.dock?.hide();
-  else createWindow();
+    openedAtLogin(app.getLoginItemSettings(), sinceLogin());
+  // Quiet with a menu bar item: nothing in the Dock (without one, applyTray kept the Dock).
+  if (quiet) {
+    if (tray) app.dock?.hide();
+  } else createWindow();
   await minute();
   setInterval(() => void minute(), 60000);
 });
