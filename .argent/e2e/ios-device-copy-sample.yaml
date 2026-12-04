@@ -24,25 +24,10 @@ steps:
   - await:
       visible: { id: tab-export }
       timeout: 10000
-  # Today keeps loading after its first render and drops a tab tap meanwhile; wait for its last tile.
-  - await:
-      visible: { id: tile-yesterday }
-      timeout: 15000
-  - await: { idle: true, stableFor: 2500, timeout: 8000 }
+  - await: { idle: true }
 
   - echo: Export tab. Expect this device named by its kind
   - tap: { id: tab-export }
-  # A tab tap during Today's background load is sometimes dropped (also seen in
-  # onboarding-first-note); tap once more if Export has not opened. A second tap on the
-  # selected tab is harmless.
-  - when: { hidden: { id: sync-row } }
-    steps:
-      - await: { idle: true }
-      - tap: { id: tab-export }
-  - when: { hidden: { id: sync-row } }
-    steps:
-      - await: { idle: true, stableFor: 1500, timeout: 6000 }
-      - tap: { id: tab-export }
   - await: { visible: { id: sync-row } }
   - await: { idle: true }
   - await: { visible: { text: 'Show this {{var:DEVICE}} in the desktop app' } }
