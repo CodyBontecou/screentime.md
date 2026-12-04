@@ -485,8 +485,8 @@ export default function ExportScreen() {
                   accessibilityLabel="Bearer token"
                   style={inputStyle}
                 />
-                {!!dest.endpoint && !validEndpoint(dest.endpoint) && (
-                  <Text style={[s.small, { color: color.warn }]}>Use an https URL.</Text>
+                {!!dest.endpoint && !validEndpoint(dest.endpoint, copy.localHttp) && (
+                  <Text style={[s.small, { color: color.warn }]}>{copy.endpointRule}</Text>
                 )}
                 <Text style={s.small}>
                   Each day is sent as one complete JSON snapshot; resending a day should replace it.

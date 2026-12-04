@@ -404,6 +404,9 @@ function Access({ onNext, only, status, onStatus }) {
           </Text>
         </Card>
       </View>
+      <Text style={s.small} testID="usage-disclosure">
+        {`Your ${Platform.OS === 'android' ? 'app usage' : 'Screen Time'} data is used only to build your notes. It stays on this phone unless you turn on screentime.md Cloud, which is end-to-end encrypted.`}
+      </Text>
       {state && <Banner tone={granted ? 'good' : 'warn'}>{state.message}</Banner>}
       <View style={{ gap: 6 }}>
         {granted || state?.status === 'limited' || state?.status === 'unavailable' ? (
