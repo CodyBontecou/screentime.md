@@ -1342,11 +1342,34 @@ function nudgesPage() {
 
 // ---------- Pro ----------
 
+/** "7 days", "1 month": a free trial's length from the App Store (core/plans.js TrialLength).
+ * @param {{count:number,unit:string}} t */
+const trialSpan = (t) => `${t.count} ${t.unit}${t.count === 1 ? '' : 's'}`;
+
+/** Prices from the App Store, and whether buying is possible yet: never before every price has
+ * loaded, so no button offers a purchase without saying what it costs.
+ * @param {Json} p the purchases view (main/purchases.js `view`) */
+function storePlans(p) {
+  const price = (/** @type {string} */ plan) =>
+    /** @type {string} */ (p.products[p.ids[plan]]?.price ?? '');
+  const trial = (/** @type {string} */ plan) =>
+    /** @type {{count:number,unit:string}|null} */ (p.products[p.ids[plan]]?.trial ?? null);
+  const ready = !!p.available && !!p.loaded;
+  /** While prices load, or a Retry when they failed. @param {string} testid */
+  const status = (testid) =>
+    !p.available || p.loaded
+      ? ''
+      : p.loading
+        ? `<p class="small muted" data-testid="${testid}-loading">Loading prices from the App Store…</p>`
+        : `<div class="warn small" data-testid="${testid}-prices-failed">Prices didn't load, so buying is off for now.${p.error ? ` ${esc(p.error)}` : ''} <button class="link" data-act="load-products" data-testid="${testid}-retry">Retry</button></div>`;
+  return { price, trial, ready, status };
+}
+
 function proPage() {
   const s = ui.state;
   const e = s.entitlement;
   const p = s.purchases;
-  const price = (/** @type {string} */ plan) => p.products[p.ids[plan]]?.price ?? '';
+  const { price, trial, ready, status: priceStatus } = storePlans(p);
   const rows = [
     ['Today, trends and every device', '✓', '✓'],
     ['Exports', '1 to try', 'Unlimited'],
@@ -1357,9 +1380,14 @@ function proPage() {
   const status = e.pro
     ? `<section class="card" style="background:var(--ok-soft)"><h2 style="color:var(--ok)">Pro${e.plan ? ` · ${esc(e.plan[0].toUpperCase() + e.plan.slice(1))}` : ''}</h2><p class="small">Scheduled exports, every format and unlimited exports are on.${e.plan === 'lifetime' ? ' Yours for good.' : ' Manage your subscription in System Settings › Apple Account › Subscriptions.'}</p></section>`
     : '';
+  /** @param {string} plan @param {string} every */
+  const billed = (plan, every) => {
+    const t = trial(plan);
+    return t ? `${trialSpan(t)} free, then billed ${every}` : `Billed ${every}`;
+  };
   const plans = [
-    ['yearly', 'Yearly', `${s.trialDays} days free, then billed yearly`],
-    ['weekly', 'Weekly', `${s.trialDays} days free, then billed weekly`],
+    ['yearly', 'Yearly', billed('yearly', 'yearly')],
+    ['weekly', 'Weekly', billed('weekly', 'weekly')],
     ['lifetime', 'Lifetime', 'Pay once, keep Pro forever'],
   ];
   return `<div class="page">
@@ -1377,11 +1405,12 @@ function proPage() {
         : `<section class="card"><h2>Plans</h2><div class="plans">${plans
             .map(
               ([k, name, sub]) =>
-                `<div class="row" style="border:1px solid var(--border);border-radius:12px"><span class="label"><span>${name}</span><span class="small muted">${sub}</span></span><span style="display:flex;gap:10px;align-items:center"><span class="num">${esc(price(String(k)))}</span><button class="btn ${k === 'yearly' ? 'primary' : ''}" data-act="buy" data-plan="${k}" ${p.available ? '' : 'disabled'}>${k === 'lifetime' ? 'Buy' : k === 'yearly' ? 'Start free trial' : 'Subscribe'}</button></span></div>`,
+                `<div class="row" style="border:1px solid var(--border);border-radius:12px"><span class="label"><span>${name}</span><span class="small muted">${sub}</span></span><span style="display:flex;gap:10px;align-items:center"><span class="num">${esc(price(String(k)))}</span><button class="btn ${k === 'yearly' ? 'primary' : ''}" data-act="buy" data-plan="${k}" data-testid="pro-buy-${k}" ${ready && price(String(k)) ? '' : 'disabled'}>${k === 'lifetime' ? 'Buy' : trial(String(k)) ? 'Start free trial' : 'Subscribe'}</button></span></div>`,
             )
             .join('')}</div>
           ${p.available ? '' : `<p class="small muted">Purchases work in the Mac App Store version of screentime.md.</p>`}
-          ${p.error ? `<div class="warn small">${esc(p.error)}</div>` : ''}
+          ${priceStatus('pro')}
+          ${p.error && (p.loaded || !p.available) ? `<div class="warn small">${esc(p.error)}</div>` : ''}
           <div><button class="btn" data-act="restore" ${p.available ? '' : 'disabled'}>Restore purchases</button></div></section>`
     }
   </div>`;
@@ -1634,10 +1663,12 @@ function setupNotes() {
 function unlockPage() {
   const s = ui.state;
   const p = s.purchases;
-  const price = (/** @type {string} */ plan) => p.products[p.ids[plan]]?.price ?? '';
+  const { price, trial, ready, status: priceStatus } = storePlans(p);
   const yearly = price('yearly');
+  const yearlyTrial = trial('yearly');
   const lifetime = price('lifetime');
   const off = p.available ? '' : 'disabled';
+  const buyOff = ready ? '' : 'disabled';
   const points = [
     'Same Apple ID, no second purchase',
     'Browser extension included',
@@ -1654,10 +1685,11 @@ function unlockPage() {
     <div class="card unlock-card">
       <button class="btn accent big" data-act="restore" data-testid="unlock-restore" ${off}>Restore purchase</button>
       <div class="unlock-or"><span></span><span class="small muted">or start here</span><span></span></div>
-      <button class="plan primary" data-act="buy" data-plan="yearly" data-testid="unlock-yearly" ${off}><span>Yearly · ${s.trialDays} days free</span><span class="small">${yearly ? `then ${esc(yearly)} a year` : 'then billed yearly'}</span></button>
-      <button class="plan" data-act="buy" data-plan="lifetime" data-testid="unlock-lifetime" ${off}><span>Lifetime</span><span class="small">${lifetime ? `${esc(lifetime)} once` : 'Pay once'}</span></button>
+      <button class="plan primary" data-act="buy" data-plan="yearly" data-testid="unlock-yearly" ${buyOff}><span>${yearlyTrial ? `Yearly · ${trialSpan(yearlyTrial)} free` : 'Yearly'}</span><span class="plan-price" data-testid="unlock-yearly-price">${yearly ? `${yearlyTrial ? 'then ' : ''}${esc(yearly)} a year` : p.loading ? 'Loading price…' : 'Price not loaded'}</span></button>
+      <button class="plan" data-act="buy" data-plan="lifetime" data-testid="unlock-lifetime" ${buyOff}><span>Lifetime</span><span class="plan-price">${lifetime ? `${esc(lifetime)} once` : p.loading ? 'Loading price…' : 'Price not loaded'}</span></button>
       ${p.available ? '' : '<p class="small muted center" data-testid="unlock-unavailable">Purchases work in the Mac App Store version of screentime.md.</p>'}
-      ${p.error ? `<div class="warn small" data-testid="unlock-error">${esc(p.error)}</div>` : ''}
+      ${priceStatus('unlock')}
+      ${p.error && (p.loaded || !p.available) ? `<div class="warn small" data-testid="unlock-error">${esc(p.error)}</div>` : ''}
       <p class="tiny center">Renews automatically; cancel anytime in App Store › Account › Subscriptions.</p>
       <div class="unlock-legal"><button class="link" data-act="legal" data-which="terms" data-testid="unlock-terms">Terms</button><button class="link" data-act="legal" data-which="privacy" data-testid="unlock-privacy">Privacy</button></div>
     </div>
@@ -2075,6 +2107,8 @@ document.addEventListener('click', (event) => {
       return void run(api.buy(d.plan));
     case 'restore':
       return void run(api.restore(), 'Checking the App Store…');
+    case 'load-products':
+      return void run(api.loadProducts());
     case 'setup-next':
       return goStep(ui.setup.step + 1);
     case 'setup-back':

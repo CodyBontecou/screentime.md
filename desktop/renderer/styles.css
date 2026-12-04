@@ -1819,6 +1819,11 @@ body[data-screen='unlock'] main {
 .plan > span:first-child {
   font-weight: 600;
 }
+/* The billed amount, as large as the plan name: a trial never hides what it costs. */
+.plan .plan-price {
+  font-size: 14px;
+  font-weight: 600;
+}
 .plan:disabled {
   opacity: 0.55;
   cursor: default;

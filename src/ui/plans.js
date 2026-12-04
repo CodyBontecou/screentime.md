@@ -6,7 +6,7 @@ import { Badge, Banner, Button, color, mono, s } from './kit.js';
 import { buy, loadOffers, restore } from '../../client/purchases.js';
 import { sampleMode } from '../../client/env.js';
 import { copy } from '../../client/platform.js';
-import { proActive } from '../../core/plans.js';
+import { proActive, trialAdjective, trialSpan } from '../../core/plans.js';
 
 /** The paywall pieces shared by onboarding step 7, the lapsed paywall and the Pro screen's
  * plan picker. Prices and trials come from the store (client/purchases.js `loadOffers`). */
@@ -14,26 +14,40 @@ import { proActive } from '../../core/plans.js';
 /** @typedef {import('../../client/purchases.js').Offer} Offer */
 /** @typedef {import('../../core/plans.js').PlanId} PlanId */
 
-export const termsUrl = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
 const planIds = /** @type {const} */ (['yearly', 'weekly', 'lifetime']);
 const names = { yearly: 'Yearly', weekly: 'Weekly', lifetime: 'Lifetime' };
 
 /** @param {PlanId} id */
 const per = (id) => (id === 'yearly' ? 'year' : 'week');
 
+/** "7 days free", or "Free trial" when the store gives no length. @param {Offer} offer */
+const freeFor = (offer) =>
+  offer.trialLength ? `${trialSpan(offer.trialLength)} free` : 'Free trial';
+
 /** The plan button's label. @param {Offer|undefined} offer */
 export function ctaLabel(offer) {
   if (!offer?.available) return 'Plans unavailable';
   if (offer.id === 'lifetime') return `Buy Lifetime · ${offer.price}`;
-  return offer.trial ? 'Start 7-day free trial' : `Subscribe · ${offer.price}/${per(offer.id)}`;
+  if (!offer.trial) return `Subscribe · ${offer.price}/${per(offer.id)}`;
+  return offer.trialLength
+    ? `Start ${trialAdjective(offer.trialLength)} free trial`
+    : 'Start free trial';
 }
 
-/** Price and renewal terms, shown next to the button. @param {Offer|undefined} offer */
+/** What a trial costs once it ends, shown large right under the button so the price is never
+ * hidden behind "free" (App Review 3.1.2): "then $39.99/year". Empty without a trial, since the
+ * button then shows the price itself. @param {Offer|undefined} offer */
+export function trialPriceText(offer) {
+  if (!offer?.available || offer.id === 'lifetime' || !offer.trial) return '';
+  return `then ${offer.price}/${per(offer.id)}`;
+}
+
+/** Price and renewal terms, shown under the button. @param {Offer|undefined} offer */
 export function termsText(offer) {
   if (!offer?.available) return '';
   if (offer.id === 'lifetime') return 'One-time purchase. No renewals.';
   const p = per(offer.id);
-  return `${offer.trial ? `7 days free, then ${offer.price} per ${p}` : `${offer.price} per ${p}`}. Renews automatically; cancel anytime in ${copy.manageSubscriptions}.`;
+  return `${offer.trial ? `${freeFor(offer)}, then ${offer.price} per ${p}` : `${offer.price} per ${p}`}. Renews automatically; cancel anytime in ${copy.manageSubscriptions}.`;
 }
 
 /** Where notes land, for paywall copy: "Obsidian › Screen Time", "Files › On My iPhone › screentime.md".
@@ -118,18 +132,12 @@ export function PlanList({ offers, plan, onPick }) {
         const on = plan === id;
         const trial = id !== 'lifetime' && o.trial;
         const badge =
-          id === 'lifetime'
-            ? 'One-time'
-            : trial
-              ? '7 days free'
-              : id === 'yearly'
-                ? 'Best value'
-                : '';
+          id === 'lifetime' ? 'One-time' : trial ? freeFor(o) : id === 'yearly' ? 'Best value' : '';
         const sub = !o.available
           ? 'Not available yet'
           : id === 'lifetime'
             ? 'Pay once, keep Pro'
-            : `${trial ? '7 days free, then billed' : 'Billed'} every ${per(id)}`;
+            : `${trial ? `${freeFor(o)}, then billed` : 'Billed'} every ${per(id)}`;
         return (
           <Pressable
             key={id}
@@ -178,12 +186,20 @@ export function PlanList({ offers, plan, onPick }) {
   );
 }
 
-/** Today / Day 5 / Day 7, shown when the chosen plan starts with a free trial. */
-export function TrialTimeline() {
+/** Today / Day 5 / Day 7 (for a 7-day trial), shown when the chosen plan starts with a free
+ * trial. The reminder comes two days before the end (client/notify.js).
+ * @param {{offer:Offer|undefined}} props */
+export function TrialTimeline({ offer }) {
+  const t = offer?.trialLength;
+  const days = t?.unit === 'day' && t.count >= 3 ? t.count : null;
   const steps = [
     ['TODAY', 'Trial starts, notes turn on', color.accentInk],
-    ['DAY 5', 'We remind you', color.muted],
-    ['DAY 7', 'First charge, unless you cancel', color.muted],
+    [days ? `DAY ${days - 2}` : '2 DAYS BEFORE', 'We remind you', color.muted],
+    [
+      days ? `DAY ${days}` : t ? `AFTER ${trialSpan(t).toUpperCase()}` : 'TRIAL ENDS',
+      'First charge, unless you cancel',
+      color.muted,
+    ],
   ];
   return (
     <View
@@ -205,6 +221,7 @@ export function TrialTimeline() {
 export function BuyFooter({ plans }) {
   const { offer, busy, error } = plans;
   const terms = termsText(offer);
+  const then = trialPriceText(offer);
   return (
     <View style={{ gap: 10 }}>
       {sampleMode && <Banner>Sample mode: purchases are simulated and nothing is charged.</Banner>}
@@ -219,6 +236,14 @@ export function BuyFooter({ plans }) {
         onPress={() => void plans.purchase()}
         testID="paywall-buy"
       />
+      {!!then && (
+        <Text
+          style={{ fontSize: 17, fontWeight: '600', color: color.ink, textAlign: 'center' }}
+          testID="paywall-trial-price"
+        >
+          {then}
+        </Text>
+      )}
       {!!terms && (
         <Text style={[s.small, { textAlign: 'center' }]} testID="paywall-terms-text">
           {terms}
@@ -235,7 +260,7 @@ export function BuyFooter({ plans }) {
         <Button
           kind="quiet"
           label="Terms"
-          onPress={() => void Linking.openURL(termsUrl)}
+          onPress={() => void Linking.openURL(copy.termsUrl)}
           testID="paywall-terms"
         />
         <Button

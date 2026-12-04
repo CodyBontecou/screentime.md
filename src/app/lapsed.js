@@ -84,7 +84,7 @@ export default function LapsedScreen() {
         </Text>
       </View>
       <PlanList offers={plans.offers} plan={plans.plan} onPick={plans.setPlan} />
-      {!!plans.offer?.trial && <TrialTimeline />}
+      {!!plans.offer?.trial && <TrialTimeline offer={plans.offer} />}
       <BuyFooter plans={plans} />
     </Screen>
   );

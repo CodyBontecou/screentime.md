@@ -42,7 +42,7 @@ export default function PaywallScreen() {
       </View>
       <ProPoints />
       <PlanList offers={plans.offers} plan={plans.plan} onPick={plans.setPlan} />
-      {!!plans.offer?.trial && <TrialTimeline />}
+      {!!plans.offer?.trial && <TrialTimeline offer={plans.offer} />}
       <BuyFooter plans={plans} />
     </Screen>
   );

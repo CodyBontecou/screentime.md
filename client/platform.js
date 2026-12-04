@@ -36,6 +36,10 @@ export const copy = {
   storeTitle: android ? 'Google Play' : 'The App Store',
   /** The store account purchases belong to. */
   storeAccount: android ? 'Google account' : 'Apple ID',
+  /** The paywall's Terms link: Apple's standard EULA on the App Store, our own terms on Play. */
+  termsUrl: android
+    ? 'https://screentime.md/terms'
+    : 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/',
   manageSubscriptions: android
     ? 'Google Play › Payments & subscriptions › Subscriptions'
     : 'Settings › Apple ID › Subscriptions',

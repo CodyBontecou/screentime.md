@@ -32,7 +32,7 @@ import { sampleMode } from '../../client/env.js';
 import { dateTitle } from '../../core/format.js';
 import { formatMinutes, hourLabel } from '../../core/summary.js';
 import { nextOccurrence } from '../../core/schedule.js';
-import { proActive, trialDays } from '../../core/plans.js';
+import { proActive, trialLengthDays } from '../../core/plans.js';
 import { clock, whenLabel } from '../ui/time.js';
 import {
   BuyFooter,
@@ -904,7 +904,7 @@ function Paywall({ note, onPro }) {
       ) : (
         <>
           <PlanList offers={plans.offers} plan={plans.plan} onPick={plans.setPlan} />
-          {!!plans.offer?.trial && <TrialTimeline />}
+          {!!plans.offer?.trial && <TrialTimeline offer={plans.offer} />}
           <BuyFooter plans={plans} />
         </>
       )}
@@ -923,7 +923,8 @@ function Started({ offer, warning }) {
   const ent = entitlement();
   const cloud = prefs().cloudChosen;
   const now = Date.now();
-  const trialEnds = ent.trialEndsAt ?? (offer?.trial ? now + trialDays * 86400000 : null);
+  const trialEnds =
+    ent.trialEndsAt ?? (offer?.trial ? now + trialLengthDays(offer.trialLength) * 86400000 : null);
   const inTrial = trialEnds !== null && trialEnds > now;
   const next = nextOccurrence(st.schedule, now);
   const weekly = st.schedule.repeat === 'weekly';
