@@ -37,6 +37,8 @@ mac:
   extendInfo:
     LSUIElement: false
     NSHumanReadableCopyright: Copyright © 2026 Cody Bontecou
+    # For the Mac App Store signature (electron-builder writes only mac.extendInfo, not mas's).
+    ElectronTeamID: 67KC823C9A
 mas:
   type: distribution
   hardenedRuntime: false
@@ -46,8 +48,6 @@ mas:
   # App Store Connect's macOS version. CFBundleVersion (the build number) comes from
   # SCREENTIME_BUILD_NUMBER in `npm run dist:mas`.
   bundleShortVersion: '1.0'
-  extendInfo:
-    ElectronTeamID: 67KC823C9A
   binaries:
     - Contents/Resources/frontmost
   target:

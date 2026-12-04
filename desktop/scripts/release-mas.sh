@@ -61,6 +61,8 @@ check_entitlements() {
 verify_app() {
   APP=$1
   [ -d "$APP" ] || fail "no app at $APP"
+  team=$(/usr/libexec/PlistBuddy -c 'Print :ElectronTeamID' "$APP/Contents/Info.plist" 2>/dev/null || true)
+  [ "$team" = "$TEAM_ID" ] || fail "ElectronTeamID in Info.plist is '$team', expected $TEAM_ID"
   check_entitlements "$APP" \
     com.apple.security.app-sandbox \
     com.apple.security.network.client \
