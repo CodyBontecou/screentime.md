@@ -41,7 +41,7 @@ steps:
   - await:
       visible: { id: today-total }
       timeout: 20000
-  - await: { visible: { text: Demo data, not your usage } }
+  - await: { visible: { text: 'Demo data, not your usage' } }
   - await: { visible: { text: Exit demo } }
   - await: { idle: true }
 
@@ -54,9 +54,10 @@ steps:
 
   - echo: Export shows the preview, with writing disabled and explained
   - tap: { id: tab-export }
-  - await:
-      visible: { id: export-preview }
-      timeout: 15000
+  - await: { visible: { id: schedule-row }, timeout: 15000 }
+  - scroll-to: { target: { id: export-preview } }
+  - await: { visible: { id: export-preview } }
+  - scroll-to: { target: { id: export-demo-note } }
   - await: { visible: { id: export-demo-note } }
   - await: { visible: { id: demo-banner } }
 
@@ -74,8 +75,8 @@ steps:
   - await: { visible: { id: onboarding-allow } }
   - await: { idle: true }
   - tap: { id: onboarding-allow }
-  - await: { visible: { id: onboarding-continue }, timeout: 15000 }
-  - tap: { id: onboarding-continue }
+  - await: { visible: { id: onboarding-skip-access }, timeout: 15000 }
+  - tap: { id: onboarding-skip-access }
   - await: { visible: { id: dest-documents } }
   - await: { idle: true }
   - tap: { id: onboarding-continue }
