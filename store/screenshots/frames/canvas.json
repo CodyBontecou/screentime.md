@@ -1,0 +1,345 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-04T17:40:00Z"
+  },
+  "title": "screentime.md — Store screenshots",
+  "launch": {
+    "view": "canvas"
+  },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1320,
+      "h": 2868,
+      "title": "App Store · iPhone 6.9″ 1 (1320×2868)"
+    },
+    "iPhone2.dc.html": {
+      "x": 1400,
+      "y": 0,
+      "w": 1320,
+      "h": 2868,
+      "title": "App Store · iPhone 6.9″ 2 (1320×2868)"
+    },
+    "iPhone3.dc.html": {
+      "x": 2800,
+      "y": 0,
+      "w": 1320,
+      "h": 2868,
+      "title": "App Store · iPhone 6.9″ 3 (1320×2868)"
+    },
+    "iPhone4.dc.html": {
+      "x": 4200,
+      "y": 0,
+      "w": 1320,
+      "h": 2868,
+      "title": "App Store · iPhone 6.9″ 4 (1320×2868)"
+    },
+    "iPhone5.dc.html": {
+      "x": 5600,
+      "y": 0,
+      "w": 1320,
+      "h": 2868,
+      "title": "App Store · iPhone 6.9″ 5 (1320×2868)"
+    },
+    "iPhone6.dc.html": {
+      "x": 7000,
+      "y": 0,
+      "w": 1320,
+      "h": 2868,
+      "title": "App Store · iPhone 6.9″ 6 (1320×2868)"
+    },
+    "iPad.dc.html": {
+      "x": 0,
+      "y": 3268,
+      "w": 2064,
+      "h": 2752,
+      "title": "App Store · iPad 13″ 1 (2064×2752)"
+    },
+    "iPad2.dc.html": {
+      "x": 2144,
+      "y": 3268,
+      "w": 2064,
+      "h": 2752,
+      "title": "App Store · iPad 13″ 2 (2064×2752)"
+    },
+    "iPad3.dc.html": {
+      "x": 4288,
+      "y": 3268,
+      "w": 2064,
+      "h": 2752,
+      "title": "App Store · iPad 13″ 3 (2064×2752)"
+    },
+    "iPad4.dc.html": {
+      "x": 6432,
+      "y": 3268,
+      "w": 2064,
+      "h": 2752,
+      "title": "App Store · iPad 13″ 4 (2064×2752)"
+    },
+    "PlayPhone.dc.html": {
+      "x": 0,
+      "y": 6420,
+      "w": 1080,
+      "h": 1920,
+      "title": "Google Play · phone 1 (1080×1920)"
+    },
+    "Play2.dc.html": {
+      "x": 1160,
+      "y": 6420,
+      "w": 1080,
+      "h": 1920,
+      "title": "Google Play · phone 2 (1080×1920)"
+    },
+    "Play3.dc.html": {
+      "x": 2320,
+      "y": 6420,
+      "w": 1080,
+      "h": 1920,
+      "title": "Google Play · phone 3 (1080×1920)"
+    },
+    "Play4.dc.html": {
+      "x": 3480,
+      "y": 6420,
+      "w": 1080,
+      "h": 1920,
+      "title": "Google Play · phone 4 (1080×1920)"
+    },
+    "Play5.dc.html": {
+      "x": 4640,
+      "y": 6420,
+      "w": 1080,
+      "h": 1920,
+      "title": "Google Play · phone 5 (1080×1920)"
+    },
+    "Play6.dc.html": {
+      "x": 5800,
+      "y": 6420,
+      "w": 1080,
+      "h": 1920,
+      "title": "Google Play · phone 6 (1080×1920)"
+    },
+    "Mac.dc.html": {
+      "x": 0,
+      "y": 8740,
+      "w": 2880,
+      "h": 1800,
+      "title": "Mac App Store · desktop app 1 (2880×1800)"
+    },
+    "Mac2.dc.html": {
+      "x": 2960,
+      "y": 8740,
+      "w": 2880,
+      "h": 1800,
+      "title": "Mac App Store · desktop app 2 (2880×1800)"
+    },
+    "Mac3.dc.html": {
+      "x": 5920,
+      "y": 8740,
+      "w": 2880,
+      "h": 1800,
+      "title": "Mac App Store · desktop app 3 (2880×1800)"
+    },
+    "Mac4.dc.html": {
+      "x": 8880,
+      "y": 8740,
+      "w": 2880,
+      "h": 1800,
+      "title": "Mac App Store · desktop app 4 (2880×1800)"
+    },
+    "MacSafari.dc.html": {
+      "x": 0,
+      "y": 10940,
+      "w": 2880,
+      "h": 1800,
+      "title": "Mac App Store · screentime.md for Safari 1 (2880×1800)"
+    },
+    "MacSafari2.dc.html": {
+      "x": 2960,
+      "y": 10940,
+      "w": 2880,
+      "h": 1800,
+      "title": "Mac App Store · screentime.md for Safari 2 (2880×1800)"
+    },
+    "MacSafari3.dc.html": {
+      "x": 5920,
+      "y": 10940,
+      "w": 2880,
+      "h": 1800,
+      "title": "Mac App Store · screentime.md for Safari 3 (2880×1800)"
+    },
+    "Chrome.dc.html": {
+      "x": 0,
+      "y": 13140,
+      "w": 1280,
+      "h": 800,
+      "title": "Chrome Web Store 1 (1280×800)"
+    },
+    "Chrome2.dc.html": {
+      "x": 1360,
+      "y": 13140,
+      "w": 1280,
+      "h": 800,
+      "title": "Chrome Web Store 2 (1280×800)"
+    },
+    "Chrome3.dc.html": {
+      "x": 2720,
+      "y": 13140,
+      "w": 1280,
+      "h": 800,
+      "title": "Chrome Web Store 3 (1280×800)"
+    },
+    "Edge.dc.html": {
+      "x": 0,
+      "y": 14340,
+      "w": 1280,
+      "h": 800,
+      "title": "Edge Add-ons 1 (1280×800)"
+    },
+    "Edge2.dc.html": {
+      "x": 1360,
+      "y": 14340,
+      "w": 1280,
+      "h": 800,
+      "title": "Edge Add-ons 2 (1280×800)"
+    },
+    "Edge3.dc.html": {
+      "x": 2720,
+      "y": 14340,
+      "w": 1280,
+      "h": 800,
+      "title": "Edge Add-ons 3 (1280×800)"
+    },
+    "Firefox.dc.html": {
+      "x": 0,
+      "y": 15540,
+      "w": 1280,
+      "h": 800,
+      "title": "Firefox Add-ons 1 (1280×800)"
+    },
+    "Firefox2.dc.html": {
+      "x": 1360,
+      "y": 15540,
+      "w": 1280,
+      "h": 800,
+      "title": "Firefox Add-ons 2 (1280×800)"
+    },
+    "Firefox3.dc.html": {
+      "x": 2720,
+      "y": 15540,
+      "w": 1280,
+      "h": 800,
+      "title": "Firefox Add-ons 3 (1280×800)"
+    },
+    "PlayFeature.dc.html": {
+      "x": 6960,
+      "y": 6420,
+      "w": 1024,
+      "h": 500,
+      "title": "Google Play · feature graphic (1024×500)"
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "iPhone2.dc.html",
+    "iPhone3.dc.html",
+    "iPhone4.dc.html",
+    "iPhone5.dc.html",
+    "iPhone6.dc.html",
+    "iPad.dc.html",
+    "iPad2.dc.html",
+    "iPad3.dc.html",
+    "iPad4.dc.html",
+    "PlayPhone.dc.html",
+    "Play2.dc.html",
+    "Play3.dc.html",
+    "Play4.dc.html",
+    "Play5.dc.html",
+    "Play6.dc.html",
+    "Mac.dc.html",
+    "Mac2.dc.html",
+    "Mac3.dc.html",
+    "Mac4.dc.html",
+    "MacSafari.dc.html",
+    "MacSafari2.dc.html",
+    "MacSafari3.dc.html",
+    "Chrome.dc.html",
+    "Chrome2.dc.html",
+    "Chrome3.dc.html",
+    "Edge.dc.html",
+    "Edge2.dc.html",
+    "Edge3.dc.html",
+    "Firefox.dc.html",
+    "Firefox2.dc.html",
+    "Firefox3.dc.html",
+    "PlayFeature.dc.html"
+  ],
+  "notes": {
+    "t0": {
+      "x": 0,
+      "y": -260,
+      "text": "App Store · iPhone 6.9″",
+      "kind": "title1",
+      "maxW": 8400
+    },
+    "t3268": {
+      "x": 0,
+      "y": 3008,
+      "text": "App Store · iPad 13″",
+      "kind": "title1",
+      "maxW": 8576
+    },
+    "t6420": {
+      "x": 0,
+      "y": 6160,
+      "text": "Google Play · phone",
+      "kind": "title1",
+      "maxW": 6960
+    },
+    "t8740": {
+      "x": 0,
+      "y": 8480,
+      "text": "Mac App Store · desktop app",
+      "kind": "title1",
+      "maxW": 11840
+    },
+    "t10940": {
+      "x": 0,
+      "y": 10680,
+      "text": "Mac App Store · screentime.md for Safari",
+      "kind": "title1",
+      "maxW": 8880
+    },
+    "t13140": {
+      "x": 0,
+      "y": 12880,
+      "text": "Chrome Web Store",
+      "kind": "title1",
+      "maxW": 4080
+    },
+    "t14340": {
+      "x": 0,
+      "y": 14080,
+      "text": "Edge Add-ons",
+      "kind": "title1",
+      "maxW": 4080
+    },
+    "t15540": {
+      "x": 0,
+      "y": 15280,
+      "text": "Firefox Add-ons",
+      "kind": "title1",
+      "maxW": 4080
+    },
+    "about": {
+      "x": 8480,
+      "y": 0,
+      "w": 520,
+      "text": "Every screen is a real capture of the app on fictional sample data (store-shot mode: plausible app and device names, no sample banner). The note card is the Markdown the app writes for that day. Export each artboard at 1× for upload."
+    }
+  },
+  "designSystems": []
+}

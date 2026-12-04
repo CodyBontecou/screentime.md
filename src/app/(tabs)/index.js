@@ -62,7 +62,7 @@ import { formatMinutes, hourLabel } from '../../../core/summary.js';
 import { combinedView, deviceView, seriesView } from '../../../core/multi-device.js';
 import { goalStatus } from '../../../core/insights.js';
 import { changePct, overviewInsights, peakHour, shareSlices } from '../../../core/overview.js';
-import { sampleMode } from '../../../client/env.js';
+import { sampleMode, storeShots } from '../../../client/env.js';
 
 export default function TodayScreen() {
   const date = today();
@@ -453,7 +453,7 @@ export default function TodayScreen() {
           </Text>
         )}
       </View>
-      {sampleMode && <Banner>Sample data — these numbers are fictional.</Banner>}
+      {sampleMode && !storeShots && <Banner>Sample data — these numbers are fictional.</Banner>}
       {multi && <SyncWarnings data={combined.data} lastError={sync.lastError} />}
       {options.length > 0 && (
         <DeviceSwitcher

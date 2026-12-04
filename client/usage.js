@@ -4,7 +4,7 @@ import { record } from '../core/record.js';
 import { usageSessions } from '../core/usage-sessions.js';
 import { runningIntervals } from '../core/running-sessions.js';
 import { sampleRecords } from '../core/sample.js';
-import { sampleMode, sampleTwoPhones } from './env.js';
+import { sampleMode, sampleTwoPhones, storeShots } from './env.js';
 
 /** @typedef {{status:()=>Promise<string>,authorize:()=>Promise<string>,readEvents?:(start:number,end:number)=>Promise<{events:import('../core/usage-sessions.js').UsageEvent[],observedEndMs:number,names?:Record<string,string>}>,setWidget?:(props:Record<string,string>)=>Promise<boolean>,read:(start:number,end:number,type:string,offset:number,limit:number)=>Promise<{records:unknown[],nextOffset:number|null,warnings:string[]}>}} ScreenTimeModule */
 const native = /** @type {ScreenTimeModule|null} */ (
@@ -138,6 +138,9 @@ export async function readAll(type, start, end, maxRecords = 100000) {
     return {
       records: sampleRecords(type, Date.parse(start), Date.parse(end), Date.now(), {
         twoPhones: sampleTwoPhones,
+        store: storeShots,
+        android: Platform.OS === 'android',
+        tablet: Platform.OS === 'ios' && Platform.isPad,
       }),
       warnings: ['Sample data: these records are fictional.'],
     };
@@ -151,6 +154,10 @@ export async function readAll(type, start, end, maxRecords = 100000) {
   }
   return { records, warnings: [...warnings] };
 }
+
+/** This phone's name in store screenshots (EXPO_PUBLIC_STORE_SHOTS). */
+export const storePhoneName =
+  Platform.OS === 'android' ? 'Pixel' : Platform.OS === 'ios' && Platform.isPad ? 'iPad' : 'iPhone';
 
 /** The record type that carries per-app time with hourly detail on this platform. */
 export function appsType() {
