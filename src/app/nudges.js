@@ -21,6 +21,7 @@ import { allowNotifications } from '../../client/notify.js';
 import { syncBackgroundTask } from '../../client/background.js';
 import { runNudges } from '../../client/nudges.js';
 import { categories } from '../../core/categories.js';
+import { copy } from '../../client/platform.js';
 import { formatMinutes } from '../../core/summary.js';
 
 const step = 15;
@@ -104,8 +105,9 @@ export default function NudgesScreen() {
       {!!note && <Banner tone="warn">{note}</Banner>}
       <Text style={[s.small, { color: color.muted }]}>
         A gentle alert at 80% of a goal and once when you pass it, counted on all devices when
-        another device syncs, otherwise this phone. Alerts are checked when you open the app and
-        when iOS gives the app background time, which iOS decides, so they can arrive late.
+        another device syncs, otherwise this {copy.deviceNoun}. Alerts are checked when you open the
+        app and when {copy.backgroundOS} gives the app background time, which {copy.backgroundOS}{' '}
+        decides, so they can arrive late.
       </Text>
       <Button label="Done" kind="outline" testID="nudges-done" onPress={() => router.back()} />
     </Screen>
