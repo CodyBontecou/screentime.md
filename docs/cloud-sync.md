@@ -104,9 +104,12 @@ have leaked.
 3. The device makes `K'` its key, clears its index (its own files go up again on the next pass)
    and drops the other devices' copies from its mirror, then shows the new recovery key.
 
-If step 2's answer is lost, the next pass sends the same `K'` again: the server finishes the
-job, or answers 410 for the old group, and the device checks that the new group takes `K'`. A
-definite refusal from the server drops the pending key.
+If step 2 doesn't finish (a lost answer, a rate limit, or a server error while deleting the old
+blobs), the device keeps `K'` and the next pass sends it again: the server finishes the job, or
+answers 410 for the old group, and the device checks that the new group takes `K'`. Only a
+definite refusal (a 4xx other than 408 and 429, `refused` in `core/cloud.js`) drops the pending
+key. Key changes and mirror passes run one after another on each device, so a pass that started
+under the old key can't write its index over the fresh one.
 
 The other devices don't learn `K'` from the server: anything the server could hand them would
 have to be sealed with something the removed device doesn't know, and every device knows the

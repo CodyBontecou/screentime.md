@@ -5,6 +5,7 @@ import {
   CloudError,
   cloudBase,
   groupGone,
+  refused,
   cloudClient,
   cloudKeys,
   emptyIndex,
@@ -85,6 +86,8 @@ export class Cloud {
     this.indexFile = join(options.dir, 'cloud-index.json');
     /** @type {Promise<unknown>|null} */
     this.running = null;
+    /** Passes and key changes run one after another (see serial). */
+    this.queue = /** @type {Promise<unknown>} */ (Promise.resolve());
   }
 
   get on() {
@@ -207,7 +210,11 @@ export class Cloud {
   /** Change the sync key (docs/cloud-sync.md, "Changing the key"): the group moves to a new key,
    * so a removed device, or anyone with the old key or recovery key, can't read what is synced
    * afterwards. The other devices join again with a code. Returns the new recovery key. */
-  async rotate() {
+  rotate() {
+    return this.serial(() => this.rotateNow());
+  }
+
+  async rotateNow() {
     this.requirePro();
     if (!this.syncKey())
       throw new Error('Cloud sync lost its key on this Mac. Join again with a code.');
@@ -229,8 +236,9 @@ export class Cloud {
     try {
       await cloudClient(fetchBytes, this.base, await this.keys()).rotate(keys);
     } catch (error) {
-      // The server said no for good (not a lost connection): drop the pending key.
-      if (error instanceof CloudError) await this.options.save((c) => void (c.next = ''));
+      // Only a definite no drops the pending key. After a lost connection, a rate limit or a
+      // server error the server may have done part of it: the next pass sends the same key again.
+      if (refused(error)) await this.options.save((c) => void (c.next = ''));
       throw error;
     }
     const root = join(this.mirrorDir, syncRoot);
@@ -244,9 +252,17 @@ export class Cloud {
     });
   }
 
+  /** Runs `fn` after every pass or key change started before it, so a key change never meets a
+   * pass that read the index under the old key. @template T @param {()=>Promise<T>} fn */
+  serial(fn) {
+    const next = this.queue.then(fn, fn);
+    this.queue = next.catch(() => {});
+    return next;
+  }
+
   /** One mirror pass; concurrent calls share it. Returns how many files came in. */
   mirror() {
-    this.running ??= this.pass().finally(() => (this.running = null));
+    this.running ??= this.serial(() => this.pass()).finally(() => (this.running = null));
     return /** @type {Promise<number>} */ (this.running);
   }
 

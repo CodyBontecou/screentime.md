@@ -60,7 +60,7 @@ const platformName = /** @type {Record<string,string>} */ ({
 });
 
 /** screentime.md Cloud: end-to-end encrypted sync without a shared folder (docs/cloud-sync.md).
- * @param {{busy:boolean,run:(work:()=>Promise<{written:number,folder:string}>)=>Promise<void>,onProgress:(p:import('../../client/sync.js').Progress)=>void}} props */
+ * @param {{busy:boolean,run:(work:()=>Promise<{written:number,folder:string,text?:string}>)=>Promise<void>,onProgress:(p:import('../../client/sync.js').Progress)=>void}} props */
 function CloudSection({ busy, run, onProgress }) {
   const pro = useEntitlement().pro;
   const on = cloudOn();
@@ -87,10 +87,16 @@ function CloudSection({ busy, run, onProgress }) {
     });
   const join = () => run(() => useCloud({ code, onProgress }).then((r) => (setCode(''), r)));
   const rotate = () =>
-    attempt(async () => {
+    run(async () => {
       setConfirm('');
       setLink(null);
+      onProgress({ done: 0, total: 0, date: '' });
       setRecovery(await rotateCloudKey());
+      return {
+        written: 0,
+        folder: cloudFolderLabel,
+        text: 'Cloud sync key changed. Join your other devices again with a code from this phone.',
+      };
     });
   /** @param {boolean} everything */
   const leave = (everything) =>
@@ -280,7 +286,8 @@ export default function SyncScreen() {
   }, []);
   useFocusEffect(look);
 
-  /** @param {()=>Promise<{written:number,folder:string}>} work */
+  /** `text` replaces the usual "Wrote N days" message.
+   * @param {()=>Promise<{written:number,folder:string,text?:string}>} work */
   const run = async (work) => {
     setBusy(true);
     setMessage(null);
@@ -288,9 +295,11 @@ export default function SyncScreen() {
       const r = await work();
       setMessage({
         tone: 'good',
-        text: syncState().viewOnly
-          ? `Read your other devices from ${r.folder}. ${copy.noOwnData}`
-          : `Wrote ${r.written} ${r.written === 1 ? 'day' : 'days'} to ${r.folder}.`,
+        text: r.text
+          ? r.text
+          : syncState().viewOnly
+            ? `Read your other devices from ${r.folder}. ${copy.noOwnData}`
+            : `Wrote ${r.written} ${r.written === 1 ? 'day' : 'days'} to ${r.folder}.`,
       });
       void syncBackgroundTask().catch(() => {});
     } catch (error) {

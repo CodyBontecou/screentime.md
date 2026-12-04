@@ -3,6 +3,7 @@ import { createHash, createHmac, generateKeyPairSync, randomBytes, webcrypto } f
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  CloudError,
   base32,
   cloudClient,
   cloudKeys,
@@ -19,6 +20,7 @@ import {
   parseRecoveryKey,
   pathOwner,
   recoveryKey,
+  refused,
   removeDeviceDays,
   removeOwn,
   renewing,
@@ -286,9 +288,20 @@ await assert.rejects(client.files.list(0), /no longer in the sync group/);
   const stolen = await recoveryKey(c, oldKey);
   const groupsBefore = sqlite.prepare('select count(*) as n from groups').get()?.n;
 
-  // The Mac changes the key.
+  // The Mac changes the key. The first try fails halfway on the server: the new group exists,
+  // but deleting the old blobs breaks off (a 500). That is no refusal, so the Mac keeps the new
+  // key and sends it again on its next pass, which finishes the change.
   const newKey = newSyncKey(c);
   const newKeys = await cloudKeys(c, newKey);
+  const r2Delete = env.BLOBS.delete;
+  env.BLOBS.delete = async () => {
+    throw new Error('R2 is down');
+  };
+  const halfway = await oldClient.rotate(newKeys).catch((e) => e);
+  env.BLOBS.delete = r2Delete;
+  assert.equal(halfway.status, 500, 'The server error reaches the client');
+  assert.equal(refused(halfway), false, 'A server error keeps the pending key');
+  assert.ok(sqlite.prepare('select 1 from groups where id = ?').get(newKeys.group));
   await oldClient.rotate(newKeys);
   assert.equal(
     sqlite.prepare('select count(*) as n from groups').get()?.n,
@@ -311,6 +324,9 @@ await assert.rejects(client.files.list(0), /no longer in the sync group/);
   );
   // Sending it again (an answer that got lost) finishes without harm.
   await oldClient.rotate(newKeys);
+  for (const status of [400, 401, 409, 410]) assert.ok(refused(new CloudError(status, '')));
+  for (const status of [408, 429, 500, 503]) assert.ok(!refused(new CloudError(status, '')));
+  assert.ok(!refused(new TypeError('Network request failed')), 'A lost connection is retried');
   await assert.rejects(
     oldClient.rotate(await cloudKeys(c, newSyncKey(c))),
     (e) => groupGone(e) && /key was changed/.test(String(e)),

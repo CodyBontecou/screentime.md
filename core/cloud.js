@@ -385,6 +385,19 @@ export function rotatedMirror(index) {
   return { index: emptyIndex(), drop: Object.keys(parseIndex(index).pulled) };
 }
 
+/** True when the server turned a request down for good (400, 401, 409, 410…), so sending it
+ * again can't help. A lost connection, a rate limit (429) or a server error (5xx) is not that:
+ * the server may have done part of the work. @param {unknown} error */
+export function refused(error) {
+  return (
+    error instanceof CloudError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408 &&
+    error.status !== 429
+  );
+}
+
 /** True when the server no longer knows this key's group: removed (401) or rotated (410). Leaving
  * then only has to forget the key. @param {unknown} error */
 export function groupGone(error) {
@@ -453,8 +466,9 @@ export function cloudClient(fetch, base, keys) {
         if (!(error instanceof CloudError) || error.status !== 410) throw error;
         await cloudClient(fetch, base, next)
           .join(null)
-          .catch(() => {
-            throw error;
+          .catch((joinError) => {
+            // A new group that doesn't exist means the 410 stands; anything else is retried.
+            throw refused(joinError) ? error : joinError;
           });
       }
     },

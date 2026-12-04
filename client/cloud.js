@@ -7,7 +7,6 @@ import { currentEntitlement, purchaseProof } from './purchases.js';
 import { devCloudBase } from './env.js';
 import { syncState } from './sync-state.js';
 import {
-  CloudError,
   base32,
   cloudBase,
   cloudClient,
@@ -16,6 +15,7 @@ import {
   fromBase32,
   fromUtf8,
   groupGone,
+  refused,
   joinWithCode,
   newPairingCode,
   newSyncKey,
@@ -175,7 +175,11 @@ export async function cloudRecoveryKey() {
 /** Change the sync key (docs/cloud-sync.md, "Changing the key"): the group moves to a new key,
  * so a removed device, or anyone with the old key or recovery key, can't read what is synced
  * afterwards. The other devices join again with a code. Returns the new recovery key. */
-export async function rotateCloud() {
+export function rotateCloud() {
+  return serial(rotateNow);
+}
+
+async function rotateNow() {
   await requirePro();
   await syncKey();
   // Kept before the server hears of it, so a change cut off halfway finishes on the next pass.
@@ -194,8 +198,9 @@ async function finishRotation() {
   try {
     await cloudClient(fetchBytes, base, await cloudKeys(expoCrypto, await syncKey())).rotate(keys);
   } catch (error) {
-    // The server said no for good (not a lost connection): drop the pending key.
-    if (error instanceof CloudError) await SecureStore.deleteItemAsync(nextKeyName);
+    // Only a definite no drops the pending key. After a lost connection, a rate limit or a
+    // server error the server may have done part of it: the next pass sends the same key again.
+    if (refused(error)) await SecureStore.deleteItemAsync(nextKeyName);
     throw error;
   }
   const root = new Directory(cloudDirectory(), syncRoot);
@@ -238,10 +243,19 @@ async function ownFiles(root, ownId) {
 }
 
 let running = /** @type {Promise<number>|null} */ (null);
+let queue = /** @type {Promise<unknown>} */ (Promise.resolve());
+
+/** Runs `fn` after every pass or key change started before it, so a key change never meets a
+ * pass that read the index under the old key. @template T @param {()=>Promise<T>} fn */
+function serial(fn) {
+  const next = queue.then(fn, fn);
+  queue = next.catch(() => {});
+  return next;
+}
 
 /** One mirror pass; concurrent calls share it. Returns how many files came in or went. */
 export function mirrorCloud() {
-  running ??= pass().finally(() => (running = null));
+  running ??= serial(pass).finally(() => (running = null));
   return running;
 }
 
