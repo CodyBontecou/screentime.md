@@ -445,9 +445,9 @@ function applyTray() {
 /** Dock icon: while the window is open, and whenever there is no menu bar item. */
 function applyDock() {
   if (process.platform !== 'darwin' || !app.dock) return;
-  const show = dockVisible({ windowVisible: !!win?.isVisible(), menuBar: !!tray });
-  if (show) void app.dock.show();
-  else app.dock.hide();
+  const show = dockVisible({ windowVisible: win ? win.isVisible() : null, menuBar: !!tray });
+  if (show === true) void app.dock.show();
+  else if (show === false) app.dock.hide();
 }
 
 /** Register the login item only after setup, once the user turned "Start at login" on. */
@@ -974,6 +974,7 @@ function createWindow() {
     },
   });
   win.once('ready-to-show', () => win?.show());
+  win.on('show', () => applyDock());
   win.on('close', (e) => {
     // Closing the window keeps tracking, in the menu bar or (without one) in the Dock.
     if (!quitting) {
@@ -1038,8 +1039,10 @@ void app.whenReady().then(async () => {
     app.isPackaged &&
     settings().onboarded &&
     openedAtLogin(app.getLoginItemSettings(), sinceLogin());
-  if (quiet) applyDock();
-  else createWindow();
+  // Quiet with a menu bar item: nothing in the Dock (without one, applyTray kept the Dock).
+  if (quiet) {
+    if (tray) app.dock?.hide();
+  } else createWindow();
   await minute();
   setInterval(() => void minute(), 60000);
 });

@@ -26,8 +26,10 @@ export function openedAtLogin(item, sinceLoginMs) {
 }
 
 /** The Dock icon shows while the window is open, and always when there is no menu bar item:
- * the app never records with nothing of it on screen.
- * @param {{windowVisible:boolean,menuBar:boolean}} state */
+ * the app never records with nothing of it on screen. `windowVisible` is null before the window
+ * exists (at launch): then the Dock is left as it is (null), unless it must show.
+ * @param {{windowVisible:boolean|null,menuBar:boolean}} state @returns {boolean|null} */
 export function dockVisible(state) {
-  return state.windowVisible || !state.menuBar;
+  if (!state.menuBar) return true;
+  return state.windowVisible;
 }

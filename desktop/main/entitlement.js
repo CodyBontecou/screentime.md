@@ -150,7 +150,7 @@ function active(plan, expiresAt, now) {
 }
 
 /** The entitlement after StoreKit reported transactions. The receipt decides when a
- * subscription ends; without a readable receipt, a new purchase lasts one period from its date.
+ * subscription ends; a new purchase it doesn't list yet lasts one period from its date.
  * A restored subscription needs the receipt: its transaction date is the day of the restore.
  * @param {Entitlement} current
  * @param {{productId:string,state:'purchased'|'restored',date:number}[]} transactions
@@ -163,7 +163,12 @@ export function afterTransactions(current, transactions, receipt, now) {
     const plan = planFor(t.productId);
     if (!plan) continue;
     if (plan === 'lifetime') seen.push({ plan, expiresAt: null, cancelled: false });
-    else if (!receipt && t.state === 'purchased' && Number.isFinite(t.date))
+    // A new purchase the receipt doesn't list yet (no readable receipt, or a stale one).
+    else if (
+      t.state === 'purchased' &&
+      Number.isFinite(t.date) &&
+      !(receipt ?? []).some((p) => p.plan === plan && !p.cancelled && (p.expiresAt ?? 0) > t.date)
+    )
       seen.push({ plan, expiresAt: t.date + periodMs[plan], cancelled: false });
   }
   return recheck(current, receipt === null && !seen.length ? null : seen, now);

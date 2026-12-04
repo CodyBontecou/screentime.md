@@ -159,6 +159,10 @@ await test('Dock icon: kept whenever there is no menu bar item', () => {
   assert.equal(dockVisible({ windowVisible: false, menuBar: true }), false);
   assert.equal(dockVisible({ windowVisible: false, menuBar: false }), true);
   assert.equal(dockVisible({ windowVisible: true, menuBar: false }), true);
+  // Launch: the menu bar item comes before the window exists; the Dock is left alone then,
+  // not hidden under the window that is about to open.
+  assert.equal(dockVisible({ windowVisible: null, menuBar: true }), null);
+  assert.equal(dockVisible({ windowVisible: null, menuBar: false }), true);
 });
 
 /** A DER element. @param {number} tag @param {Uint8Array} body */
@@ -242,6 +246,14 @@ await test('subscriptions expire: the receipt decides, re-checked with a short g
     now,
   );
   assert.equal(noReceipt.expiresAt, now + 7 * D);
+  // A readable but stale receipt that doesn't list the new purchase yet: one period from its date.
+  const stale = afterTransactions(
+    freeEntitlement(),
+    [{ productId: weekly, state: 'purchased', date: now }],
+    [{ plan: 'weekly', expiresAt: now - 20 * D, cancelled: false }],
+    now,
+  );
+  assert.deepEqual([stale.pro, stale.expiresAt], [true, now + 7 * D]);
   // Daily re-check: still Pro in the offline grace period, then it ends.
   assert.equal(recheck(bought, null, now + 6 * D).pro, true);
   assert.equal(recheck(bought, null, now + 5 * D + graceMs + 1).pro, false);
