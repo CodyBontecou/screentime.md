@@ -89,7 +89,12 @@ steps:
   - await: { idle: true }
 
   - echo: History shows the first note; Export → Pro shows the trial with the schedule on
-  # Today keeps loading after the Started screen is replaced; wait for the tab bar to settle.
+  # Today keeps loading after the Started screen is replaced. Wait for Today's total (shown once
+  # its data is in), then for the tab bar to settle. (A Debug build's LogBox warning toast also
+  # used to cover the tab bar here and swallow the tap; src/app/_layout.js ignores that warning.)
+  - await:
+      visible: { id: today-total }
+      timeout: 20000
   - await: { visible: { id: tab-history } }
   - await: { idle: true }
   - tap: { id: tab-history }
