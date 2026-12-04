@@ -47,6 +47,7 @@ From `desktop/`:
 - `npm run dist:dev`: builds an unsigned Apple-silicon app at `dist/mac-arm64/screentime.md.app`.
   Quit the running copy first: the app allows one instance.
 - `npm run check`: the desktop checks (also run `npm run check` at the repo root).
+- `npm run dist:mas`, `npm run dist:mas-dev`, `npm run release:mas`: Mac App Store builds (below).
 
 Both scripts run `scripts/prepare.js` first, which copies the shared `core/` into
 `desktop/shared/core`. Never edit that copy.
@@ -95,6 +96,46 @@ Other switches, all ignored in the Mac App Store build (`desktop/main/index.js`)
 | `--icloud-root=<dir>` | stands in for iCloud Drive                                  |
 | `--pick-folder=<dir>` | answers folder dialogs without showing them                 |
 | `--notify-log=<file>` | writes notifications to a file instead of showing them      |
+
+### Mac App Store builds
+
+The Mac App Store build is sandboxed (`desktop/build/entitlements.mas.plist`): it needs
+`network.client` for screentime.md Cloud, `network.server` for the extension bridge, the
+user-selected-folder and bookmark entitlements for the sync folder, and the app group
+`67KC823C9A.tech.isolated.screentime`. Its helpers and `Contents/Resources/frontmost` get
+`entitlements.mas.inherit.plist` (`app-sandbox` + `inherit`). It needs macOS 13 (login items in the
+sandbox use SMAppService).
+
+Versions: `CFBundleShortVersionString` is `mas.bundleShortVersion` in `electron-builder.yml` (`1.0`,
+App Store Connect's macOS version; raise both together). `CFBundleVersion` is the build number:
+`SCREENTIME_BUILD_NUMBER`, or the UTC time as `YYYYMMDDHHmm` when it is unset, so every upload gets
+a new one.
+
+Provisioning profiles are never committed (`desktop/.gitignore`). Download them from the Apple
+Developer site for `tech.isolated.screentime`:
+
+| Build                  | Identity                                        | Profile                                                                                 |
+| ---------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `npm run dist:mas`     | Apple Distribution + Mac Installer Distribution | Mac App Store Connect, at `build/embedded.provisionprofile` or `SCREENTIME_MAS_PROFILE` |
+| `npm run dist:mas-dev` | Apple Development                               | macOS App Development listing this Mac, at `build/development.provisionprofile`         |
+
+`npm run dist:mas-dev` builds a sandboxed Apple-silicon app at
+`dist/mas-dev-arm64/screentime.md.app` that runs on this Mac: use it to check sandbox behaviour
+(Cloud, folder access, the extension bridge, login item) before uploading. It makes no installer.
+
+`npm run release:mas` (`desktop/scripts/release-mas.sh`) builds `dist:mas`, checks the entitlements
+of the app, the renderer helper and `frontmost` with `codesign -d --entitlements`, verifies the
+signature and the build number, checks the `.pkg` with `pkgutil --check-signature`, and uploads it
+with `xcrun altool --upload-app -t macos`. It stops with a message when the profile is missing or an
+entitlement is absent. The upload needs an App Store Connect API key:
+
+```sh
+cd desktop
+export ASC_KEY_ID=... ASC_ISSUER_ID=... ASC_PRIVATE_KEY_PATH=/path/to/AuthKey_XXXX.p8
+npm run release:mas                                   # build, check, upload
+npm run release:mas -- --no-upload                    # build and check only
+bash scripts/release-mas.sh --verify path/to/screentime.md.app   # check an existing app
+```
 
 ### Argent e2e tests
 
