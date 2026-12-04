@@ -13,6 +13,7 @@
         "tinted": "./assets/icon/icon-tinted.png"
       },
       "supportsTablet": true,
+      "deploymentTarget": "26.4",
       "bundleIdentifier": "tech.isolated.screentime",
       "appleTeamId": "67KC823C9A",
       "infoPlist": {

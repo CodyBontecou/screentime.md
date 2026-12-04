@@ -6,7 +6,7 @@ Pod::Spec.new do |s|
   s.license = 'MIT'
   s.author = 'screentime.md'
   s.homepage = 'https://github.com/expo/expo'
-  s.platforms = { :ios => '16.0' }
+  s.platforms = { :ios => '26.4' }
   s.swift_version = '5.9'
   s.source = { :path => '.' }
   s.static_framework = true
