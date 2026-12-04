@@ -1,5 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 import { validEndpoint } from '../core/settings.js';
+import { copy } from './platform.js';
 
 const tokenKey = 'endpoint-token';
 
@@ -16,8 +17,7 @@ export async function setEndpointToken(token) {
  * should replace or upsert by date.
  * @param {string} url @param {string} body */
 export async function postDay(url, body) {
-  if (!validEndpoint(url))
-    throw new Error('Use an https endpoint (http is allowed only on a local network).');
+  if (!validEndpoint(url, copy.localHttp)) throw new Error(copy.endpointRule);
   const token = await endpointToken();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);

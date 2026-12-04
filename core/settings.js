@@ -98,13 +98,15 @@ export function safeSubfolder(name) {
     .slice(0, 100);
 }
 
-/** Only https endpoints, or http on a local network address for testing.
- * @param {string} url */
-export function validEndpoint(url) {
+/** Only https endpoints, or http on a local network address for testing when the platform allows
+ * cleartext there (iOS does; Android's target SDK blocks all cleartext, so it passes false).
+ * @param {string} url @param {boolean} [allowLocalHttp] */
+export function validEndpoint(url, allowLocalHttp = true) {
   const match = /^(https?):\/\/([^/:?#]+)/i.exec(url.trim());
   if (!match) return false;
   const [, scheme = '', host = ''] = match;
   if (scheme.toLowerCase() === 'https') return true;
+  if (!allowLocalHttp) return false;
   return (
     /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) ||
     host.endsWith('.local')

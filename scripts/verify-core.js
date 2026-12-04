@@ -312,6 +312,8 @@ assert.equal(
 assert.equal(safeSubfolder('Screen Time'), 'Screen Time');
 assert.ok(validEndpoint('https://example.com/ingest'));
 assert.ok(validEndpoint('http://192.168.1.4:8080/x'));
+assert.ok(!validEndpoint('http://192.168.1.4:8080/x', false));
+assert.ok(validEndpoint('https://example.com/x', false));
 assert.ok(!validEndpoint('http://example.com/x'));
 assert.ok(!validEndpoint('ftp://example.com'));
 

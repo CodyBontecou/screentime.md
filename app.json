@@ -34,7 +34,30 @@
         "monochromeImage": "./assets/icon/adaptive-monochrome.png",
         "backgroundColor": "#171717"
       },
-      "permissions": ["android.permission.PACKAGE_USAGE_STATS"]
+      "permissions": ["android.permission.PACKAGE_USAGE_STATS"],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT",
+        "android.permission.READ_APP_BADGE",
+        "com.sec.android.provider.badge.permission.READ",
+        "com.sec.android.provider.badge.permission.WRITE",
+        "com.htc.launcher.permission.READ_SETTINGS",
+        "com.htc.launcher.permission.UPDATE_SHORTCUT",
+        "com.sonyericsson.home.permission.BROADCAST_BADGE",
+        "com.sonymobile.home.permission.PROVIDER_INSERT_BADGE",
+        "com.anddoes.launcher.permission.UPDATE_COUNT",
+        "com.majeur.launcher.permission.UPDATE_BADGE",
+        "com.huawei.android.launcher.permission.CHANGE_BADGE",
+        "com.huawei.android.launcher.permission.READ_SETTINGS",
+        "com.huawei.android.launcher.permission.WRITE_SETTINGS",
+        "com.oppo.launcher.permission.READ_SETTINGS",
+        "com.oppo.launcher.permission.WRITE_SETTINGS",
+        "me.everything.badger.permission.BADGE_COUNT_READ",
+        "me.everything.badger.permission.BADGE_COUNT_WRITE"
+      ]
     },
     "plugins": [
       "expo-router",
@@ -47,7 +70,8 @@
       ],
       "expo-background-task",
       "./plugins/without-push.cjs",
-      "./plugins/release-signing.cjs"
+      "./plugins/release-signing.cjs",
+      "./plugins/android-release-signing.cjs"
     ],
     "scheme": "screentimemd",
     "experiments": {
