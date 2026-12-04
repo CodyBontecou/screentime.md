@@ -769,6 +769,13 @@ function registerIpc() {
     notifyWindow();
     return stateView();
   });
+  handle('st:cloudRotate', async () => {
+    const { recovery } = await cloud.rotate();
+    aliasCache.at = 0;
+    await cloud.mirror();
+    notifyWindow();
+    return { recovery, state: stateView() };
+  });
   handle('st:cloudLeave', async (/** @type {unknown} */ everything) => {
     await cloud.leave(everything === true);
     await files.check();

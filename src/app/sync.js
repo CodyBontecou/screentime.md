@@ -19,6 +19,7 @@ import { useEntitlement, usePrefs, useSyncState } from '../ui/hooks.js';
 import {
   backfillMax,
   chooseSyncFolder,
+  rotateCloudKey,
   stopSync,
   syncHistory,
   syncNow,
@@ -59,7 +60,7 @@ const platformName = /** @type {Record<string,string>} */ ({
 });
 
 /** screentime.md Cloud: end-to-end encrypted sync without a shared folder (docs/cloud-sync.md).
- * @param {{busy:boolean,run:(work:()=>Promise<{written:number,folder:string}>)=>Promise<void>,onProgress:(p:import('../../client/sync.js').Progress)=>void}} props */
+ * @param {{busy:boolean,run:(work:()=>Promise<{written:number,folder:string,text?:string}>)=>Promise<void>,onProgress:(p:import('../../client/sync.js').Progress)=>void}} props */
 function CloudSection({ busy, run, onProgress }) {
   const pro = useEntitlement().pro;
   const on = cloudOn();
@@ -67,7 +68,7 @@ function CloudSection({ busy, run, onProgress }) {
   const [code, setCode] = useState('');
   const [link, setLink] = useState(/** @type {{code:string,expiresAt:number}|null} */ (null));
   const [recovery, setRecovery] = useState(/** @type {string|null} */ (null));
-  const [confirm, setConfirm] = useState(/** @type {''|'leave'|'destroy'} */ (''));
+  const [confirm, setConfirm] = useState(/** @type {''|'leave'|'destroy'|'rotate'} */ (''));
   const [error, setError] = useState('');
   /** @param {()=>Promise<void>} work */
   const attempt = async (work) => {
@@ -85,6 +86,18 @@ function CloudSection({ busy, run, onProgress }) {
       return r;
     });
   const join = () => run(() => useCloud({ code, onProgress }).then((r) => (setCode(''), r)));
+  const rotate = () =>
+    run(async () => {
+      setConfirm('');
+      setLink(null);
+      onProgress({ done: 0, total: 0, date: '' });
+      setRecovery(await rotateCloudKey());
+      return {
+        written: 0,
+        folder: cloudFolderLabel,
+        text: 'Cloud sync key changed. Join your other devices again with a code from this phone.',
+      };
+    });
   /** @param {boolean} everything */
   const leave = (everything) =>
     run(async () => {
@@ -198,22 +211,39 @@ function CloudSection({ busy, run, onProgress }) {
               <Text>
                 {confirm === 'leave'
                   ? 'This phone stops cloud sync and its files are removed from the cloud. Your other devices keep syncing.'
-                  : 'Every device’s synced files are deleted from screentime.md Cloud and the key stops working everywhere. Data on each device stays.'}
+                  : confirm === 'rotate'
+                    ? 'A new key replaces the current one and the recovery key. Removed devices, and anyone with the old key or recovery key, can’t read anything synced after this. Your other devices stop syncing until they join again with a code from this phone.'
+                    : 'Every device’s synced files are deleted from screentime.md Cloud and the key stops working everywhere. Data on each device stays.'}
               </Text>
             </Banner>
           ) : null}
           {confirm ? (
             <>
               <Button
-                label={confirm === 'leave' ? 'Stop on this phone' : 'Delete cloud data'}
+                label={
+                  confirm === 'leave'
+                    ? 'Stop on this phone'
+                    : confirm === 'rotate'
+                      ? 'Change key'
+                      : 'Delete cloud data'
+                }
                 disabled={busy}
                 testID="cloud-confirm"
-                onPress={() => void leave(confirm === 'destroy')}
+                onPress={() =>
+                  void (confirm === 'rotate' ? rotate() : leave(confirm === 'destroy'))
+                }
               />
               <Button label="Cancel" kind="outline" onPress={() => setConfirm('')} />
             </>
           ) : (
             <>
+              <Button
+                label="Change key"
+                kind="outline"
+                disabled={busy}
+                testID="cloud-rotate"
+                onPress={() => setConfirm('rotate')}
+              />
               <Button
                 label="Stop cloud sync on this phone"
                 kind="outline"
@@ -256,7 +286,8 @@ export default function SyncScreen() {
   }, []);
   useFocusEffect(look);
 
-  /** @param {()=>Promise<{written:number,folder:string}>} work */
+  /** `text` replaces the usual "Wrote N days" message.
+   * @param {()=>Promise<{written:number,folder:string,text?:string}>} work */
   const run = async (work) => {
     setBusy(true);
     setMessage(null);
@@ -264,9 +295,11 @@ export default function SyncScreen() {
       const r = await work();
       setMessage({
         tone: 'good',
-        text: syncState().viewOnly
-          ? `Read your other devices from ${r.folder}. ${copy.noOwnData}`
-          : `Wrote ${r.written} ${r.written === 1 ? 'day' : 'days'} to ${r.folder}.`,
+        text: r.text
+          ? r.text
+          : syncState().viewOnly
+            ? `Read your other devices from ${r.folder}. ${copy.noOwnData}`
+            : `Wrote ${r.written} ${r.written === 1 ? 'day' : 'days'} to ${r.folder}.`,
       });
       void syncBackgroundTask().catch(() => {});
     } catch (error) {

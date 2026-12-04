@@ -16,6 +16,7 @@ import {
   joinCloud,
   leaveCloud,
   mirrorCloud,
+  rotateCloud,
   startCloud,
 } from './cloud.js';
 import { dateKey, localDays } from '../core/days.js';
@@ -82,6 +83,15 @@ export async function useCloud(options) {
   clearDeviceCache();
   const result = await syncHistory(options.onProgress);
   return { ...result, recovery };
+}
+
+/** Change the screentime.md Cloud key, then upload this phone's files under it. Returns the new
+ * recovery key to show. */
+export async function rotateCloudKey() {
+  const recovery = await rotateCloud();
+  clearDeviceCache();
+  await mirrorCloud();
+  return recovery;
 }
 
 /** After writing: in cloud mode, upload this phone's files and fetch the others'. */

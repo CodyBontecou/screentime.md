@@ -378,6 +378,32 @@ export async function removeOwn(c, keys, cloud, index) {
   return { ...index, pushed: {} };
 }
 
+/** After a key rotation the mirror starts over: every own file goes up again under the new key,
+ * and the other devices' copies leave the mirror until those devices join the new group.
+ * Returns the fresh index and the paths to remove from the mirror. @param {MirrorIndex} index */
+export function rotatedMirror(index) {
+  return { index: emptyIndex(), drop: Object.keys(parseIndex(index).pulled) };
+}
+
+/** True when the server turned a request down for good (400, 401, 409, 410…), so sending it
+ * again can't help. A lost connection, a rate limit (429) or a server error (5xx) is not that:
+ * the server may have done part of the work. @param {unknown} error */
+export function refused(error) {
+  return (
+    error instanceof CloudError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408 &&
+    error.status !== 429
+  );
+}
+
+/** True when the server no longer knows this key's group: removed (401) or rotated (410). Leaving
+ * then only has to forget the key. @param {unknown} error */
+export function groupGone(error) {
+  return error instanceof CloudError && (error.status === 401 || error.status === 410);
+}
+
 /** Delete another device's day files from the server (Devices › Delete files); every device then
  * drops its copies on its next pass. Its settings file stays: it holds the names it gave apps.
  * Returns the index without those files; the caller removes them from its mirror.
@@ -425,6 +451,26 @@ export function cloudClient(fetch, base, keys) {
         headers: json,
         auth: false,
       });
+    },
+    /** Move the group to the keys of a new sync key (rotation): the server makes the new group
+     * and deletes everything of this one. When an earlier try already went through but its
+     * answer was lost, this group answers 410; the new one then exists, which ends it too.
+     * @param {CloudKeys} next */
+    async rotate(next) {
+      try {
+        await call('POST', '/v1/group/rotate', {
+          body: JSON.stringify({ group: next.group, token: next.token }),
+          headers: json,
+        });
+      } catch (error) {
+        if (!(error instanceof CloudError) || error.status !== 410) throw error;
+        await cloudClient(fetch, base, next)
+          .join(null)
+          .catch((joinError) => {
+            // A new group that doesn't exist means the 410 stands; anything else is retried.
+            throw refused(joinError) ? error : joinError;
+          });
+      }
     },
     /** Renew the group's Pro with a current purchase. @param {PurchaseProof} proof */
     async prove(proof) {

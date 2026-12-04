@@ -9,7 +9,7 @@ const syncEl = /** @type {HTMLElement} */ (document.getElementById('sync-status'
 /** First-run setup (steps 1–5) and the unlock screen (step 6). `kind`: how this Mac joins the
  * iPhone; `writer`: which device writes the daily note.
  * @typedef {{active:boolean,step:number,kind:'folder'|'cloud'|'solo'|null,writer:'phone'|'mac'|null,restoring:boolean,pairStarted:boolean}} Setup */
-/** @type {{page:string,date:string,span:number,filter:string,metric:'focused'|'running',app:{name:string,identifier:string}|null,appSpan:number,appData:Json,appBack:string|null,period:Json,sessions:Json,sessionApp:string|null,sessionLimit:number,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],archived:Json[],deviceEdit:string|null,deviceConfirm:{id:string,type:'deleteFiles'|'delete'}|null,pairing:{code:string,expiresAt:number}|null,cloudLink:{code:string,expiresAt:number}|null,cloudRecovery:string|null,cloudConfirm:''|'leave'|'destroy',confirmDelete:boolean,recent:Json[],preview:Json[]|null,renaming:string|null,weekly:{title:string,body:string}|null,progress:Json[],setup:Setup}} */
+/** @type {{page:string,date:string,span:number,filter:string,metric:'focused'|'running',app:{name:string,identifier:string}|null,appSpan:number,appData:Json,appBack:string|null,period:Json,sessions:Json,sessionApp:string|null,sessionLimit:number,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],archived:Json[],deviceEdit:string|null,deviceConfirm:{id:string,type:'deleteFiles'|'delete'}|null,pairing:{code:string,expiresAt:number}|null,cloudLink:{code:string,expiresAt:number}|null,cloudRecovery:string|null,cloudConfirm:''|'leave'|'destroy'|'rotate',confirmDelete:boolean,recent:Json[],preview:Json[]|null,renaming:string|null,weekly:{title:string,body:string}|null,progress:Json[],setup:Setup}} */
 const ui = {
   page: 'overview',
   date: today(),
@@ -914,6 +914,10 @@ function placeBars() {
 
 // ---------- Devices & sync ----------
 
+/** What changing the cloud sync key does, for the confirmation. @param {string} here */
+const rotateText = (here) =>
+  `A new key replaces the current one and the recovery key. Removed devices, and anyone with the old key or recovery key, can't read anything synced after this. Your other devices stop syncing until they join again with a code from this ${here}.`;
+
 /** screentime.md Cloud: end-to-end encrypted sync without a shared folder (docs/cloud-sync.md).
  * @param {Json} s */
 function cloudCard(s) {
@@ -939,13 +943,15 @@ function cloudCard(s) {
       ? `<div class="warn small">This Mac stops cloud sync and its files are removed from the cloud. Your other devices keep syncing.<div style="display:flex;gap:6px;margin-top:8px"><button class="btn danger" data-act="cloud-leave" data-testid="cloud-leave-confirm">Stop on this Mac</button><button class="btn" data-act="cloud-cancel">Cancel</button></div></div>`
       : ui.cloudConfirm === 'destroy'
         ? `<div class="warn small">Every device's synced files are deleted from screentime.md Cloud and the key stops working everywhere. Data on each device stays.<div style="display:flex;gap:6px;margin-top:8px"><button class="btn danger" data-act="cloud-destroy" data-testid="cloud-destroy-confirm">Delete cloud data</button><button class="btn" data-act="cloud-cancel">Cancel</button></div></div>`
-        : '';
+        : ui.cloudConfirm === 'rotate'
+          ? `<div class="warn small">${esc(rotateText('Mac'))}<div style="display:flex;gap:6px;margin-top:8px"><button class="btn danger" data-act="cloud-rotate" data-testid="cloud-rotate-confirm">Change key</button><button class="btn" data-act="cloud-cancel">Cancel</button></div></div>`
+          : '';
   return `<section class="card" data-testid="cloud-card" data-state="on"><h2>screentime.md Cloud</h2>
     <div class="row flat"><span class="label"><span>On, end-to-end encrypted</span><span class="small muted" data-testid="cloud-last">${c.lastAt ? `Last synced ${esc(ago(new Date(c.lastAt).toISOString()))}` : 'Not synced yet'}</span></span><button class="btn" data-act="cloud-sync" data-testid="cloud-sync">Sync now</button></div>
     ${c.error ? `<div class="warn small" data-testid="cloud-error">${esc(c.error)}</div>` : ''}
     ${!c.pro ? `<div class="warn small">Pro has ended, so cloud sync is paused. <a href="#pro">See Pro</a></div>` : ''}
     ${recovery}${link}${confirm}
-    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="cloud-link" data-testid="cloud-link">Add a device</button><button class="btn" data-act="cloud-recovery" data-testid="cloud-show-recovery">Show recovery key</button><button class="btn" data-act="cloud-ask-leave" data-testid="cloud-leave">Stop on this Mac</button><button class="btn danger" data-act="cloud-ask-destroy" data-testid="cloud-destroy">Delete cloud data</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" data-act="cloud-link" data-testid="cloud-link">Add a device</button><button class="btn" data-act="cloud-recovery" data-testid="cloud-show-recovery">Show recovery key</button><button class="btn" data-act="cloud-ask-rotate" data-testid="cloud-rotate">Change key</button><button class="btn" data-act="cloud-ask-leave" data-testid="cloud-leave">Stop on this Mac</button><button class="btn danger" data-act="cloud-ask-destroy" data-testid="cloud-destroy">Delete cloud data</button></div>
   </section>`;
 }
 
@@ -1962,8 +1968,25 @@ document.addEventListener('click', (event) => {
       return void run(api.cloudSyncNow());
     case 'cloud-ask-leave':
     case 'cloud-ask-destroy':
-      ui.cloudConfirm = d.act === 'cloud-ask-leave' ? 'leave' : 'destroy';
+    case 'cloud-ask-rotate':
+      ui.cloudConfirm =
+        d.act === 'cloud-ask-leave'
+          ? 'leave'
+          : d.act === 'cloud-ask-destroy'
+            ? 'destroy'
+            : 'rotate';
       return render();
+    case 'cloud-rotate':
+      ui.cloudConfirm = '';
+      ui.cloudLink = null;
+      return void api.cloudRotate().then(
+        (/** @type {Json} */ r) => {
+          ui.cloudRecovery = r.recovery;
+          toast('Cloud sync key changed.');
+          return refresh();
+        },
+        (/** @type {unknown} */ e) => run(Promise.reject(e)),
+      );
     case 'cloud-cancel':
       ui.cloudConfirm = '';
       return render();
