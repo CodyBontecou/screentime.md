@@ -2,7 +2,7 @@
   "expo": {
     "name": "screentime.md",
     "slug": "screentime-md",
-    "version": "1.0.0",
+    "version": "1.0",
     "orientation": "portrait",
     "icon": "./assets/icon/icon.png",
     "userInterfaceStyle": "light",
@@ -38,9 +38,15 @@
     "plugins": [
       "expo-router",
       "expo-sqlite",
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
       "expo-background-task",
-      "./plugins/without-push.cjs"
+      "./plugins/without-push.cjs",
+      "./plugins/release-signing.cjs"
     ],
     "scheme": "screentimemd",
     "experiments": {

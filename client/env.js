@@ -1,13 +1,17 @@
+/** QA switches below take effect only in development builds (__DEV__) or when the bundle was built
+ * with EXPO_PUBLIC_ALLOW_SAMPLE=1 (a QA Release build), so a store build can never use sample data
+ * or grant Pro without a purchase. scripts/release-ios.sh refuses to run while any of them is set. */
+const qaBuild = __DEV__ || process.env.EXPO_PUBLIC_ALLOW_SAMPLE === '1';
 /** Fictional data for simulators and QA. Set at bundle time with EXPO_PUBLIC_SAMPLE_DATA=1. */
-export const sampleMode = process.env.EXPO_PUBLIC_SAMPLE_DATA === '1';
+export const sampleMode = qaBuild && process.env.EXPO_PUBLIC_SAMPLE_DATA === '1';
 /** Sample data with a second fictional iPhone on the account (QA for "Which iPhone is this?"). */
 export const sampleTwoPhones = sampleMode && process.env.EXPO_PUBLIC_SAMPLE_TWO_IPHONES === '1';
 /** QA builds only, set at bundle time like EXPO_PUBLIC_SAMPLE_DATA (never in store builds): Pro
  * without a purchase (EXPO_PUBLIC_DEV_PRO=1), like the desktop app's --dev-pro. */
-export const devPro = process.env.EXPO_PUBLIC_DEV_PRO === '1';
+export const devPro = qaBuild && process.env.EXPO_PUBLIC_DEV_PRO === '1';
 /** QA builds only: a local screentime.md Cloud server (cloud/ under `wrangler dev`), e.g.
  * EXPO_PUBLIC_CLOUD_BASE=http://Mac-mini.local:8797. Must be a local address. */
-const cloudBaseOverride = process.env.EXPO_PUBLIC_CLOUD_BASE ?? '';
+const cloudBaseOverride = qaBuild ? (process.env.EXPO_PUBLIC_CLOUD_BASE ?? '') : '';
 export const devCloudBase = /^http:\/\/[a-z0-9-]+\.local(:\d+)?$/i.test(cloudBaseOverride)
   ? cloudBaseOverride
   : '';
