@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
  * the same and only the nouns change. */
 const android = Platform.OS === 'android';
 /** The iPad build says "iPad" where the iPhone build says "iPhone". */
-const device = Platform.OS === 'ios' && Platform.isPad ? 'iPad' : 'iPhone';
+export const device = Platform.OS === 'ios' && Platform.isPad ? 'iPad' : 'iPhone';
 
 export const copy = {
   /** "This iPhone" / "This phone": this device's own series. */

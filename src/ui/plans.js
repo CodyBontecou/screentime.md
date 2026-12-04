@@ -50,7 +50,7 @@ export function termsText(offer) {
   return `${offer.trial ? `${freeFor(offer)}, then ${offer.price} per ${p}` : `${offer.price} per ${p}`}. Renews automatically; cancel anytime in ${copy.manageSubscriptions}.`;
 }
 
-/** Where notes land, for paywall copy: "Obsidian › Screen Time", "Files › On My iPhone › screentime.md".
+/** Where notes land, for paywall copy: "Obsidian › Screen Time", "Files › On My iPhone or iPad › screentime.md".
  * @param {import('../../core/settings.js').Settings} st */
 export function notesPlace(st) {
   const d = st.destination;
