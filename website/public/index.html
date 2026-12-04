@@ -10,7 +10,7 @@
     <title>screentime.md · Your Screen Time, written down</title>
     <meta
       name="description"
-      content="screentime.md reads Screen Time on your phone and writes each day as a Markdown note in your Obsidian vault, a Files folder or your own endpoint. No account and no server."
+      content="screentime.md reads Screen Time on your phone and writes each day as a Markdown note in your Obsidian vault, a Files folder or your own endpoint. Local-first, with optional end-to-end encrypted Cloud sync."
     />
     <link rel="canonical" href="https://screentime.md/" />
     <meta property="og:type" content="website" />
@@ -18,7 +18,7 @@
     <meta property="og:title" content="screentime.md · Your Screen Time, written down" />
     <meta
       property="og:description"
-      content="Each day of Screen Time as a Markdown, JSON or CSV file you own. By hand or on a schedule. No account and no server."
+      content="Each day of Screen Time as a Markdown, JSON or CSV file you own. By hand or on a schedule. Local-first, with optional end-to-end encrypted Cloud sync."
     />
     <meta property="og:url" content="https://screentime.md/" />
     <meta property="og:image" content="https://screentime.md/icon-512.png" />
@@ -55,12 +55,12 @@
     <main>
       <section id="top" class="wrap split hero">
         <div class="stack">
-          <span class="chip">iPhone · Android · Mac · Windows · Linux · browser</span>
+          <span class="chip">iPhone (EU) · Android · Mac</span>
           <h1>Your Screen Time, written down.</h1>
           <p class="lede">
             screentime.md reads Screen Time on your phone and writes each day as a Markdown note in
-            your Obsidian vault, a Files folder, or your own endpoint. By hand or on a schedule. No
-            account and no server.
+            your Obsidian vault, a Files folder, or your own endpoint. By hand or on a schedule.
+            Local-first, with optional end-to-end encrypted Cloud sync.
           </p>
           <div class="actions">
             <a class="btn btn-dark" href="#download">
@@ -80,7 +80,10 @@
             </a>
             <a class="btn btn-light" href="#note">See a note</a>
           </div>
-          <span class="fine">Free to try. iPhone app for the EU only, iOS 26.4 or later.</span>
+          <span class="fine"
+            >Free download. Pro has a 7-day free trial where the store offers one. iPhone app for
+            the EU only, iOS 26.4 or later.</span
+          >
         </div>
 
         <div class="phone-slot">
@@ -253,9 +256,10 @@ source: screentime.md
           <div class="intro">
             <h2>Every screen, one record.</h2>
             <p class="lede">
-              Each device writes its own files into a folder you already sync: iCloud Drive,
-              Dropbox, OneDrive, Syncthing or your vault. Every app reads them all. Devices are kept
-              apart, so time on two screens at once is never hidden.
+              Each device writes its own files into a folder you already sync (iCloud Drive,
+              Dropbox, OneDrive, Syncthing or your vault) or to screentime.md Cloud, end-to-end
+              encrypted. Every app reads them all. Devices are kept apart, so time on two screens at
+              once is never hidden.
             </p>
           </div>
           <ul class="cards">
@@ -268,12 +272,8 @@ source: screentime.md
               <p>From Usage Access, which you turn on in Settings.</p>
             </li>
             <li class="card">
-              <b>Mac, Windows, Linux</b><span class="mono">exact sessions</span>
-              <p>The desktop app tracks the app in front and when you step away.</p>
-            </li>
-            <li class="card">
-              <b>Browser</b><span class="mono">active-tab sites</span>
-              <p>Chrome, Firefox and Safari extensions hand sites to the desktop app.</p>
+              <b>Mac</b><span class="mono">exact sessions</span>
+              <p>The Mac app tracks the app in front and when you step away.</p>
             </li>
           </ul>
         </div>
@@ -283,7 +283,13 @@ source: screentime.md
         <div class="wrap split privacy">
           <h2>Nothing leaves your devices unless you send it.</h2>
           <ul>
-            <li>No account and no server. There is nothing to sign in to.</li>
+            <li>
+              Local-first. Your data is read and stored on your devices, with no sign-in needed.
+            </li>
+            <li>
+              Cloud sync is optional and end-to-end encrypted. Our server never sees a key or your
+              usage.
+            </li>
             <li>Export history keeps dates and file counts, never your usage.</li>
             <li>An endpoint token is stored in the Keychain.</li>
             <li>Hours with no records say "unknown". We never fill them with zero.</li>
@@ -293,26 +299,28 @@ source: screentime.md
       </section>
 
       <section id="pricing" class="wrap stack pricing">
-        <h2>Try it free. Go Pro to automate.</h2>
+        <h2>A free download. Pro does the work.</h2>
         <div class="cards">
-          <div class="card plan">
-            <span class="name">Free</span>
-            <span class="price">$0</span>
-            <ul>
-              <li>Today and Trends on your phone</li>
-              <li>One Markdown export to try</li>
-            </ul>
-          </div>
           <div class="card plan pro">
             <span class="name">Pro</span>
             <span class="terms"
-              >Yearly, weekly, or once for life.<br />Prices are shown in the App Store.</span
+              >Yearly, weekly, or once for life.<br />Prices are shown in the store.</span
             >
             <ul>
+              <li>Yearly: a 7-day free trial where the store offers one</li>
+              <li>Weekly: a 7-day free trial where the store offers one</li>
+              <li>Lifetime: pay once, keep Pro</li>
+            </ul>
+          </div>
+          <div class="card plan">
+            <span class="name">Pro includes</span>
+            <ul>
+              <li>Today and Trends</li>
+              <li>All your devices in one record</li>
               <li>Unlimited and scheduled exports</li>
-              <li>JSON and CSV, and your own endpoint</li>
-              <li>Refresh today, retry failed days</li>
-              <li>7-day free trial on yearly and weekly</li>
+              <li>Markdown, JSON and CSV, and your own endpoint</li>
+              <li>Folder sync and end-to-end encrypted Cloud sync</li>
+              <li>Daily goals and the home screen widget</li>
             </ul>
           </div>
         </div>
