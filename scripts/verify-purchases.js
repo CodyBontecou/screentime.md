@@ -91,7 +91,8 @@ const store = {
 const platform = { OS: 'android' };
 /** @type {Map<string,string>} */
 const db = new Map();
-Object.assign(globalThis, { __mock: { store, platform, db } });
+// client/env.js reads React Native's __DEV__; run as a store build, where QA switches are off.
+Object.assign(globalThis, { __DEV__: false, __mock: { store, platform, db } });
 
 const { productIds, proActive } = await import('../core/plans.js');
 const purchases = await import('../client/purchases.js');
@@ -163,6 +164,7 @@ const yearly = /** @type {const} */ ({
   id: 'yearly',
   price: '$1',
   trial: true,
+  trialLength: { count: 7, unit: 'day' },
   offerToken: 'tok',
   available: true,
 });
