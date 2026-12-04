@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Chrome add-on store</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Geist+Mono:wght@400;500&amp;display=swap"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          a {
+            color: #006bff;
+          }
+          a:hover {
+            color: #0059ec;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          position: relative;
+          width: 1280px;
+          height: 800px;
+          overflow: hidden;
+          background: #fafafa;
+          color: #171717;
+          font-family: Geist, Inter, system-ui, sans-serif;
+          -webkit-font-smoothing: antialiased;
+        "
+      >
+        <div
+          aria-hidden="true"
+          style="
+            position: absolute;
+            inset: 0;
+            background-image:
+              linear-gradient(#ebebeb 1px, transparent 1px),
+              linear-gradient(90deg, #ebebeb 1px, transparent 1px);
+            background-size: 53.3px 53.3px;
+            -webkit-mask-image: radial-gradient(70% 70% at 70% 50%, #000, transparent);
+            mask-image: radial-gradient(70% 70% at 70% 50%, #000, transparent);
+            opacity: 0.7;
+          "
+        ></div>
+        <div
+          style="
+            position: absolute;
+            left: 62.4px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 374.4px;
+            z-index: 2;
+          "
+        >
+          <div
+            style="
+              display: flex;
+              align-items: center;
+              gap: 10.9px;
+              font-size: 21.8px;
+              font-weight: 600;
+              letter-spacing: -0.02em;
+            "
+          >
+            <img
+              src="/_blob/9ae37f385d87ef8cbd175b2066853715"
+              alt=""
+              style="
+                width: 40.6px;
+                height: 40.6px;
+                border-radius: 22%;
+                box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06);
+              "
+            />
+            <span>screentime.md</span>
+          </div>
+          <h1
+            style="
+              margin: 31.2px 0 0;
+              font-size: 43.7px;
+              line-height: 1.02;
+              font-weight: 700;
+              letter-spacing: -0.04em;
+            "
+          >
+            Time per site, <span style="color: #006bff">kept on your computer</span>.
+          </h1>
+          <p
+            style="
+              margin: 21.8px 0 0;
+              font-size: 21.8px;
+              line-height: 1.35;
+              letter-spacing: -0.01em;
+              color: #4d4d4d;
+            "
+          >
+            Counts the active tab's domain and hands it to the screentime.md desktop app. Private
+            windows are never tracked.
+          </p>
+          <div style="display: flex; flex-wrap: wrap; gap: 7.8px; margin-top: 28.1px">
+            <span
+              style="
+                font-family: 'Geist Mono', ui-monospace, monospace;
+                font-size: 13.3px;
+                padding: 6.2px 10.9px;
+                border-radius: 999px;
+                background: #ffffff;
+                border: 1px solid #ebebeb;
+              "
+              >Hostnames only</span
+            >
+            <span
+              style="
+                font-family: 'Geist Mono', ui-monospace, monospace;
+                font-size: 13.3px;
+                padding: 6.2px 10.9px;
+                border-radius: 999px;
+                background: #ffffff;
+                border: 1px solid #ebebeb;
+              "
+              >No account</span
+            >
+          </div>
+        </div>
+        <div
+          style="
+            position: absolute;
+            left: 498px;
+            top: 150px;
+            z-index: 1;
+            width: 740px;
+            height: 600px;
+            border-radius: 12px;
+            background: #ffffff;
+            overflow: hidden;
+            box-shadow:
+              0 0 0 1px rgba(0, 0, 0, 0.12),
+              0 24px 60px rgba(0, 0, 0, 0.18);
+          "
+        >
+          <div
+            aria-hidden="true"
+            style="
+              display: flex;
+              align-items: flex-end;
+              gap: 7px;
+              height: 40px;
+              padding: 0 14px;
+              background: #ececec;
+            "
+          >
+            <span
+              style="
+                align-self: center;
+                width: 11px;
+                height: 11px;
+                border-radius: 50%;
+                background: #d0d0d0;
+              "
+            ></span>
+            <span
+              style="
+                align-self: center;
+                width: 11px;
+                height: 11px;
+                border-radius: 50%;
+                background: #d0d0d0;
+              "
+            ></span>
+            <span
+              style="
+                align-self: center;
+                width: 11px;
+                height: 11px;
+                border-radius: 50%;
+                background: #d0d0d0;
+              "
+            ></span>
+            <span
+              style="
+                margin-left: 14px;
+                padding: 8px 60px 8px 14px;
+                border-radius: 9px 9px 0 0;
+                background: #ffffff;
+                font-size: 12.5px;
+                color: #444444;
+              "
+              >Documentation</span
+            >
+          </div>
+          <div
+            aria-hidden="true"
+            style="
+              display: flex;
+              align-items: center;
+              gap: 12px;
+              height: 44px;
+              padding: 0 14px;
+              border-bottom: 1px solid #ebebeb;
+            "
+          >
+            <span style="color: #aaaaaa; font-size: 18px; letter-spacing: 0.2em">‹ ›</span>
+            <span
+              style="
+                flex: 1;
+                padding: 7px 14px;
+                border-radius: 999px;
+                background: #f1f1f1;
+                font-size: 13px;
+                color: #333333;
+              "
+              >developer.apple.com</span
+            >
+            <span
+              style="
+                display: grid;
+                place-items: center;
+                width: 30px;
+                height: 30px;
+                border-radius: 8px;
+                background: #e3eeff;
+              "
+              ><img
+                src="/_blob/9ae37f385d87ef8cbd175b2066853715"
+                alt=""
+                style="width: 20px; border-radius: 22%"
+            /></span>
+          </div>
+          <div aria-hidden="true" style="padding: 36px 40px">
+            <div
+              style="
+                width: 60%;
+                height: 26px;
+                margin-bottom: 26px;
+                border-radius: 999px;
+                background: #e2e2e2;
+              "
+            ></div>
+            <div
+              style="
+                width: 90%;
+                height: 11px;
+                margin-bottom: 14px;
+                border-radius: 999px;
+                background: #eeeeee;
+              "
+            ></div>
+            <div
+              style="
+                width: 80%;
+                height: 11px;
+                margin-bottom: 14px;
+                border-radius: 999px;
+                background: #eeeeee;
+              "
+            ></div>
+            <div
+              style="
+                width: 85%;
+                height: 11px;
+                margin-bottom: 14px;
+                border-radius: 999px;
+                background: #eeeeee;
+              "
+            ></div>
+            <div
+              style="
+                width: 40%;
+                height: 18px;
+                margin: 30px 0 14px;
+                border-radius: 999px;
+                background: #e6e6e6;
+              "
+            ></div>
+            <div
+              style="
+                width: 90%;
+                height: 11px;
+                margin-bottom: 14px;
+                border-radius: 999px;
+                background: #eeeeee;
+              "
+            ></div>
+            <div
+              style="
+                width: 70%;
+                height: 11px;
+                margin-bottom: 14px;
+                border-radius: 999px;
+                background: #eeeeee;
+              "
+            ></div>
+            <div style="height: 150px; border-radius: 10px; background: #f3f3f3"></div>
+          </div>
+          <img
+            src="/_blob/cdd5fa3f106918ef306b53d9d848efb3"
+            alt="The screentime.md popup in Chrome: 2h 18m today across six sites, linked to the desktop app"
+            style="
+              position: absolute;
+              right: 12px;
+              top: 80px;
+              width: 300px;
+              border-radius: 12px;
+              box-shadow:
+                0 0 0 1px rgba(0, 0, 0, 0.1),
+                0 16px 44px rgba(0, 0, 0, 0.22);
+            "
+          />
+        </div>
+      </div>
+    </x-dc>
+    <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+      class Component extends DCLogic {
+        renderVals() {
+          return {};
+        }
+      }
+    </script>
+  </body>
+</html>

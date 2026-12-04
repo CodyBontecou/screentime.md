@@ -1,7 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { requireOptionalNativeModule } from 'expo';
 import { resolve } from './folder.js';
-import { sampleMode } from './env.js';
+import { sampleMode, storeShots } from './env.js';
 import { syncState } from './sync-state.js';
 import { saveOtherAliases } from './names.js';
 import { localDays } from '../core/days.js';
@@ -79,7 +79,9 @@ export async function readOtherDevices(dates, force = false) {
   let root;
   if (sampleMode) {
     const now = Date.now();
-    value.files = dates.flatMap((date) => localDays(date, 1).map((d) => sampleComputerDay(d, now)));
+    value.files = dates.flatMap((date) =>
+      localDays(date, 1).map((d) => sampleComputerDay(d, now, { store: storeShots })),
+    );
     value.latest = value.files.slice(-1);
     value.seen = value.latest;
     // Sample mode also reads real day files from Documents/Sample sync when it exists, so QA can

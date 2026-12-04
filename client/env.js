@@ -6,6 +6,10 @@ const qaBuild = __DEV__ || process.env.EXPO_PUBLIC_ALLOW_SAMPLE === '1';
 export const sampleMode = qaBuild && process.env.EXPO_PUBLIC_SAMPLE_DATA === '1';
 /** Sample data with a second fictional iPhone on the account (QA for "Which iPhone is this?"). */
 export const sampleTwoPhones = sampleMode && process.env.EXPO_PUBLIC_SAMPLE_TWO_IPHONES === '1';
+/** Sample data for store screenshots (EXPO_PUBLIC_STORE_SHOTS=1 with EXPO_PUBLIC_SAMPLE_DATA=1):
+ * plausible app, site and device names, and no "fictional" banner on Today. The numbers are still
+ * the fictional sample ones (store/screenshots/README.md). */
+export const storeShots = sampleMode && process.env.EXPO_PUBLIC_STORE_SHOTS === '1';
 /** QA builds only, set at bundle time like EXPO_PUBLIC_SAMPLE_DATA (never in store builds): Pro
  * without a purchase (EXPO_PUBLIC_DEV_PRO=1), like the desktop app's --dev-pro. */
 export const devPro = qaBuild && process.env.EXPO_PUBLIC_DEV_PRO === '1';
