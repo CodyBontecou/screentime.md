@@ -1,0 +1,108 @@
+# iPad layout walk-through in sample mode: full onboarding (data choices, Screen Time access,
+# destination, skip sync, save the free first note, step 7 paywall) → paywall in landscape with
+# Restore/Terms/Privacy on screen → simulated trial → "You're all set" → Today, Trends, Export
+# (export one day), History in landscape → back to portrait → Today.
+# Prerequisites: an iPad simulator (pool: "iPad Pro 13-inch (M5)"); a fresh install of a Debug
+#   build (reinstall the app first: the test expects onboarding); Metro started with
+#   EXPO_PUBLIC_SAMPLE_DATA=1 so data and purchases are fictional. Make sure the app loads that
+#   Metro (e.g. `simctl spawn <udid> defaults write tech.isolated.screentime RCT_jsLocation
+#   localhost:<port>` when another Metro holds 8081).
+# Side effects (sample database only): onboarding completed, two Markdown notes for yesterday
+#   written to Documents/Sample exports/Screen Time/ (the second replaces the first), a simulated
+#   yearly trial recorded, the daily schedule turned on (6:00 AM). Leaves the iPad in portrait.
+# Coordinate exceptions: none. The recorder could not resolve taps from its pre-tap tree (it
+#   reported a stray AXTextField, as in onboarding-first-note); each tap was converted to the id
+#   that `describe` showed at the tapped point.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Fresh install on an iPad, sample mode. Expect onboarding Welcome
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: onboarding-start }
+      timeout: 120000
+  - await: { idle: true }
+  - await: { visible: { text: Sample data build } }
+
+  - echo: Welcome → Get started. Expect the data choices
+  - tap: { id: onboarding-start }
+  - await: { visible: { id: include-apps } }
+  - await: { idle: true }
+  - tap: { id: onboarding-continue }
+
+  - echo: Screen Time access (granted in sample mode)
+  - await: { visible: { id: onboarding-allow } }
+  - await: { idle: true }
+  - tap: { id: onboarding-allow }
+  - await: { visible: { text: Screen time access is allowed. } }
+  - tap: { id: onboarding-continue }
+
+  - echo: Destination. Keep the app's own folder
+  - await: { visible: { id: dest-endpoint } }
+  - await: { idle: true }
+  - tap: { id: onboarding-continue }
+
+  - echo: Other devices. Skip sync
+  - await: { visible: { id: sync-option-cloud } }
+  - await: { idle: true }
+  - tap: { id: onboarding-skip-sync }
+
+  - echo: First note preview. Save it
+  - await:
+      visible: { id: onboarding-save }
+      timeout: 15000
+  - await: { idle: true }
+  - tap: { id: onboarding-save }
+  - await:
+      visible: { text: 1 file written to }
+      timeout: 15000
+  - tap: { id: onboarding-continue }
+
+  - echo: Step 7 paywall. Rotate to landscape; Restore, Terms and Privacy must stay on screen
+  - await: { visible: { id: paywall-buy } }
+  - await: { idle: true }
+  - tool: rotate
+    args:
+      orientation: LandscapeLeft
+  - await: { visible: { id: paywall-restore } }
+  - await: { idle: true }
+  - tap: { id: paywall-buy }
+
+  - echo: Simulated trial started. Expect "You're all set"
+  - await: { visible: { id: started-today } }
+  - await: { idle: true }
+  - tap: { id: started-today }
+
+  - echo: Today in landscape
+  - await: { visible: { id: tile-peak } }
+  - await: { idle: true }
+  - tap: { id: tab-trends }
+
+  - echo: Trends in landscape
+  - await: { visible: { id: trends-distribution-ring } }
+  - await: { idle: true }
+  - tap: { id: tab-export }
+
+  - echo: Export in landscape. Export yesterday as Markdown
+  - await: { visible: { id: format-md } }
+  - await: { idle: true }
+  - scroll-to: { target: { id: export-run } }
+  - await: { visible: { id: export-run } }
+  - tap: { id: export-run }
+  - await: { visible: { text: 1 file written to } }
+  - tap: { id: tab-history }
+
+  - echo: History in landscape, then back to portrait
+  - await: { visible: { id: history-0 } }
+  - await: { idle: true }
+  - tool: rotate
+    args:
+      orientation: Portrait
+  - await: { visible: { id: tab-today } }
+  - await: { idle: true }
+  - tap: { id: tab-today }
+
+  - echo: Today in portrait
+  - await: { visible: { id: tile-peak } }
+  - await: { idle: true }
