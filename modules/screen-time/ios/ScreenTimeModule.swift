@@ -16,25 +16,21 @@ public final class ScreenTimeModule: Module {
       return self.authorization()
     }
     AsyncFunction("read") { (start: Double, end: Double, kind: String, offset: Int, limit: Int) async throws -> [String: Any] in
-      guard #available(iOS 26.4, *), self.authorization() == "authorized" else {
+      guard self.authorization() == "authorized" else {
         throw UsageAccessError.unavailable
       }
       return try await self.readUsage(start: start, end: end, kind: kind, offset: offset, limit: limit)
     }
   }
   private func authorization() -> String {
-    if #available(iOS 26.4, *) {
-      switch AuthorizationCenter.shared.authorizationStatus {
-      case .approvedWithDataAccess: return "authorized"
-      case .approved: return "limited"
-      case .denied: return "denied"
-      case .notDetermined: return "not-requested"
-      @unknown default: return "unavailable"
-      }
+    switch AuthorizationCenter.shared.authorizationStatus {
+    case .approvedWithDataAccess: return "authorized"
+    case .approved: return "limited"
+    case .denied: return "denied"
+    case .notDetermined: return "not-requested"
+    @unknown default: return "unavailable"
     }
-    return "unavailable"
   }
-  @available(iOS 26.4, *)
   private func readUsage(start: Double, end: Double, kind: String, offset: Int, limit: Int) async throws -> [String: Any] {
     guard (kind == "applications" || kind == "websites"), offset >= 0, (1...50).contains(limit), end > start, end - start <= 31 * 86400000 else { throw UsageAccessError.invalidQuery }
     let key = "\(start):\(end):\(kind)"
@@ -60,7 +56,6 @@ public final class ScreenTimeModule: Module {
     return current.rows
   }
 
-  @available(iOS 26.4, *)
   private func queryRows(start: Double, end: Double, kind: String) async throws -> [[String: Any]] {
     let interval = DateInterval(start: Date(timeIntervalSince1970: start / 1000), end: Date(timeIntervalSince1970: end / 1000))
     let filter = DeviceActivityFilter(segment: .hourly(during: interval))
@@ -106,7 +101,6 @@ public final class ScreenTimeModule: Module {
 extension ScreenTimeModule {
   /// iPhone, iPad or Mac, so the phone can tell its own records from other devices on the
   /// same Screen Time account (DeviceActivity has no "this device" flag).
-  @available(iOS 26.4, *)
   static func model(_ model: DeviceActivityData.Device.Model) -> String {
     switch model {
     case .iPhone: return "iphone"

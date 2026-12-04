@@ -26,7 +26,7 @@ export function supportedTypes() {
 /** Why this phone can't read its own usage, in the platform's words. */
 export function noAccessMessage() {
   return Platform.OS === 'ios'
-    ? "This iPhone can't share its Screen Time data with apps. iOS allows that only in the EU, on iOS 26.4 or later."
+    ? "This iPhone can't share its Screen Time data with apps. iOS allows that only in the EU."
     : 'Turn on Usage Access for screentime.md in Settings to read this phone.';
 }
 
