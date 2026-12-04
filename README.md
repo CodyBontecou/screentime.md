@@ -38,6 +38,7 @@ A free download with a hard paywall: there is no free tier. Without Pro the app 
 - `modules/screen-time/` — Screen Time (iOS, FamilyControls + DeviceActivity) and Usage Access (Android) native module.
 - `modules/export-folder/` — iOS bookmark bridge for picked folders.
 - `plugins/without-push.cjs` — removes the push entitlement; the app uses local notifications only.
+- `plugins/android-release-signing.cjs` — signs Android release builds with the Play upload key when `screentime.upload*` Gradle properties (or `SCREENTIME_UPLOAD_*` env) are set, debug key otherwise; `-Pscreentime.versionCode` / `-Pscreentime.versionName` override the version.
 
 ## Commands
 
@@ -69,3 +70,4 @@ The domain used to host time.md, and shipped time.md Mac builds still call `/app
 - Create the products in App Store Connect / Play Console: `tech.isolated.screentime.pro.yearly` and `.pro.weekly` (one subscription group, 7-day free trial) and `tech.isolated.screentime.lifetime` (non-consumable). Prices come from the store.
 - Add a privacy policy URL in App Store Connect; the in-app Privacy screen states the same policy.
 - Android: the user turns on Usage Access in Settings; `authorize()` opens that screen.
+- Android releases go through `.github/workflows/android-play-release.yml` (isobot's Play release contract): it builds, signs and uploads to the internal track. The secrets and variables it needs on the `google-play` environment are listed at its top.
