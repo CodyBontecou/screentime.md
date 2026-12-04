@@ -1275,8 +1275,8 @@ function trackingPage() {
         <div class="row"><span class="label"><span>Stop counting when idle</span><span class="small muted">No keyboard or mouse input</span></span>
           <select data-change="idle" aria-label="Idle after">${[1, 2, 5, 10].map((m) => `<option value="${m}" ${m === t.idleMinutes ? 'selected' : ''}>After ${m} minute${m === 1 ? '' : 's'}</option>`).join('')}</select></div>
         <div class="row"><span class="label"><span>Count video and calls while idle</span><span class="small muted">When an app keeps the display awake.</span></span>${sw('Count video and calls while idle', t.countMedia, 'count-media')}</div>
-        <div class="row"><span class="label"><span>Start at login</span><span class="small muted">Starts recording without opening the window.</span></span>${sw('Start at login', t.startAtLogin, 'login')}</div>
-        <div class="row"><span class="label"><span>Show in menu bar</span><span class="small muted" data-testid="menu-bar-note">${t.menuBar ? "Today's total, pause and quit." : 'Recording runs in the background. Open screentime.md again to see this window; quit with ⌘Q.'}</span></span>${sw('Show in menu bar', t.menuBar, 'menu-bar', 'data-testid="menu-bar-switch"')}</div>
+        <div class="row"><span class="label"><span>Start at login</span><span class="small muted">Starts recording without opening the window.</span>${loginApproval(t)}</span>${sw('Start at login', t.startAtLogin, 'login', 'data-testid="login-switch"')}</div>
+        <div class="row"><span class="label"><span>Show in menu bar</span><span class="small muted" data-testid="menu-bar-note">${t.menuBar ? "Today's total, pause and quit." : 'Recording runs with screentime.md in the Dock. Click it to see this window; quit with ⌘Q.'}</span></span>${sw('Show in menu bar', t.menuBar, 'menu-bar', 'data-testid="menu-bar-switch"')}</div>
       </section>
       <section class="card flush"><h2>Never track</h2>
         <div class="row"><span class="small muted">Time in these is recorded as “Excluded”, with no name. Private browser windows are never tracked.</span></div>
@@ -1378,7 +1378,8 @@ function proPage() {
     ['Browser extension', '✓ free', '✓'],
   ];
   const status = e.pro
-    ? `<section class="card" style="background:var(--ok-soft)"><h2 style="color:var(--ok)">Pro${e.plan ? ` · ${esc(e.plan[0].toUpperCase() + e.plan.slice(1))}` : ''}</h2><p class="small">Scheduled exports, every format and unlimited exports are on.${e.plan === 'lifetime' ? ' Yours for good.' : ' Manage your subscription in System Settings › Apple Account › Subscriptions.'}</p></section>`
+    ? `<section class="card" style="background:var(--ok-soft)"><h2 style="color:var(--ok)">Pro${e.plan ? ` · ${esc(e.plan[0].toUpperCase() + e.plan.slice(1))}` : ''}</h2><p class="small" data-testid="pro-status">Scheduled exports, every format and unlimited exports are on.${e.plan === 'lifetime' ? ' Yours for good.' : e.expiresAt ? ` Renews or ends ${esc(new Date(e.expiresAt).toLocaleDateString())}.` : ''}</p>
+      <div style="display:flex;gap:8px">${e.plan === 'lifetime' ? '' : '<button class="btn" data-act="manage-subscription" data-testid="pro-manage">Manage subscription</button>'}<button class="btn" data-act="restore" data-testid="pro-restore" ${p.available ? '' : 'disabled'}>Restore purchases</button></div></section>`
     : '';
   /** @param {string} plan @param {string} every */
   const billed = (plan, every) => {
@@ -1501,7 +1502,7 @@ function setupTracking() {
           )
           .join('')}</span></div>
       <div class="row"><span class="label"><span>Count video and music while idle</span><span class="small">A film in front counts even when you are not touching anything.</span></span>${sw('Count video and music while idle', t.countMedia, 'count-media', 'data-testid="setup-media"')}</div>
-      <div class="row"><span class="label"><span>Start at login</span><span class="small">So the day is counted from the moment you sit down.</span></span>${sw('Start at login', t.startAtLogin, 'login', 'data-testid="setup-login"')}</div>
+      <div class="row"><span class="label"><span>Start at login</span><span class="small">So the day is counted from the moment you sit down.</span>${loginApproval(t)}</span>${sw('Start at login', t.startAtLogin, 'login', 'data-testid="setup-login"')}</div>
       <div class="row"><span class="label"><span>Never count these apps</span><span class="small">Their time is left out completely.</span></span>
         <select data-change="exclude-app" aria-label="Add app" data-testid="setup-exclude-app"><option value="">Add app…</option>${recent.map((/** @type {Json} */ a) => `<option value="${esc(a.identifier)}">${esc(a.name)}</option>`).join('')}</select></div>
       ${
@@ -1658,6 +1659,14 @@ function setupNotes() {
   ${setupFooter(5)}`;
 }
 
+/** Under "Start at login": macOS waits for the user's OK in System Settings.
+ * @param {Json} t tracking state */
+function loginApproval(t) {
+  return t.startAtLogin && t.loginItem === 'requires-approval'
+    ? '<span class="small" style="color:var(--warn-ink)" data-testid="login-approval">macOS needs your OK: turn screentime.md on in System Settings › General › Login Items.</span>'
+    : '';
+}
+
 /** Step 6, and the gate after setup: the app stays behind this until Pro. Restore comes first,
  * since most people arrive from the iPhone (Universal Purchase: the same products). */
 function unlockPage() {
@@ -1680,7 +1689,7 @@ function unlockPage() {
       <h1>One subscription, your iPhone and this Mac</h1>
       <p class="setup-lead big">This Mac tracks the app in front and joins your phone in Today, Trends and your daily notes. Subscribed on your iPhone already? Restore and you're in.</p>
       <ul class="setup-points">${points.map((x) => `<li>${check}<span>${x}</span></li>`).join('')}</ul>
-      <p class="small muted" data-testid="unlock-tracking">Tracking keeps running in the menu bar, so no time is lost while you decide.</p>
+      <p class="small muted" data-testid="unlock-tracking">Tracking keeps running ${s.tracking.menuBar ? 'in the menu bar' : 'with screentime.md in the Dock'}, so no time is lost while you decide.</p>
     </div>
     <div class="card unlock-card">
       <button class="btn accent big" data-act="restore" data-testid="unlock-restore" ${off}>Restore purchase</button>
@@ -2145,6 +2154,8 @@ document.addEventListener('click', (event) => {
       return void finishSetup().catch((/** @type {unknown} */ e) => run(Promise.reject(e)));
     case 'legal':
       return void run(api.openLegal(d.which));
+    case 'manage-subscription':
+      return void run(api.openExternal('https://apps.apple.com/account/subscriptions'));
   }
 });
 

@@ -21,6 +21,9 @@ import {
 import { Tracker } from '../main/tracker.js';
 import { appView, dashboardView, overviewView, periodView, sessionsView } from '../main/views.js';
 import { Icons } from '../main/icons.js';
+import { dockVisible, loginItemChange, openedAtLogin } from '../main/login.js';
+import { afterTransactions, parseReceipt, recheck } from '../main/entitlement.js';
+import { freeEntitlement, graceMs, productIds } from '../shared/core/plans.js';
 import { localDays, localHourSlots, dateKey } from '../shared/core/days.js';
 import {
   parseDeviceSettings,
@@ -112,6 +115,190 @@ await test('first-run setup: new installs see it, existing settings skip it', as
   assert.throws(() => settingsChange({ type: 'onboarded', on: 'yes' }));
   for (const url of [...Object.values(extensionLinks), ...Object.values(legalLinks)])
     assert.match(url, /^https:\/\/[a-z0-9.-]+\//);
+});
+
+await test('login item: never registered before setup, only after the user turns it on', async () => {
+  const d = defaultDesktopSettings('m', 'M');
+  assert.equal(d.tracking.startAtLogin, false, 'off until the user turns it on');
+  // First launch: nothing to register, so macOS shows no "login item added" notice.
+  assert.equal(loginItemChange(d, false), null);
+  // Turned on during setup: still waits until setup is done.
+  const during = structuredClone(d);
+  settingsChange({ type: 'startAtLogin', on: true })(during);
+  assert.equal(loginItemChange(during, false), null);
+  settingsChange({ type: 'onboarded', on: true })(during);
+  assert.equal(loginItemChange(during, false), true);
+  assert.equal(loginItemChange(during, true), null, 'registered once, not on every launch');
+  // Finished setup with it off: never registered; turning it off later unregisters.
+  const off = { ...d, onboarded: true };
+  assert.equal(loginItemChange(off, false), null);
+  assert.equal(loginItemChange(off, true), false);
+  // A new install's saved settings keep it off; an older install's choice is kept.
+  const store = new SettingsStore(join(tmp, 'login-new'), defaultDesktopSettings('m', 'M'));
+  assert.equal((await store.load()).tracking.startAtLogin, false);
+  const old = join(tmp, 'login-old');
+  await mkdir(old, { recursive: true });
+  await writeFile(join(old, 'settings.json'), JSON.stringify({ tracking: { startAtLogin: true } }));
+  const kept = await new SettingsStore(old, defaultDesktopSettings('m', 'M')).load();
+  assert.equal(loginItemChange(kept, true), null);
+});
+
+await test('quiet start: only when macOS opened the app at login', () => {
+  const enabled = { wasOpenedAtLogin: false, status: 'enabled', openAtLogin: true };
+  assert.equal(openedAtLogin({ ...enabled, wasOpenedAtLogin: true }, null), true);
+  // SMAppService launches may not set wasOpenedAtLogin: a launch right after login counts.
+  assert.equal(openedAtLogin(enabled, 30000), true);
+  assert.equal(openedAtLogin(enabled, 10 * M), false, 'opened by the user later on');
+  assert.equal(openedAtLogin(enabled, null), false);
+  assert.equal(openedAtLogin({ ...enabled, status: 'requires-approval' }, 30000), false);
+  assert.equal(openedAtLogin({ ...enabled, status: 'not-registered' }, 30000), false);
+});
+
+await test('Dock icon: kept whenever there is no menu bar item', () => {
+  assert.equal(dockVisible({ windowVisible: true, menuBar: true }), true);
+  assert.equal(dockVisible({ windowVisible: false, menuBar: true }), false);
+  assert.equal(dockVisible({ windowVisible: false, menuBar: false }), true);
+  assert.equal(dockVisible({ windowVisible: true, menuBar: false }), true);
+});
+
+/** A DER element. @param {number} tag @param {Uint8Array} body */
+function der(tag, body) {
+  const n = body.length;
+  const len = n < 128 ? [n] : n < 256 ? [0x81, n] : [0x82, n >> 8, n & 255];
+  return new Uint8Array([tag, ...len, ...body]);
+}
+/** @param {Uint8Array[]} parts */
+const cat = (...parts) => new Uint8Array(parts.flatMap((p) => [...p]));
+/** @param {number} n */
+const int = (n) => der(0x02, n < 128 ? new Uint8Array([n]) : new Uint8Array([n >> 8, n & 255]));
+/** @param {number} type @param {Uint8Array} value */
+const attr = (type, value) => der(0x30, cat(int(type), int(1), der(0x04, value)));
+/** @param {string} s */
+const ia5 = (s) => der(0x16, new TextEncoder().encode(s));
+/** @param {string} s */
+const utf8 = (s) => der(0x0c, new TextEncoder().encode(s));
+/** An App Store receipt as Apple builds it: PKCS #7 with indefinite lengths around the payload.
+ * @param {{product:string,expires?:string,cancelled?:string}[]} items */
+function receipt(items) {
+  const inApps = items.map((i) =>
+    attr(
+      17,
+      der(
+        0x31,
+        cat(
+          attr(1702, utf8(i.product)),
+          attr(1703, utf8('2000001')),
+          attr(1708, ia5(i.expires ?? '')),
+          attr(1712, ia5(i.cancelled ?? '')),
+        ),
+      ),
+    ),
+  );
+  const payload = der(0x31, cat(attr(2, utf8('tech.isolated.screentime')), ...inApps));
+  const oid = new Uint8Array([0x06, 0x03, 1, 2, 3]);
+  const eoc = new Uint8Array([0, 0]);
+  /** @param {number} tag @param {Uint8Array} body */
+  const indef = (tag, body) => cat(new Uint8Array([tag, 0x80]), body, eoc);
+  const encap = indef(0x30, cat(oid, indef(0xa0, indef(0x24, der(0x04, payload)))));
+  const signed = indef(0x30, cat(int(1), der(0x31, new Uint8Array()), encap));
+  return indef(0x30, cat(oid, indef(0xa0, signed)));
+}
+
+await test('subscriptions expire: the receipt decides, re-checked with a short grace', () => {
+  const now = Date.parse('2026-12-03T12:00:00Z');
+  const D = 24 * H;
+  const iso = (/** @type {number} */ t) => new Date(t).toISOString();
+  const weekly = productIds.weekly;
+  const list = parseReceipt(
+    receipt([
+      { product: weekly, expires: iso(now - 20 * D) },
+      { product: weekly, expires: iso(now + 5 * D) },
+      { product: productIds.yearly, expires: iso(now + 300 * D), cancelled: iso(now - D) },
+      { product: 'something.else', expires: iso(now + 900 * D) },
+    ]),
+  );
+  assert.deepEqual(list, [
+    { plan: 'weekly', expiresAt: now - 20 * D, cancelled: false },
+    { plan: 'weekly', expiresAt: now + 5 * D, cancelled: false },
+    { plan: 'yearly', expiresAt: now + 300 * D, cancelled: true },
+  ]);
+  assert.throws(() => parseReceipt(new Uint8Array([1, 2, 3])));
+
+  // Buying a week: Pro until the receipt's expiry, not forever.
+  const bought = afterTransactions(
+    freeEntitlement(),
+    [{ productId: weekly, state: 'purchased', date: now }],
+    list,
+    now,
+  );
+  assert.equal(bought.pro, true);
+  assert.equal(bought.plan, 'weekly');
+  assert.equal(bought.expiresAt, now + 5 * D);
+  // Without a readable receipt, a new purchase lasts one period from its date.
+  const noReceipt = afterTransactions(
+    freeEntitlement(),
+    [{ productId: weekly, state: 'purchased', date: now }],
+    null,
+    now,
+  );
+  assert.equal(noReceipt.expiresAt, now + 7 * D);
+  // Daily re-check: still Pro in the offline grace period, then it ends.
+  assert.equal(recheck(bought, null, now + 6 * D).pro, true);
+  assert.equal(recheck(bought, null, now + 5 * D + graceMs + 1).pro, false);
+  const ended = recheck(bought, [], now + 9 * D);
+  assert.equal(ended.pro, false);
+  assert.equal(ended.expiresAt, now + 5 * D);
+  // A renewal in the receipt extends it.
+  const renewed = recheck(
+    ended,
+    [{ plan: 'weekly', expiresAt: now + 12 * D, cancelled: false }],
+    now + 9 * D,
+  );
+  assert.equal(renewed.pro, true);
+  assert.equal(renewed.expiresAt, now + 12 * D);
+
+  // Restoring an expired subscription doesn't bring Pro back.
+  const restored = afterTransactions(
+    freeEntitlement(),
+    [{ productId: weekly, state: 'restored', date: now }],
+    [{ plan: 'weekly', expiresAt: now - 20 * D, cancelled: false }],
+    now,
+  );
+  assert.equal(restored.pro, false);
+  // Nor does a restore with no receipt to back it.
+  assert.equal(
+    afterTransactions(
+      freeEntitlement(),
+      [{ productId: weekly, state: 'restored', date: now }],
+      null,
+      now,
+    ).pro,
+    false,
+  );
+  // An older version saved subscriptions without an expiry: the receipt decides now.
+  const legacy = {
+    pro: true,
+    plan: /** @type {const} */ ('weekly'),
+    expiresAt: null,
+    trialEndsAt: null,
+    checkedAt: 0,
+  };
+  assert.equal(
+    recheck(legacy, [{ plan: 'weekly', expiresAt: now - 20 * D, cancelled: false }], now).pro,
+    false,
+  );
+  assert.equal(recheck(legacy, [], now).pro, false);
+  assert.deepEqual(recheck(legacy, null, now), legacy, 'kept when the receipt cannot be read');
+
+  // Lifetime never expires, and a receipt without it doesn't take it away.
+  const lifetime = afterTransactions(
+    bought,
+    [{ productId: productIds.lifetime, state: 'restored', date: now }],
+    [],
+    now,
+  );
+  assert.deepEqual([lifetime.pro, lifetime.plan, lifetime.expiresAt], [true, 'lifetime', null]);
+  assert.equal(recheck(lifetime, [], now + 1000 * D).pro, true);
 });
 
 await test('site sessions are validated', () => {
