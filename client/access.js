@@ -9,9 +9,8 @@ export async function requestUsageAccess(again = false) {
   if (current !== 'authorized' && current !== 'unavailable' && !again) {
     try {
       status = await authorizeUsage();
-    } catch (error) {
-      if (!(error instanceof Error) || !/cancelled|canceled|denied/i.test(error.message))
-        throw error;
+    } catch {
+      // Never show the raw Screen Time error text; it names framework internals.
       return { status: 'denied', message: 'Screen time access was not granted. Try again.' };
     }
   }

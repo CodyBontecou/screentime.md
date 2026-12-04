@@ -56,6 +56,7 @@ import {
 } from '../../ui/devices.js';
 import { addDays, today } from '../../../client/data.js';
 import { updatePrefs } from '../../../client/prefs.js';
+import { device } from '../../../client/platform.js';
 import { ownDevice } from '../../../client/combined.js';
 import { dateTitle } from '../../../core/format.js';
 import { formatMinutes, hourLabel } from '../../../core/summary.js';
@@ -468,12 +469,12 @@ export default function TodayScreen() {
       {!!data?.own.ambiguous && (
         <View style={{ gap: 8 }} testID="own-ambiguous">
           <Banner tone="warn">
-            Screen Time on this Apple Account reports more than one iPhone. Choose which one this
-            is, so its time shows as “This iPhone” and it syncs as itself.
+            Screen Time on this Apple Account reports more than one {device}. Choose which one this
+            is, so its time shows as “This {device}” and it syncs as itself.
           </Banner>
           <Button
             kind="outline"
-            label="Choose this iPhone"
+            label={`Choose this ${device}`}
             testID="own-choose"
             onPress={() => router.push('/which-iphone')}
           />

@@ -6,6 +6,7 @@ import { useDays, usePlaces } from '../ui/hooks.js';
 import { PlaceLink } from '../ui/places.js';
 import { openWhereday } from '../../client/places.js';
 import { today } from '../../client/data.js';
+import { device } from '../../client/platform.js';
 import { formatMinutes, hourLabel } from '../../core/summary.js';
 import { placeTotals } from '../../core/places.js';
 import { seriesView } from '../../core/multi-device.js';
@@ -48,7 +49,7 @@ export default function PlaceScreen() {
   const top = [...apps.values()].sort((a, b) => b.minutes - a.minutes).slice(0, 6);
   return (
     <Screen testID="screen-place" edges={['top', 'bottom']}>
-      <Title kicker="This iPhone · last 7 days">{place}</Title>
+      <Title kicker={`This ${device} · last 7 days`}>{place}</Title>
       <Card style={{ gap: 12 }}>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <View style={{ flex: 1, gap: 2 }}>

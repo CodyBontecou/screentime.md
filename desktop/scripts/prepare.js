@@ -16,7 +16,10 @@ cpSync(join(root, '..', 'core'), shared, {
 
 const source = join(root, 'native', 'frontmost.swift');
 const binary = join(root, 'build', 'native', 'frontmost');
-if (!existsSync(binary) || statSync(binary).mtimeMs < statSync(source).mtimeMs) {
+// swiftc and lipo exist only on macOS; elsewhere (CI lint boxes) the helper is skipped.
+if (process.platform !== 'darwin') {
+  console.log('skipped native helper: it builds on macOS only');
+} else if (!existsSync(binary) || statSync(binary).mtimeMs < statSync(source).mtimeMs) {
   mkdirSync(dirname(binary), { recursive: true });
   const archs = ['arm64', 'x86_64'].map((arch) => {
     const out = `${binary}-${arch}`;

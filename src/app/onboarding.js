@@ -349,10 +349,10 @@ function Access({ onNext, only, status, onStatus }) {
       const result = await requestUsageAccess(again);
       setState(result);
       onStatus(result.status);
-    } catch (e) {
+    } catch {
       setState({
         status: 'denied',
-        message: e instanceof Error ? e.message : 'Access was not granted.',
+        message: 'Screen time access was not granted. Try again.',
       });
       onStatus('denied');
     } finally {
