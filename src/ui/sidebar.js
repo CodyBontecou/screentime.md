@@ -38,6 +38,8 @@ export function Sidebar({ state, descriptors, emitter, navigateToTab }) {
         <View style={{ gap: 2 }} accessibilityRole="tablist">
           {state.routes.map((route, index) => {
             const options = descriptors[route.key]?.options ?? {};
+            // Hidden tabs (Tabs.Screen href: null), e.g. Export and History in demo before Pro.
+            if (/** @type {{href?:unknown}} */ (options).href === null) return null;
             const focused = state.index === index;
             const label = typeof options.title === 'string' ? options.title : route.name;
             const tint = focused ? color.accentInk : color.ink;

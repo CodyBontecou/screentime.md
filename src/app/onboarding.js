@@ -29,6 +29,7 @@ import { setScheduleEnabled, syncBackgroundTask } from '../../client/background.
 import { chooseSyncFolder, syncIfDue, syncState } from '../../client/sync.js';
 import { prefs, updatePrefs } from '../../client/prefs.js';
 import { sampleMode } from '../../client/env.js';
+import { startDemo } from '../../client/demo.js';
 import { dateTitle } from '../../core/format.js';
 import { formatMinutes, hourLabel } from '../../core/summary.js';
 import { nextOccurrence } from '../../core/schedule.js';
@@ -360,6 +361,11 @@ function Access({ onNext, only, status, onStatus }) {
     }
   };
   const granted = state?.status === 'authorized';
+  // This phone can't provide data: show fictional demo data (client/demo.js) in the app, before
+  // the paywall. Setup is unchanged; Exit demo comes back to it.
+  const demo = async () => {
+    if (await startDemo()) router.replace('/');
+  };
   // Android grants Usage Access in Settings, outside the app: check again on the way back.
   const waiting = state?.status === 'settings-opened';
   useEffect(() => {
@@ -427,6 +433,14 @@ function Access({ onNext, only, status, onStatus }) {
             onPress={() => void ask(state?.status === 'settings-opened')}
             disabled={busy}
             testID="onboarding-allow"
+          />
+        )}
+        {!granted && !!state && !sampleMode && (
+          <Button
+            kind="outline"
+            label="See it with demo data"
+            onPress={() => void demo()}
+            testID="onboarding-demo"
           />
         )}
         {!granted && (

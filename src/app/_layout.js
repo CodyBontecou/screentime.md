@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { runDue, syncBackgroundTask } from '../../client/background.js';
 import { hasPro, refreshEntitlement } from '../../client/purchases.js';
 import { syncIfDue } from '../../client/sync.js';
+import { endDemoIfData } from '../../client/demo.js';
 import { cloudOn } from '../../client/cloud.js';
 import { runNudges } from '../../client/nudges.js';
 import { color } from '../ui/kit.js';
@@ -31,6 +32,8 @@ export default function RootLayout() {
   }, [ready, lapsed, path]);
   useEffect(() => {
     const catchUp = async () => {
+      // Demo turns itself off once real data is available (Usage Access granted in Settings).
+      await endDemoIfData().catch(() => {});
       await refreshEntitlement().catch(() => {});
       // A hard paywall: without Pro the phone does no scheduled, sync or nudge work.
       if (!(await hasPro().catch(() => false))) return;
