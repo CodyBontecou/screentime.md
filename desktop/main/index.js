@@ -24,7 +24,6 @@ import { categories } from '../shared/core/categories.js';
 import { goalStatus, parseGoals } from '../shared/core/insights.js';
 import { deviceId } from '../shared/core/sync.js';
 import { nextOccurrence } from '../shared/core/schedule.js';
-import { trialDays } from '../shared/core/plans.js';
 import { settingsChange } from './actions.js';
 import { Bridge, bridgePort } from './bridge.js';
 import { Cloud } from './cloud.js';
@@ -471,7 +470,6 @@ function stateView() {
     // First-run setup, then the unlock screen until Pro (tracking keeps running behind both).
     onboarded: s.onboarded,
     purchases: purchases.view(),
-    trialDays,
     bridge: { port: bridgePort, error: bridge.error },
     mas: process.mas === true,
   };
@@ -865,6 +863,7 @@ function registerIpc() {
     return purchases.buy(plan);
   });
   handle('st:restore', () => purchases.restore());
+  handle('st:loadProducts', () => purchases.loadProducts());
   handle('st:openData', () => shell.openPath(dataDir));
   handle('st:openExportFolder', async () => {
     const f = settings().export.folder;

@@ -1,5 +1,5 @@
 import { inAppPurchase } from 'electron';
-import { planFor, productIds } from '../shared/core/plans.js';
+import { planFor, productIds, trialLength } from '../shared/core/plans.js';
 
 /** @typedef {import('../shared/core/plans.js').Entitlement} Entitlement */
 
@@ -12,8 +12,13 @@ export class Purchases {
    * @param {{entitlement:()=>Entitlement,save:(e:Entitlement)=>Promise<void>,saveTransaction:(id:string)=>Promise<void>,transactionId:()=>string,changed:()=>void}} options */
   constructor(options) {
     this.options = options;
-    /** @type {Record<string,{title:string,price:string}>} */
+    /** Prices and free trials from the App Store, by product id.
+     * @type {Record<string,{title:string,price:string,trial:import('../shared/core/plans.js').TrialLength|null}>} */
     this.products = {};
+    /** True once every product has a price. Buying waits for it, so no button offers a
+     * purchase without showing what it costs. */
+    this.loaded = false;
+    this.loading = false;
     this.available = process.mas === true && inAppPurchase.canMakePayments();
     /** @type {string|null} */
     this.error = null;
@@ -38,12 +43,39 @@ export class Purchases {
       'transactions-updated',
       (_event, transactions) => void this.onTransactions(transactions),
     );
+    await this.loadProducts();
+  }
+
+  /** Load prices and trials from the App Store; the unlock and Pro screens offer this again
+   * (Retry) when it fails. */
+  async loadProducts() {
+    if (!this.available || this.loading) return;
+    this.loading = true;
+    this.error = null;
+    this.options.changed();
     try {
       const list = await inAppPurchase.getProducts(Object.values(productIds));
-      for (const p of list)
-        this.products[p.productIdentifier] = { title: p.localizedTitle, price: p.formattedPrice };
+      for (const p of list) {
+        const intro = p.introductoryPrice;
+        this.products[p.productIdentifier] = {
+          title: p.localizedTitle,
+          price: p.formattedPrice,
+          trial:
+            intro?.paymentMode === 'freeTrial' && intro.subscriptionPeriod
+              ? trialLength(
+                  intro.subscriptionPeriod.unit,
+                  intro.subscriptionPeriod.numberOfUnits * (intro.numberOfPeriods || 1),
+                )
+              : null,
+        };
+      }
+      this.loaded = Object.values(productIds).every((id) => !!this.products[id]?.price);
+      if (!this.loaded) this.error = 'Prices could not be loaded from the App Store.';
     } catch (error) {
+      this.loaded = false;
       this.error = error instanceof Error ? error.message : 'Could not load prices.';
+    } finally {
+      this.loading = false;
     }
     this.options.changed();
   }
@@ -75,6 +107,8 @@ export class Purchases {
   /** @param {import('../shared/core/plans.js').PlanId} plan */
   async buy(plan) {
     if (!this.available) throw new Error('Purchases work in the Mac App Store version.');
+    if (!this.loaded || !this.products[productIds[plan]]?.price)
+      throw new Error('Prices are still loading from the App Store.');
     const ok = await inAppPurchase.purchaseProduct(productIds[plan], { quantity: 1 });
     if (!ok) throw new Error('The App Store did not accept the purchase request.');
   }
@@ -96,6 +130,8 @@ export class Purchases {
   view() {
     return {
       available: this.available,
+      loaded: this.loaded,
+      loading: this.loading,
       products: this.products,
       error: this.error,
       ids: productIds,

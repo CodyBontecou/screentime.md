@@ -18,6 +18,11 @@ import {
   proActive,
   proRequired,
   productIds,
+  trialAdjective,
+  trialFromPeriod,
+  trialLength,
+  trialLengthDays,
+  trialSpan,
 } from '../core/plans.js';
 import { sampleRecords } from '../core/sample.js';
 import {
@@ -357,6 +362,23 @@ assert.equal(lapseReason({ ...free, pro: true, trialEndsAt: 5 }), 'trial');
 assert.equal(lapseReason({ ...free, pro: true, plan: 'yearly' }), 'subscription');
 assert.equal(planFor(productIds.yearly), 'yearly');
 assert.equal(planFor('other'), null);
+// Trial lengths come from the store: App Store intro periods and Play's ISO billing periods.
+assert.deepEqual(trialLength('week', '1'), { count: 7, unit: 'day' });
+assert.deepEqual(trialLength('day', 3), { count: 3, unit: 'day' });
+assert.deepEqual(trialLength('month', 1), { count: 1, unit: 'month' });
+assert.equal(trialLength('empty', 1), null);
+assert.equal(trialLength('day', 0), null);
+assert.equal(trialLength('day', undefined), null);
+assert.deepEqual(trialFromPeriod('P7D'), { count: 7, unit: 'day' });
+assert.deepEqual(trialFromPeriod('P1W'), { count: 7, unit: 'day' });
+assert.deepEqual(trialFromPeriod('P1M', 2), { count: 2, unit: 'month' });
+assert.equal(trialFromPeriod('P1W2D'), null);
+assert.equal(trialFromPeriod(null), null);
+assert.equal(trialAdjective({ count: 7, unit: 'day' }), '7-day');
+assert.equal(trialSpan({ count: 7, unit: 'day' }), '7 days');
+assert.equal(trialSpan({ count: 1, unit: 'month' }), '1 month');
+assert.equal(trialLengthDays({ count: 14, unit: 'day' }), 14);
+assert.equal(trialLengthDays({ count: 1, unit: 'month' }), 30);
 
 // Sample data is fictional, hourly and never in the future.
 const sample = sampleRecords('applications', base, base + 24 * hour, base + 12 * hour);
