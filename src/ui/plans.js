@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Badge, Banner, Button, color, mono, s } from './kit.js';
+import { Badge, Banner, Button, color, mono, s, useLayout } from './kit.js';
 import { buy, loadOffers, restore } from '../../client/purchases.js';
 import { sampleMode } from '../../client/env.js';
 import { copy } from '../../client/platform.js';
@@ -270,6 +270,28 @@ export function BuyFooter({ plans }) {
           testID="paywall-privacy"
         />
       </View>
+    </View>
+  );
+}
+
+/**
+ * A paywall's two halves: the pitch (what Pro does) and the plans with the buy button. On a wide
+ * iPad they sit side by side, the plans on a card; on a phone they stack as before.
+ * @param {{pitch:React.ReactNode,plans:React.ReactNode}} props
+ */
+export function PaywallSplit({ pitch, plans }) {
+  const { columns } = useLayout({ inTabs: false });
+  if (!columns)
+    return (
+      <>
+        {pitch}
+        {plans}
+      </>
+    );
+  return (
+    <View style={{ flexDirection: 'row', gap: 40, alignItems: 'center' }}>
+      <View style={{ flex: 1, gap: 18 }}>{pitch}</View>
+      <View style={[s.card, { flex: 1, padding: 24, gap: 14, borderRadius: 20 }]}>{plans}</View>
     </View>
   );
 }
