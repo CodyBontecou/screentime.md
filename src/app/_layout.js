@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { AppState } from 'react-native';
+import { AppState, LogBox } from 'react-native';
 import { Stack, router, usePathname, useRootNavigationState } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -10,6 +10,10 @@ import { cloudOn } from '../../client/cloud.js';
 import { runNudges } from '../../client/nudges.js';
 import { color } from '../ui/kit.js';
 import { usePro, useSettings } from '../ui/hooks.js';
+
+// React Native's native animation driver warns on each navigation transition. The warning is
+// harmless, and in Debug builds its toast covers the tab bar, so e2e taps land on the toast.
+LogBox.ignoreLogs(['Sending `onAnimatedValueUpdate` with no listeners registered.']);
 
 /** Screens a lapsed user may still see; everything else goes to the lapsed paywall. */
 const openWhenLapsed = ['/lapsed', '/privacy', '/onboarding'];

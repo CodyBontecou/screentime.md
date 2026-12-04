@@ -94,8 +94,14 @@ steps:
   - await: { visible: { id: sync-row } }
   - await: { idle: true }
   - tap: { id: sync-row }
-  - await: { visible: { text: Mac · synced } }
-  - await: { visible: { text: Up to date } }
+  - await: { visible: { text: Sync with your computer } }
+  - await: { idle: true }
+  # The folder card and its device list sit below the screentime.md Cloud section, off screen.
+  - scroll-to: { target: { id: sync-seen-sample-macbook-0001 } }
+  - assert:
+      text: { in: { id: sync-seen-sample-macbook-0001 }, contains: Mac · synced }
+  - assert:
+      text: { in: { id: sync-seen-sample-macbook-0001 }, contains: Up to date }
   - await: { idle: true }
   - scroll-to: { target: { id: sync-done } }
   - tap: { id: sync-done }
