@@ -1,0 +1,57 @@
+# iPad sidebar and grid layouts in sample mode (the iPad design): the tab bar becomes a sidebar
+# with a "Next note" card; Today shows all four tiles in one row; Trends puts the distribution
+# beside the daily totals; Export shows the Export button beside the settings without scrolling;
+# History opens the chosen run in a detail pane beside the list.
+# Prerequisites: an iPad simulator (pool: "iPad Pro 13-inch (M5)") in landscape; a Debug build
+#   on Metro started with EXPO_PUBLIC_SAMPLE_DATA=1; onboarding finished with a manual export
+#   after the first note (run ipad-layout-sample first, then rotate to landscape), so History
+#   holds a "Manual" run above a "First note" run. Make sure the app loads that Metro (e.g.
+#   `simctl spawn <udid> defaults write tech.isolated.screentime RCT_jsLocation localhost:<port>`).
+# Run: argent e2e run ipad-sidebar-grid-sample --platform ios --device <ipad udid>
+# Side effects: none (read-only; picks a History row).
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Onboarded sample app on an iPad in landscape. Expect Today with all four
+      tiles and the sidebar (Next note card) instead of the tab bar
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: tile-yesterday }
+      timeout: 60000
+  - await: { idle: true }
+  - assert:
+      visible: { id: sidebar-schedule }
+
+  - echo: Sidebar → Trends. Expect the distribution ring beside the daily totals
+  - tap: { id: tab-trends }
+  - await: { visible: { id: trends-distribution-ring } }
+  - await: { idle: true }
+
+  - echo: Sidebar → Export. Expect the Export button on screen without scrolling
+      (preview column on the right)
+  - tap: { id: tab-export }
+  - await: { visible: { id: format-md } }
+  - await: { idle: true }
+  - assert:
+      visible: { id: export-run }
+
+  - echo: Sidebar → History. Expect the newest (manual) run open in the detail pane
+  - tap: { id: tab-history }
+  - await:
+      text: { in: { id: history-detail-head }, matches: '^Manual, ' }
+  - await: { idle: true }
+
+  - echo: Choose the first-note run. Expect the detail pane to switch to it (list
+      stays on screen)
+  - tap: { id: history-1 }
+  - await:
+      text: { in: { id: history-detail-head }, matches: '^First note, ' }
+  - assert:
+      visible: { id: history-0 }
+
+  - echo: Sidebar → Today. Expect Today again
+  - tap: { id: tab-today }
+  - await: { visible: { id: tile-peak } }
+  - await: { idle: true }

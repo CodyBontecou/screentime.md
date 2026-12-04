@@ -36,6 +36,7 @@ import { proActive, trialLengthDays } from '../../core/plans.js';
 import { clock, whenLabel } from '../ui/time.js';
 import {
   BuyFooter,
+  PaywallSplit,
   PlanList,
   ProPoints,
   TrialTimeline,
@@ -80,7 +81,12 @@ export default function Onboarding() {
       </Screen>
     );
   return (
-    <Screen testID={`onboarding-${step}`} edges={['top', 'bottom']}>
+    <Screen
+      testID={`onboarding-${step}`}
+      edges={['top', 'bottom']}
+      grid={step === 7}
+      inTabs={false}
+    >
       {step > 1 && !only && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <Pressable
@@ -864,50 +870,58 @@ function Paywall({ note, onPro }) {
       : `Yesterday's screen time lands in ${notesPlace(st)} at ${at}. No tapping.`;
   return (
     <View style={{ gap: 18 }}>
-      <View style={{ gap: 6 }}>
-        <Text style={{ fontSize: 13, fontWeight: '600', color: color.accentInk }}>
-          screentime.md Pro
-        </Text>
-        <Heading body={body}>A note like that, every morning</Heading>
-      </View>
-      {note && (
-        <Card style={{ gap: 10, paddingVertical: 12, paddingHorizontal: 14 }} padded={false}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Ionicons name="checkmark" size={16} color={color.good} />
-            <Text style={{ flex: 1, fontSize: 13, fontWeight: '600', color: color.goodInk }}>
-              Your first note is saved
-            </Text>
-            {note.sample && <Badge tone="warn">Sample</Badge>}
-          </View>
-          <Text style={[mono, { fontSize: 12, color: color.text2 }]}>{note.path}</Text>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <Mini label="Observed" value={note.minutes} />
-            <Mini label="Pickups" value={note.pickups} />
-            <Mini label="Unknown hours" value={note.unknown} />
-          </View>
-        </Card>
-      )}
-      <ProPoints />
-      {pro ? (
-        <View style={{ gap: 10 }}>
-          <Banner tone="good">{`Pro is active on this ${copy.storeAccount}.`}</Banner>
-          <Button
-            label={busy ? 'Finishing…' : 'Finish setup'}
-            disabled={busy}
-            onPress={() => {
-              setBusy(true);
-              void onPro(null).finally(() => setBusy(false));
-            }}
-            testID="onboarding-finish"
-          />
-        </View>
-      ) : (
-        <>
-          <PlanList offers={plans.offers} plan={plans.plan} onPick={plans.setPlan} />
-          {!!plans.offer?.trial && <TrialTimeline offer={plans.offer} />}
-          <BuyFooter plans={plans} />
-        </>
-      )}
+      <PaywallSplit
+        pitch={
+          <>
+            <View style={{ gap: 6 }}>
+              <Text style={{ fontSize: 13, fontWeight: '600', color: color.accentInk }}>
+                screentime.md Pro
+              </Text>
+              <Heading body={body}>A note like that, every morning</Heading>
+            </View>
+            {note && (
+              <Card style={{ gap: 10, paddingVertical: 12, paddingHorizontal: 14 }} padded={false}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Ionicons name="checkmark" size={16} color={color.good} />
+                  <Text style={{ flex: 1, fontSize: 13, fontWeight: '600', color: color.goodInk }}>
+                    Your first note is saved
+                  </Text>
+                  {note.sample && <Badge tone="warn">Sample</Badge>}
+                </View>
+                <Text style={[mono, { fontSize: 12, color: color.text2 }]}>{note.path}</Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Mini label="Observed" value={note.minutes} />
+                  <Mini label="Pickups" value={note.pickups} />
+                  <Mini label="Unknown hours" value={note.unknown} />
+                </View>
+              </Card>
+            )}
+            <ProPoints />
+          </>
+        }
+        plans={
+          pro ? (
+            <View style={{ gap: 10 }}>
+              <Banner tone="good">{`Pro is active on this ${copy.storeAccount}.`}</Banner>
+              <Button
+                label={busy ? 'Finishing…' : 'Finish setup'}
+                disabled={busy}
+                onPress={() => {
+                  setBusy(true);
+                  void onPro(null).finally(() => setBusy(false));
+                }}
+                testID="onboarding-finish"
+              />
+            </View>
+          ) : (
+            <>
+              <PlanList offers={plans.offers} plan={plans.plan} onPick={plans.setPlan} />
+              {!!plans.offer?.trial && <TrialTimeline offer={plans.offer} />}
+              <BuyFooter plans={plans} />
+            </>
+          )
+        }
+      />
     </View>
   );
 }
