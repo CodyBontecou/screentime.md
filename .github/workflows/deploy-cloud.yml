@@ -5,7 +5,13 @@
 #
 # Only the code is deployed. The Worker's secrets (PURCHASE_SECRET, APPLE_*, GOOGLE_SERVICE_ACCOUNT)
 # are set on it already and are not touched here, schema changes in cloud/schema.sql are applied
-# by hand, and ALLOW_DEV_PROOF must never be set on this server.
+# by hand (the deploy stops first if the remote D1 lacks a column), and ALLOW_DEV_PROOF and
+# ALLOW_SANDBOX must never be set on this server.
+#
+# The smoke check fails when the App Store's production API answers 401 (a broken In-App
+# Purchase key, hidden by the sandbox fallback). Until the app is on the App Store, production
+# answers 401 anyway: set the repo variable CLOUD_ALLOW_APPLE_401=1 to make that a warning, and
+# remove it at launch.
 #
 # Needs two repo secrets (shared with deploy-website.yml):
 #   CLOUDFLARE_API_TOKEN   a token with "Workers Scripts: Edit", "Workers Routes: Edit" on the
@@ -45,6 +51,18 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm run check
+      # The Worker uses every column in cloud/schema.sql; migrations are applied by hand.
+      - name: Check the remote D1 schema
+        working-directory: cloud
+        run: |
+          for table in groups files pairings; do
+            npx --yes wrangler@4.120.1 d1 execute screentime-md-cloud --remote --json \
+              --command "PRAGMA table_info($table)" > "$RUNNER_TEMP/$table.json"
+          done
+          node ../scripts/check-cloud-schema.js "$RUNNER_TEMP"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Deploy
         working-directory: cloud
         run: npx --yes wrangler@4.120.1 deploy
@@ -53,9 +71,13 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       # The status route answers, and the real server turns away a new group without a purchase
       # (a random group that does not exist, so nothing is written). A 201 here would mean the
-      # server accepts groups without Pro. Retries cover the few seconds a new version takes to
-      # reach every location.
+      # server accepts groups without Pro. A bogus App Store transaction id must get 402 from the
+      # real store check: 503 means the store keys are missing, 502 that the App Store call
+      # failed, and an `x-store-warning: apple-production-401` header that production rejected
+      # the key. Retries cover the few seconds a new version takes to reach every location.
       - name: Smoke check
+        env:
+          ALLOW_APPLE_401: ${{ vars.CLOUD_ALLOW_APPLE_401 }}
         run: |
           base=https://sync.screentime.md
           rand() { node -p "require('node:crypto').randomBytes(32).toString('hex').slice(0, $1)"; }
@@ -73,3 +95,17 @@ jobs:
           expect 200 "$base/v1/status"
           expect 402 -X POST "$base/v1/groups" -H 'content-type: application/json' \
             --data "{\"group\":\"$(rand 26)\",\"token\":\"$(rand 52)\"}"
+          txid=9$(node -p "require('node:crypto').randomInt(1e9, 1e10 - 1)")
+          apple=(-X POST "$base/v1/groups" -H 'content-type: application/json' --data \
+            "{\"group\":\"$(rand 26)\",\"token\":\"$(rand 52)\",\"proof\":{\"store\":\"apple\",\"transactionId\":\"$txid\"}}")
+          expect 402 "${apple[@]}"
+          warning=$(curl -sS -o /dev/null -D - "${apple[@]}" | tr -d '\r' |
+            awk -F': ' 'tolower($1) == "x-store-warning" { print $2 }')
+          if [ -n "$warning" ]; then
+            if [ "$ALLOW_APPLE_401" = 1 ]; then
+              echo "::warning::App Store store check warned: $warning (allowed by CLOUD_ALLOW_APPLE_401)"
+            else
+              echo "::error::App Store store check warned: $warning. Production rejects the In-App Purchase key (APPLE_*), so real purchases fail. (Only until the app is on the App Store, the repo variable CLOUD_ALLOW_APPLE_401=1 allows it.)"
+              exit 1
+            fi
+          fi

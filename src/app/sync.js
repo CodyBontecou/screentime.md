@@ -197,7 +197,7 @@ function CloudSection({ busy, run, onProgress }) {
             <Banner tone="warn">
               <Text>
                 {confirm === 'leave'
-                  ? 'This phone stops cloud sync and its files are removed from the cloud. Your other devices keep syncing.'
+                  ? 'This phone stops cloud sync and its files are removed from the cloud. Your other devices keep syncing. The sync key isn’t revoked: anyone who has it can still read new files. To shut them out, delete cloud data and start a new group.'
                   : 'Every device’s synced files are deleted from screentime.md Cloud and the key stops working everywhere. Data on each device stays.'}
               </Text>
             </Banner>

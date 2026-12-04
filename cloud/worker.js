@@ -10,6 +10,9 @@
  * Starting a group takes a current Pro purchase, checked with the store (cloud/stores.js). The
  * server keeps only when that purchase ends and a keyed hash of its id (to cap groups per
  * purchase). Once it has ended, uploads and pairings stop until a device sends new proof.
+ *
+ * A cron trigger (wrangler.jsonc) runs `scheduled`: it deletes groups whose Pro ended more than
+ * 30 days ago, with everything they stored, and expired pairings.
  */
 import { ProofError, parseProof, verifyProof } from './stores.js';
 
@@ -31,8 +34,14 @@ const limits = {
   pairingMs: 15 * 60000,
   listPage: 2000,
   groupsPerPurchase: 3,
+  // Open pairing codes per group at a time.
+  pairingsPerGroup: 5,
   // Matches the apps' grace for a missed store check.
   graceMs: 3 * 86400000,
+  // A group whose Pro ended this long ago is deleted (docs/cloud-sync.md).
+  retentionMs: 30 * 86400000,
+  // Groups deleted per scheduled run, to stay within a run's subrequests; the next run goes on.
+  purgePerRun: 5,
 };
 const idPattern = /^[0-9a-z]{26}$/;
 const tokenPattern = /^[0-9a-z]{52}$/;
@@ -91,14 +100,21 @@ async function allowed(request, env, kind) {
 }
 const slowDown = () => fail(429, 'Too many requests. Try again in a minute.');
 
+/** The response, with what the store check noticed in `x-store-warning` (read by the deploy
+ * smoke test). @param {Response} response @param {string[]} warnings */
+function warned(response, warnings) {
+  if (warnings.length) response.headers.set('x-store-warning', warnings.join(' '));
+  return response;
+}
+
 /** Check a purchase with its store. Returns its end and the keyed hash the group keeps, or an
- * error response. @param {unknown} value @param {Env} env
+ * error response. @param {unknown} value @param {Env} env @param {string[]} warnings
  * @returns {Promise<{paidUntil:number|null,purchase:string}|Response>} */
-async function checkPurchase(value, env) {
+async function checkPurchase(value, env, warnings) {
   const proof = parseProof(value);
   if (!proof) return fail(402, 'screentime.md Cloud is part of Pro.');
   try {
-    const p = await verifyProof(proof, env, env.storeFetch ?? ((u, i) => fetch(u, i)));
+    const p = await verifyProof(proof, env, env.storeFetch ?? ((u, i) => fetch(u, i)), warnings);
     if (p.id === 'dev') return { paidUntil: p.expiresAt, purchase: 'dev' };
     if (!env.PURCHASE_SECRET)
       return fail(503, 'Purchase checks are not set up on this server yet.');
@@ -160,29 +176,33 @@ async function createGroup(request, env) {
   // Joining a group needs only its key: the purchase that started it covers it.
   if (existing) return same(existing.auth_hash, hash) ? json({ ok: true }) : fail(409, 'Taken.');
   if (!(await allowed(request, env, 'create'))) return slowDown();
-  const paid = await checkPurchase(proof, env);
-  if (paid instanceof Response) return paid;
-  if (await overCap(paid.purchase, group, env)) return capError();
+  /** @type {string[]} */
+  const warnings = [];
+  const paid = await checkPurchase(proof, env, warnings);
+  if (paid instanceof Response) return warned(paid, warnings);
+  if (await overCap(paid.purchase, group, env)) return warned(capError(), warnings);
   await env.DB.prepare(
     `insert into groups (id, auth_hash, seq, bytes, files, created_at, paid_until, purchase)
      values (?, ?, 0, 0, 0, ?, ?, ?)`,
   )
     .bind(group, hash, Date.now(), paid.paidUntil, paid.purchase)
     .run();
-  return json({ ok: true, paidUntil: paid.paidUntil }, 201);
+  return warned(json({ ok: true, paidUntil: paid.paidUntil }, 201), warnings);
 }
 
 /** Renew a group with a current purchase (a renewed subscription, or another device's Pro).
  * @param {Request} request @param {Group} group @param {Env} env */
 async function renewGroup(request, group, env) {
   if (!(await allowed(request, env, 'proof'))) return slowDown();
-  const paid = await checkPurchase((await body(request)).proof, env);
-  if (paid instanceof Response) return paid;
-  if (await overCap(paid.purchase, group.id, env)) return capError();
+  /** @type {string[]} */
+  const warnings = [];
+  const paid = await checkPurchase((await body(request)).proof, env, warnings);
+  if (paid instanceof Response) return warned(paid, warnings);
+  if (await overCap(paid.purchase, group.id, env)) return warned(capError(), warnings);
   await env.DB.prepare('update groups set paid_until = ?, purchase = ? where id = ?')
     .bind(paid.paidUntil, paid.purchase, group.id)
     .run();
-  return json({ ok: true, paidUntil: paid.paidUntil });
+  return warned(json({ ok: true, paidUntil: paid.paidUntil }), warnings);
 }
 
 /** @param {URL} url @param {string} group @param {Env} env */
@@ -223,22 +243,35 @@ async function putFile(request, group, hid, env) {
     .first();
   if (!usage) return fail(401, 'Unknown group.');
   const isNew = usage.deleted === null || usage.deleted === 1;
-  if (usage.bytes - usage.old + data.byteLength > limits.groupBytes)
-    return fail(507, 'This sync group is full.');
-  if (isNew && usage.files >= limits.groupFiles) return fail(507, 'This sync group is full.');
+  const full = () => fail(507, 'This sync group is full.');
+  // A quick check first, so a full group gets no blob; the update below enforces it for real.
+  if (usage.bytes - usage.old + data.byteLength > limits.groupBytes) return full();
+  if (isNew && usage.files >= limits.groupFiles) return full();
   await env.BLOBS.put(`${group}/${hid}`, data);
+  // One transaction: the group's totals move only if the file still fits, measured against
+  // the totals and the old size at that moment, so concurrent uploads can't overshoot the cap.
+  // The file row is written only when that update was (changes()).
+  const live = 'from files where group_id = ?1 and hid = ?2 and deleted = 0';
+  const old = `coalesce((select size ${live}), 0)`;
+  const added = `(case when exists (select 1 ${live}) then 0 else 1 end)`;
   const [bumped] = await env.DB.batch([
     env.DB.prepare(
-      'update groups set seq = seq + 1, bytes = bytes - ? + ?, files = files + ? where id = ? returning seq',
-    ).bind(usage.old, data.byteLength, isNew ? 1 : 0, group),
+      `update groups set seq = seq + 1, bytes = bytes - ${old} + ?3, files = files + ${added}
+       where id = ?1 and bytes - ${old} + ?3 <= ?4 and files + ${added} <= ?5 returning seq`,
+    ).bind(group, hid, data.byteLength, limits.groupBytes, limits.groupFiles),
     env.DB.prepare(
       `insert into files (group_id, hid, meta, size, seq, deleted, updated_at)
-       values (?, ?, ?, ?, (select seq from groups where id = ?), 0, ?)
+       select ?1, ?2, ?3, ?4, seq, 0, ?5 from groups where id = ?1 and changes() > 0
        on conflict (group_id, hid) do update set meta = excluded.meta, size = excluded.size,
          seq = excluded.seq, deleted = 0, updated_at = excluded.updated_at`,
-    ).bind(group, hid, meta, data.byteLength, group, Date.now()),
+    ).bind(group, hid, meta, data.byteLength, Date.now()),
   ]);
-  const seq = /** @type {{seq:number}|undefined} */ (bumped?.results[0])?.seq ?? 0;
+  const seq = /** @type {{seq:number}|undefined} */ (bumped?.results[0])?.seq;
+  if (seq === undefined) {
+    // Another upload took the space meanwhile. A new file's blob has no row: drop it.
+    if (isNew) await env.BLOBS.delete(`${group}/${hid}`);
+    return full();
+  }
   return json({ version: seq });
 }
 
@@ -308,14 +341,36 @@ async function offerPairing(request, group, env) {
   if (typeof id !== 'string' || !idPattern.test(id)) return fail(400, 'Invalid pairing.');
   if (typeof blob !== 'string' || !/^[0-9A-Z]+$/.test(blob) || blob.length > limits.pairingChars)
     return fail(400, 'Invalid pairing.');
+  if (!(await allowed(request, env, 'offer'))) return slowDown();
   const now = Date.now();
-  await env.DB.batch([
+  // At most a few open codes per group, counted in the same statement that adds one.
+  const [, added] = await env.DB.batch([
     env.DB.prepare('delete from pairings where expires_at < ?').bind(now),
     env.DB.prepare(
-      'insert or replace into pairings (id, group_id, blob, expires_at) values (?, ?, ?, ?)',
-    ).bind(id, group, blob, now + limits.pairingMs),
+      `insert or replace into pairings (id, group_id, blob, expires_at)
+       select ?1, ?2, ?3, ?4 where (select count(*) from pairings
+         where group_id = ?2 and id != ?1 and expires_at >= ?5) < ?6
+       returning id`,
+    ).bind(id, group, blob, now + limits.pairingMs, now, limits.pairingsPerGroup),
   ]);
+  if (!added?.results.length)
+    return fail(429, 'Too many open pairing codes. Use one or wait 15 minutes.');
   return json({ ok: true }, 201);
+}
+
+/** Retention: delete groups whose Pro ended more than 30 days ago (a few per run, oldest
+ * first) and expired pairings. Lifetime groups (`paid_until` null) stay.
+ * @param {Env} env @param {number} now @returns {Promise<{groups:number}>} */
+export async function purge(env, now) {
+  await env.DB.prepare('delete from pairings where expires_at < ?').bind(now).run();
+  /** @type {{results:{ id: string }[]}} */
+  const { results } = await env.DB.prepare(
+    'select id from groups where paid_until is not null and paid_until < ? order by paid_until limit ?',
+  )
+    .bind(now - limits.retentionMs, limits.purgePerRun)
+    .all();
+  for (const { id } of results) await deleteGroup(id, env);
+  return { groups: results.length };
 }
 
 /** Single use: the pairing is gone once claimed. @param {string} id @param {Env} env */
@@ -365,5 +420,10 @@ export default {
     } catch {
       return fail(500, 'Something went wrong. Try again later.');
     }
+  },
+
+  /** The cron trigger. @param {{scheduledTime:number}} controller @param {Env} env */
+  async scheduled(controller, env) {
+    await purge(env, controller.scheduledTime);
   },
 };
