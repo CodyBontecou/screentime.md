@@ -6,7 +6,7 @@
     <title>Privacy · screentime.md</title>
     <meta
       name="description"
-      content="screentime.md has no account and no server. Screen Time data stays on your devices unless you export it."
+      content="screentime.md has no account. Screen Time data stays on your devices unless you export it or turn on end-to-end encrypted screentime.md Cloud."
     />
     <link rel="canonical" href="https://screentime.md/privacy/" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -36,26 +36,87 @@
     <main class="wrap prose">
       <h1>Privacy</h1>
       <p class="fine">
-        Applies to the screentime.md apps and browser extensions. Updated November 28, 2026.
+        Applies to the screentime.md apps, browser extensions and screentime.md Cloud. Updated
+        December 3, 2026.
       </p>
 
-      <h2>No account, no server</h2>
+      <h2>On your devices by default</h2>
       <p>
-        screentime.md has no account and no server. It reads Screen Time on your device and keeps
-        its settings and export history on that device. We do not collect, receive or store your
-        usage data.
+        screentime.md has no account. It reads screen time on your device and keeps your usage data,
+        settings and export history on that device. Unless you turn on screentime.md Cloud, we do
+        not collect, receive or store your usage data.
       </p>
+
+      <h2>What the apps read</h2>
+      <ul>
+        <li>
+          <b>iPhone:</b> Screen Time, through Apple's Screen Time API, after you allow it. Apple
+          offers this data to apps in the EU only.
+        </li>
+        <li>
+          <b>Android:</b> Usage Access, which you turn on in Settings, and the list of apps
+          installed on the phone, used to name apps and to count only apps you can open. Both are
+          read on the phone and are never uploaded, except inside the encrypted files of
+          screentime.md Cloud if you turn it on.
+        </li>
+        <li>
+          <b>Mac, Windows and Linux:</b> which app is in front and when you step away. The browser
+          extensions hand the site in the active tab to the desktop app on the same computer.
+        </li>
+      </ul>
 
       <h2>What leaves your device</h2>
-      <p>Usage data leaves the device only when you export it, and only to the place you choose:</p>
+      <p>Usage data leaves the device only when you send it, and only to the place you choose:</p>
       <ul>
         <li>a folder you pick, such as an Obsidian vault, iCloud Drive or another Files folder;</li>
-        <li>an endpoint URL that you set up and run yourself.</li>
+        <li>an endpoint URL that you set up and run yourself;</li>
+        <li>screentime.md Cloud, if you turn it on (below).</li>
       </ul>
       <p>
-        If you share data between your own devices, each device writes its files into a sync folder
-        you already use (for example iCloud Drive, Dropbox, OneDrive or Syncthing). That service's
-        own privacy terms apply to those files.
+        Folders and endpoints you choose are under your control, not ours. If you share data between
+        your own devices through a sync folder (for example iCloud Drive, Dropbox, OneDrive or
+        Syncthing), that service's own privacy terms apply to those files.
+      </p>
+
+      <h2>screentime.md Cloud</h2>
+      <p>
+        screentime.md Cloud is an optional way to sync your devices without a shared folder. It is
+        part of Pro and stays off until you turn it on in Sync.
+      </p>
+      <ul>
+        <li>
+          It is end-to-end encrypted. Your devices share a sync key that never leaves them except
+          inside a pairing code or recovery key you hand to your own device. The server never has
+          the key, so it cannot read device names, dates, apps, websites or usage.
+        </li>
+        <li>
+          The server (<code>sync.screentime.md</code>) stores the encrypted files, their sizes and
+          versions, and a hash of your group's access token. While you add a device, the key sealed
+          with the pairing code waits there and is deleted when it is used or after 15 minutes.
+        </li>
+        <li>
+          To start a sync group, the app sends proof of your Pro purchase: the App Store transaction
+          id or the Google Play purchase token. The server checks it with Apple or Google and keeps
+          only a keyed hash of the purchase id and the date Pro ends, never the transaction id,
+          token or order id.
+        </li>
+        <li>
+          Your IP address is used to rate-limit group creation, pairing and purchase checks, and
+          appears in Cloudflare's request logs. It is not stored with your sync group.
+        </li>
+        <li>
+          Cloudflare runs the server (Workers, D1 and R2) and processes this data on our behalf.
+        </li>
+      </ul>
+      <p>
+        <b>How long it is kept.</b> Encrypted files stay while your sync group has Pro, until you
+        delete them. When Pro has ended for a sync group, all of its data is deleted 30 days later.
+        Cloudflare keeps request logs for up to 7 days.
+      </p>
+      <p>
+        <b>Deleting it.</b> In the app, Sync › "Delete cloud data" deletes every file, the purchase
+        record and any pairing of your sync group from the server at once. "Stop cloud sync on this
+        phone" (or Mac) deletes only that device's files. Neither touches the data on your devices.
       </p>
 
       <h2>What the app stores</h2>
@@ -63,12 +124,13 @@
         <li>Your settings, on the device.</li>
         <li>Export history: dates, formats and file counts, never usage values.</li>
         <li>An endpoint token, if you add one, in the Keychain (iOS) or Keystore (Android).</li>
+        <li>The Cloud sync key, if you use Cloud, in the Keychain (iPhone and Mac).</li>
       </ul>
 
       <h2>Purchases</h2>
       <p>
-        Purchases are handled by the App Store or Google Play. The app only asks the store whether
-        Pro is active. We never see your payment details.
+        Purchases are handled by the App Store or Google Play. The app asks the store whether Pro is
+        active. We never see your payment details, name or email address.
       </p>
 
       <h2>Notifications</h2>
@@ -83,10 +145,16 @@
         hosts the site and handles requests to it.
       </p>
 
+      <h2>Changes</h2>
+      <p>
+        If this policy changes, the new version is posted here with a new date. The app shows the
+        same policy under Privacy.
+      </p>
+
       <h2>Contact</h2>
       <p>
-        screentime.md is made by <a href="https://isolated.tech">Isolated Tech</a>. Questions about
-        this policy can be sent through that site.
+        screentime.md is made by <a href="https://isolated.tech">Isolated Tech</a>. Questions or
+        requests about your data: <a href="mailto:support@isolated.tech">support@isolated.tech</a>.
       </p>
     </main>
 
@@ -95,7 +163,8 @@
         <span>screentime.md by <a href="https://isolated.tech">Isolated Tech</a></span>
         <nav aria-label="Footer">
           <a href="/">Home</a>
-          <a href="https://isolated.tech">Support</a>
+          <a href="/terms/">Terms</a>
+          <a href="/support/">Support</a>
         </nav>
       </div>
     </footer>
