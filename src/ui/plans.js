@@ -6,6 +6,7 @@ import { Badge, Banner, Button, color, mono, s, useLayout } from './kit.js';
 import { buy, loadOffers, restore } from '../../client/purchases.js';
 import { sampleMode } from '../../client/env.js';
 import { copy } from '../../client/platform.js';
+import { entitlement, subscribe } from '../../client/store.js';
 import { proActive, trialAdjective, trialSpan } from '../../core/plans.js';
 
 /** The paywall pieces shared by onboarding step 7, the lapsed paywall and the Pro screen's
@@ -66,6 +67,18 @@ export function usePlans(/** @type {(offer:Offer|null)=>void|Promise<void>} */ o
   const [plan, setPlan] = useState(/** @type {PlanId} */ ('yearly'));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The offer whose payment is pending; Pro turns on when the store finishes it.
+  const [waiting, setWaiting] = useState(/** @type {Offer|null} */ (null));
+  useEffect(() => {
+    if (!waiting) return;
+    const check = () => {
+      if (!proActive(entitlement(), Date.now())) return;
+      setWaiting(null);
+      void onPro(waiting);
+    };
+    check();
+    return subscribe(check);
+  }, [waiting, onPro]);
   useEffect(() => {
     loadOffers()
       .then(setOffers)
@@ -76,9 +89,10 @@ export function usePlans(/** @type {(offer:Offer|null)=>void|Promise<void>} */ o
     if (!offer?.available) return;
     setBusy(true);
     setError('');
+    setWaiting(null);
     try {
-      await buy(offer);
-      await onPro(offer);
+      if ((await buy(offer)) === 'pending') setWaiting(offer);
+      else await onPro(offer);
     } catch (e) {
       if (!(e instanceof Error && e.message === 'cancelled'))
         setError(e instanceof Error ? e.message : 'The purchase failed.');
@@ -89,6 +103,7 @@ export function usePlans(/** @type {(offer:Offer|null)=>void|Promise<void>} */ o
   const doRestore = async () => {
     setBusy(true);
     setError('');
+    setWaiting(null);
     try {
       const ent = await restore();
       if (proActive(ent, Date.now())) await onPro(null);
@@ -99,7 +114,8 @@ export function usePlans(/** @type {(offer:Offer|null)=>void|Promise<void>} */ o
       setBusy(false);
     }
   };
-  return { offers, plan, setPlan, offer, busy, error, purchase, restore: doRestore };
+  const pending = waiting ? 'Payment pending; Pro turns on when it completes.' : '';
+  return { offers, plan, setPlan, offer, busy, error, pending, purchase, restore: doRestore };
 }
 
 /** What Pro includes. Everything: there is no free tier. */
@@ -219,7 +235,7 @@ export function TrialTimeline({ offer }) {
 /** Error, the buy button with price and renewal terms, then Restore, Terms and Privacy.
  * @param {{plans:ReturnType<typeof usePlans>}} props */
 export function BuyFooter({ plans }) {
-  const { offer, busy, error } = plans;
+  const { offer, busy, error, pending } = plans;
   const terms = termsText(offer);
   const then = trialPriceText(offer);
   return (
@@ -230,6 +246,7 @@ export function BuyFooter({ plans }) {
           {error}
         </Banner>
       )}
+      {!!pending && <Banner testID="paywall-pending">{pending}</Banner>}
       <Button
         label={busy ? 'Working…' : ctaLabel(offer)}
         disabled={busy || !offer?.available}

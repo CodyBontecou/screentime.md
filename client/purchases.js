@@ -31,22 +31,47 @@ async function iap() {
   return import('expo-iap');
 }
 
+/** @typedef {'active'|'pending'} BuyResult */
+
 /** @type {Promise<void>|null} */
 let connection = null;
-/** @type {null|{productId:string,resolve:()=>void,reject:(e:Error)=>void}} */
+/** @type {null|{productId:string,resolve:(result:BuyResult)=>void,reject:(e:Error)=>void}} */
 let pending = null;
+/** The free trial buy() asked for. Saved as 'trial-started' only once that purchase completes,
+ * so a cancelled or failed attempt can't label a later purchase as a trial. */
+/** @type {null|{productId:string,at:number,days:number}} */
+let trialIntent = null;
+
+/** How long buy() waits for the store before reporting the payment as pending (Ask to Buy,
+ * deferred or slow payments). The purchase listener still turns Pro on when it completes. */
+export const buyTimeoutMs = 3 * 60000;
+/** Offline, Pro stays on this long past the last store check (or the iOS expiry date). */
+const offlineGraceMs = 3 * 86400000;
+
+/** @param {BuyResult} result */
+function settle(result) {
+  pending?.resolve(result);
+  pending = null;
+}
 
 async function connect() {
   const store = await iap();
   connection ??= (async () => {
     store.purchaseUpdatedListener((purchase) => {
       void (async () => {
-        await store.finishTransaction({ purchase, isConsumable: false });
-        await refreshEntitlement();
-        if (pending && pending.productId === purchase.productId) {
-          pending.resolve();
-          pending = null;
+        // A pending payment (cash, bank transfer) isn't paid yet: finishing it now would fail
+        // or acknowledge nothing. The listener fires again once it completes.
+        if (purchase.purchaseState === 'pending') {
+          if (pending && pending.productId === purchase.productId) settle('pending');
+          return;
         }
+        await store.finishTransaction({ purchase, isConsumable: false });
+        if (trialIntent && trialIntent.productId === purchase.productId) {
+          setJSON('trial-started', trialIntent);
+          trialIntent = null;
+        }
+        await refreshEntitlement();
+        if (pending && pending.productId === purchase.productId) settle('active');
       })().catch((error) => {
         pending?.reject(
           error instanceof Error ? error : new Error('The purchase could not be completed.'),
@@ -56,6 +81,11 @@ async function connect() {
     });
     store.purchaseErrorListener((error) => {
       if (!pending) return;
+      if (error.code === 'deferred-payment') {
+        settle('pending');
+        return;
+      }
+      trialIntent = null;
       pending.reject(
         new Error(
           error.code === 'user-cancelled' ? 'cancelled' : error.message || 'The purchase failed.',
@@ -71,6 +101,22 @@ async function connect() {
   });
   await connection;
   return store;
+}
+
+/** Google Play refunds a purchase that isn't acknowledged within three days. The purchase
+ * listener acknowledges purchases made while the app runs; this catches the rest (a pending
+ * payment that completed later, a promo code redeemed in the Play Store, the app killed
+ * mid-purchase).
+ * @param {Awaited<ReturnType<typeof iap>>} store @param {any[]} purchases */
+async function acknowledgeOwned(store, purchases) {
+  if (Platform.OS !== 'android') return;
+  for (const purchase of purchases)
+    if (
+      planFor(purchase.productId) &&
+      purchase.purchaseState === 'purchased' &&
+      purchase.isAcknowledgedAndroid === false
+    )
+      await store.finishTransaction({ purchase, isConsumable: false }).catch(() => {});
 }
 
 /** Prices and trial eligibility from the store, for the paywall.
@@ -164,9 +210,11 @@ export async function loadOffers() {
   };
 }
 
-/** Buy a plan. Resolves once the store confirms and Pro is active; rejects with message
+/** Buy a plan. Resolves 'active' once the store confirms and Pro is active, or 'pending' when
+ * the payment isn't complete yet (Ask to Buy, a pending Play payment, or no answer within
+ * buyTimeoutMs); the purchase listener turns Pro on when it completes. Rejects with message
  * 'cancelled' when the person backs out.
- * @param {Offer} offer */
+ * @param {Offer} offer @returns {Promise<BuyResult>} */
 export async function buy(offer) {
   if (sampleMode) {
     const now = Date.now();
@@ -178,40 +226,57 @@ export async function buy(offer) {
       trialEndsAt: offer.trial ? now + trialLengthDays(offer.trialLength) * 86400000 : null,
       checkedAt: now,
     });
-    return;
+    return 'active';
   }
   const store = await connect();
   const productId = productIds[offer.id];
-  if (offer.trial)
-    setJSON('trial-started', {
-      productId,
-      at: Date.now(),
-      days: trialLengthDays(offer.trialLength),
-    });
-  const done = new Promise((resolve, reject) => {
-    pending = { productId, resolve: () => resolve(undefined), reject };
-  });
-  if (offer.id === 'lifetime')
-    await store.requestPurchase({
-      type: 'in-app',
-      request: { apple: { sku: productId }, google: { skus: [productId] } },
-    });
-  else
-    await store.requestPurchase({
-      type: 'subs',
-      request: {
-        apple: { sku: productId },
-        google: {
-          skus: [productId],
-          ...(offer.offerToken
-            ? { subscriptionOffers: [{ sku: productId, offerToken: offer.offerToken }] }
-            : {}),
+  trialIntent = offer.trial
+    ? { productId, at: Date.now(), days: trialLengthDays(offer.trialLength) }
+    : null;
+  const done = /** @type {Promise<BuyResult>} */ (
+    new Promise((resolve, reject) => {
+      pending = { productId, resolve, reject };
+    })
+  );
+  try {
+    if (offer.id === 'lifetime')
+      await store.requestPurchase({
+        type: 'in-app',
+        request: { apple: { sku: productId }, google: { skus: [productId] } },
+      });
+    else
+      await store.requestPurchase({
+        type: 'subs',
+        request: {
+          apple: { sku: productId },
+          google: {
+            skus: [productId],
+            ...(offer.offerToken
+              ? { subscriptionOffers: [{ sku: productId, offerToken: offer.offerToken }] }
+              : {}),
+          },
         },
-      },
-    });
-  await done;
+      });
+  } catch (error) {
+    pending = null;
+    trialIntent = null;
+    throw error;
+  }
+  /** @type {ReturnType<typeof setTimeout>|undefined} */
+  let timer;
+  const result = await Promise.race([
+    done,
+    new Promise((resolve) => {
+      timer = setTimeout(() => {
+        if (pending?.productId === productId) pending = null;
+        resolve('pending');
+      }, buyTimeoutMs);
+    }),
+  ]).finally(() => clearTimeout(timer));
+  if (result === 'pending') return 'pending';
   const ent = entitlement();
   if (ent.trialEndsAt) await scheduleTrialReminder(ent.trialEndsAt).catch(() => {});
+  return 'active';
 }
 
 /** Ask the store which plan is active and cache it for background runs. */
@@ -221,6 +286,7 @@ export async function refreshEntitlement() {
   const now = Date.now();
   const active = (await store.getActiveSubscriptions(subscriptionIds)).filter((s) => s.isActive);
   const purchases = await store.getAvailablePurchases();
+  await acknowledgeOwned(store, purchases);
   const lifetime = purchases.some(
     (p) => p.productId === productIds.lifetime && p.purchaseState === 'purchased',
   );
@@ -249,7 +315,8 @@ export async function refreshEntitlement() {
 }
 
 /** Cached entitlement, rechecked when stale. Offline, an expired subscription keeps Pro for a
- * three-day grace period so a missed store check doesn't stop scheduled exports. */
+ * three-day grace period so a missed store check doesn't stop scheduled exports. Google Play
+ * gives no expiry date, so there the grace period runs from the last successful store check. */
 export async function currentEntitlement() {
   const cached = entitlement();
   const now = Date.now();
@@ -258,8 +325,9 @@ export async function currentEntitlement() {
     try {
       return await refreshEntitlement();
     } catch {
-      if (cached.expiresAt && now > cached.expiresAt + 3 * 86400000)
-        return { ...cached, pro: false };
+      const until =
+        cached.expiresAt ?? (cached.pro && cached.plan !== 'lifetime' ? cached.checkedAt : null);
+      if (until !== null && now > until + offlineGraceMs) return { ...cached, pro: false };
     }
   return cached;
 }
@@ -310,8 +378,15 @@ export async function purchaseProof() {
     : null;
 }
 
+/** Open the store's subscription settings, on Android at the subscription that is active. */
 export async function manageSubscriptions() {
   if (sampleMode) return;
   const store = await connect();
-  await store.deepLinkToSubscriptions({ skuAndroid: productIds.yearly });
+  const active = (await store.getActiveSubscriptions(subscriptionIds).catch(() => [])).find(
+    (s) => s.isActive,
+  );
+  const plan = entitlement().plan;
+  const sku =
+    active?.productId ?? (plan === 'yearly' || plan === 'weekly' ? productIds[plan] : null);
+  await store.deepLinkToSubscriptions(sku ? { skuAndroid: sku } : {});
 }
