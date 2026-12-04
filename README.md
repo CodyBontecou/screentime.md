@@ -1,6 +1,6 @@
 # screentime.md
 
-Reads Screen Time on the phone and turns it into notes and files you keep: Markdown, JSON or CSV, written to an Obsidian vault, a Files folder, the app's own folder, or POSTed to your own endpoint. Exports run by hand or on a daily or weekly schedule. There is no account and no server.
+Reads Screen Time on the phone and turns it into notes and files you keep: Markdown, JSON or CSV, written to an Obsidian vault, a Files folder, the app's own folder, or POSTed to your own endpoint. Exports run by hand or on a daily or weekly schedule. There is no account, and data stays on your devices unless you export it or turn on screentime.md Cloud, which is end-to-end encrypted (docs/cloud-sync.md).
 
 ## The app
 
@@ -59,7 +59,7 @@ working. The app writes widget data only when the build has the App Group.
 
 `website/` is the screentime.md site: static pages in `website/public` served by a Cloudflare Worker (`website/worker.js`) on `screentime.md/*` and `www.screentime.md/*`. Pushes to `main` that touch `website/` deploy it (`.github/workflows/deploy-website.yml`); to deploy by hand, `cd website && npx wrangler deploy`.
 
-The domain used to host time.md, and shipped time.md Mac builds still call `/appcast.xml`, `/api/*` and `/myself-claim*` here. Any path that is not a file in `website/public` is passed through to `https://timemd.app`, so keep those paths free. The e2e test `.argent/e2e/website-landing.yaml` covers the page against a local `wrangler dev --port 8787`.
+The domain used to host time.md, and shipped time.md Mac builds still call `/appcast.xml`, `/api/*` and `/myself-claim*` here. `/privacy/`, `/terms/` and `/support/` are screentime.md pages (the privacy policy, Terms of Use and support page the stores link to). Any other path that is not a file in `website/public` is passed through to `https://timemd.app`, so keep those paths free. The e2e test `.argent/e2e/website-landing.yaml` covers the page against a local `wrangler dev --port 8787`.
 
 ## Before release
 
