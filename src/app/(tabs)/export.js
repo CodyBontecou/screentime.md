@@ -23,6 +23,7 @@ import {
 import {
   useCombined,
   useDays,
+  useDemo,
   useEntitlement,
   usePlaceSettings,
   usePrefs,
@@ -62,7 +63,9 @@ export default function ExportScreen() {
   const preview = useDays(yesterday, 1);
   const p = usePrefs();
   const places = usePlaceSettings();
-  const canAll = sampleMode || !!sync.folderId;
+  // Demo data is previewed here but never written, and never mixed with other devices.
+  const demo = useDemo();
+  const canAll = !demo && (sampleMode || !!sync.folderId);
   const viewOnly = canAll && sync.viewOnly && !sampleMode;
   const scope = viewOnly ? 'all' : canAll ? p.exportScope : 'phone';
   const combinedPreview = useCombined(yesterday, 1, scope === 'all');
@@ -120,6 +123,7 @@ export default function ExportScreen() {
     }
   };
   const run = async () => {
+    if (demo) return;
     setBusy(true);
     setResult(null);
     try {
@@ -539,10 +543,16 @@ export default function ExportScreen() {
           )}
 
           {result && <Banner tone={result.tone === 'good' ? 'good' : 'warn'}>{result.text}</Banner>}
+          {demo && (
+            <Banner tone="warn" testID="export-demo-note">
+              This preview is built from demo data. Nothing is written to your folder, sent to your
+              endpoint or synced while demo is on.
+            </Banner>
+          )}
           <Button
             label={busy ? 'Exporting…' : cta}
             onPress={() => void run()}
-            disabled={busy || (!formatsOn.length && dest.kind !== 'endpoint')}
+            disabled={demo || busy || (!formatsOn.length && dest.kind !== 'endpoint')}
             testID="export-run"
           />
           <View testID="export-footer" accessible accessibilityLabel={footer}>

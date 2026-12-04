@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { AppState } from 'react-native';
 import { entitlement, history, scheduleState, settings, subscribe } from '../../client/store.js';
 import { loadDays } from '../../client/data.js';
+import { canDemo, demoOn, loadDemoDays } from '../../client/demo.js';
 import { loadCombined } from '../../client/combined.js';
 import { prefs } from '../../client/prefs.js';
 import { syncState } from '../../client/sync-state.js';
@@ -53,6 +54,32 @@ export function usePlaceSettings() {
   useStore();
   return placeSettings();
 }
+/** Demo data is showing (client/demo.js). */
+export function useDemo() {
+  useStore();
+  return demoOn();
+}
+/** This phone can't provide data, so demo may be offered. False until checked, and never while
+ * real data is available. Checked again when the app returns to the foreground. */
+export function useCanDemo() {
+  const [can, setCan] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    const check = () =>
+      void canDemo()
+        .then((v) => alive && setCan(v))
+        .catch(() => {});
+    check();
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') check();
+    });
+    return () => {
+      alive = false;
+      sub.remove();
+    };
+  }, []);
+  return can;
+}
 export function useAliases() {
   useStore();
   return aliases();
@@ -92,31 +119,40 @@ export function useDays(last, count) {
   const s = useSettings();
   // Which iPhone this is decides the "This iPhone" series; reload when it is chosen.
   const own = usePrefs().ownDeviceName;
+  // Demo shows fictional days from client/demo.js; real days are never mixed with them.
+  const demo = useDemo();
   const nameKey = JSON.stringify(useAliases());
   const [state, setState] = useState(
-    /** @type {{status:'loading'|'ready'|'error',data:import('../../client/data.js').Loaded|null,error:string}} */ ({
+    /** @type {{status:'loading'|'ready'|'error',data:import('../../client/data.js').Loaded|null,error:string,demo:boolean}} */ ({
       status: 'loading',
       data: null,
       error: '',
+      demo,
     }),
   );
   const alive = useRef(true);
   const load = useCallback(
     async (force = false) => {
-      setState((p) => ({ ...p, status: p.data ? p.status : 'loading' }));
+      // Days read while demo was on (or off) are not shown after it flips.
+      setState((p) =>
+        p.demo === demo
+          ? { ...p, status: p.data ? p.status : 'loading' }
+          : { status: 'loading', data: null, error: '', demo },
+      );
       try {
-        const data = await loadDays(last, count, force);
-        if (alive.current) setState({ status: 'ready', data, error: '' });
+        const data = demo ? loadDemoDays(last, count) : await loadDays(last, count, force);
+        if (alive.current) setState({ status: 'ready', data, error: '', demo });
       } catch (error) {
         if (alive.current)
           setState((p) => ({
             status: 'error',
-            data: p.data,
+            demo,
+            data: p.demo === demo ? p.data : null,
             error: error instanceof Error ? error.message : 'Screen time could not be read.',
           }));
       }
     },
-    [last, count],
+    [last, count, demo],
   );
   useEffect(() => {
     alive.current = true;
@@ -127,7 +163,12 @@ export function useDays(last, count) {
       stop();
     };
   }, [load, s.devices, nameKey, own]);
-  return { ...state, reload: () => load(true) };
+  return {
+    status: state.demo === demo ? state.status : 'loading',
+    data: state.demo === demo ? state.data : null,
+    error: state.demo === demo ? state.error : '',
+    reload: () => load(true),
+  };
 }
 
 /** All devices for `count` days ending on `last` (this phone live, others from the sync folder).

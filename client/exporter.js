@@ -16,6 +16,7 @@ import { prefs } from './prefs.js';
 import { loadCombined } from './combined.js';
 import { aliasRecords } from '../core/multi-device.js';
 import { notePlaces } from './places.js';
+import { assertNoDemo } from '../core/demo.js';
 import { combinedCsv, combinedJson, combinedMarkdown } from '../core/combined.js';
 
 /** @typedef {import('./store.js').HistoryEntry} HistoryEntry */
@@ -45,6 +46,7 @@ export async function buildNotes(dates, s) {
   if (!first || !final) return [];
   const end = new Date(Math.min(Date.parse(final.end), Date.now())).toISOString();
   const raw = await readRange(first.start, end, s.include.websites);
+  assertNoDemo([...raw.apps, ...raw.websites], 'exported');
   const read = { ...raw, apps: aliasRecords(raw.apps, aliases()) };
   const own = whoAmI([...raw.apps, ...raw.websites]).name;
   const slots = localHourSlots(days);

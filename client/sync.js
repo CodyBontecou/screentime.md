@@ -2,6 +2,7 @@ import { Directory, File } from 'expo-file-system';
 import { Platform } from 'react-native';
 import * as Device from 'expo-device';
 import { pickFolder, resolve, writeText } from './folder.js';
+import { assertNoDemo } from '../core/demo.js';
 import { canReadOwn, readRange } from './usage.js';
 import { sampleMode } from './env.js';
 import { saveSyncState, syncState } from './sync-state.js';
@@ -123,6 +124,7 @@ async function readDay(date) {
   if (!day) return [];
   const end = new Date(Math.min(Date.parse(day.end), Date.now())).toISOString();
   const data = await readRange(day.start, end, true);
+  assertNoDemo([...data.apps, ...data.websites, ...data.running], 'written to the sync folder');
   return [...data.apps, ...data.websites, ...data.running];
 }
 

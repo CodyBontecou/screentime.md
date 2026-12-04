@@ -2,6 +2,10 @@ import { Children, Fragment } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { router } from 'expo-router';
+import { setDemo } from '../../client/demo.js';
+import { demoBannerText } from '../../core/demo.js';
+import { useDemo } from './hooks.js';
 
 export const color = {
   ground: '#fafafa',
@@ -71,6 +75,7 @@ export function Screen({ children, scroll = true, edges = ['top'], testID, grid 
     : null;
   return (
     <SafeAreaView style={s.screen} edges={edges} testID={testID}>
+      <DemoBanner />
       {scroll ? (
         <ScrollView contentContainerStyle={[s.content, frame]} keyboardShouldPersistTaps="handled">
           {children}
@@ -79,6 +84,52 @@ export function Screen({ children, scroll = true, edges = ['top'], testID, grid 
         <View style={[s.content, frame, { flex: 1 }]}>{children}</View>
       )}
     </SafeAreaView>
+  );
+}
+
+/** Pinned above every screen while demo data is showing (client/demo.js): the numbers are
+ * fictional, and Exit demo returns to the real state. */
+function DemoBanner() {
+  const demo = useDemo();
+  if (!demo) return null;
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        backgroundColor: color.warnSoft,
+        borderBottomWidth: 1,
+        borderBottomColor: color.warn,
+      }}
+      testID="demo-banner"
+    >
+      <Text
+        style={{ flex: 1, fontSize: 14, fontWeight: '700', color: color.warnInk }}
+        accessibilityRole="alert"
+      >
+        {demoBannerText}
+      </Text>
+      <Pressable
+        onPress={() => {
+          setDemo(false);
+          router.replace('/');
+        }}
+        accessibilityRole="button"
+        testID="demo-exit"
+        hitSlop={8}
+        style={{
+          paddingHorizontal: 12,
+          paddingVertical: 6,
+          borderRadius: 8,
+          backgroundColor: color.warn,
+        }}
+      >
+        <Text style={{ fontSize: 14, fontWeight: '600', color: '#fff' }}>Exit demo</Text>
+      </Pressable>
+    </View>
   );
 }
 

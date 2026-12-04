@@ -1,3 +1,4 @@
+import { assertNoDemo } from './demo.js';
 import { parseDeviceChoices } from './device-list.js';
 
 /** @typedef {'ios'|'android'|'macos'|'windows'|'linux'} DevicePlatform */
@@ -38,6 +39,7 @@ export function deviceDayPath(id, date) {
  * @param {import('./record.js').UsageRecord[]} records @param {{partial:boolean,now:Date}} options
  * @returns {string} */
 export function serializeDeviceDay(device, date, timezone, records, options) {
+  assertNoDemo(records, 'written to the sync folder');
   /** @type {DeviceDay} */
   const value = {
     format: deviceDayFormat,
