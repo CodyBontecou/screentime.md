@@ -67,6 +67,8 @@ steps:
   - await: { visible: { text: Your first note is saved } }
   - scroll-to: { target: { id: paywall-buy } }
   - await: { text: { in: { id: paywall-buy }, contains: Start 7-day free trial } }
+  # The billed amount sits right under the trial button (App Review 3.1.2).
+  - await: { text: { in: { id: paywall-trial-price }, contains: 'then Sample price/year' } }
   - await: { visible: { text: 'First charge, unless you cancel' } }
   - await: { visible: { id: paywall-restore } }
 
