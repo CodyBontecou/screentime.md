@@ -24,7 +24,7 @@ import { formatMinutes } from '../shared/core/summary.js';
 import { categories } from '../shared/core/categories.js';
 import { goalStatus, parseGoals } from '../shared/core/insights.js';
 import { deviceId } from '../shared/core/sync.js';
-import { nextOccurrence } from '../shared/core/schedule.js';
+import { nextOccurrence, windowLabel } from '../shared/core/schedule.js';
 import { settingsChange } from './actions.js';
 import { Bridge, bridgePort } from './bridge.js';
 import { Cloud } from './cloud.js';
@@ -502,6 +502,7 @@ function stateView() {
     export: {
       ...s.export,
       next: next === null ? null : new Date(next).toISOString(),
+      window: windowLabel(s.export.schedule),
       blockedManual: exporter.blocked(false),
       blockedScheduled: exporter.blocked(true),
     },

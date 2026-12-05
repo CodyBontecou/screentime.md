@@ -1180,16 +1180,56 @@ function exportPage() {
           }</div>
         </section>
         <section class="card flush"><h2>Schedule</h2>
-          <div class="row"><span class="label"><span>Export automatically</span><span class="small muted">${sch.enabled ? `Next: ${ex.next ? esc(new Date(ex.next).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })) : '—'}` : 'Off'}</span></span>${sw('Export automatically', sch.enabled, 'sched-toggle', 'data-key="enabled"')}</div>
+          <div class="row"><span class="label"><span>Export automatically</span><span class="small muted" data-testid="sched-next">${sch.enabled ? `Next: ${ex.next ? esc(new Date(ex.next).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) : '—'}` : 'Off'}</span></span>${sw('Export automatically', sch.enabled, 'sched-toggle', 'data-key="enabled" data-testid="sched-enabled"')}</div>
           <div class="row"><span class="label"><span>Runs on this Mac</span><span class="small muted">Turn off if another device writes the notes.</span></span>${sw('Runs on this Mac', ex.runsHere, 'runs-here')}</div>
-          <div class="row"><span>Repeat</span><span class="seg"><button role="radio" aria-checked="${sch.repeat === 'daily'}" data-act="sched" data-key="repeat" data-value="daily">Daily</button><button role="radio" aria-checked="${sch.repeat === 'weekly'}" data-act="sched" data-key="repeat" data-value="weekly">Weekly</button></span></div>
+          <div class="row"><span>Repeat</span><span class="seg">${[
+            ['daily', 'Daily'],
+            ['weekly', 'Weekly'],
+            ['custom', 'Custom'],
+          ]
+            .map(
+              ([k, l]) =>
+                `<button role="radio" aria-checked="${sch.repeat === k}" data-act="sched" data-key="repeat" data-value="${k}" data-testid="sched-repeat-${k}">${l}</button>`,
+            )
+            .join('')}</span></div>
+          ${
+            sch.repeat === 'custom'
+              ? `<div class="row"><span>Every</span><span style="display:flex;gap:8px"><input type="number" min="1" max="365" value="${sch.every}" data-change="sched-num" data-key="every" aria-label="Every" data-testid="sched-every" style="width:64px" /><select data-change="sched-text" data-key="unit" aria-label="Unit" data-testid="sched-unit">${[
+                  ['day', 'days'],
+                  ['week', 'weeks'],
+                  ['month', 'months'],
+                ]
+                  .map(
+                    ([k, l]) =>
+                      `<option value="${k}" ${sch.unit === k ? 'selected' : ''}>${l}</option>`,
+                  )
+                  .join('')}</select></span></div>
+          <div class="row"><span>Starting</span><input type="date" value="${esc(sch.anchor ?? '')}" data-change="sched-text" data-key="anchor" aria-label="Starting" data-testid="sched-anchor" /></div>`
+              : ''
+          }
           <div class="row"><span>${sch.repeat === 'weekly' ? 'Day and time' : 'Time'}</span><span style="display:flex;gap:8px">${
             sch.repeat === 'weekly'
               ? `<select data-change="weekday" aria-label="Weekday">${weekdays.map((w, i) => `<option value="${i}" ${i === sch.weekday ? 'selected' : ''}>${w}</option>`).join('')}</select>`
               : ''
           }<input type="time" value="${time}" data-change="time" aria-label="Time" /></span></div>
-          <div class="row"><span class="label"><span>Exports</span></span><span class="small">${sch.repeat === 'weekly' ? 'The previous 7 days' : 'Yesterday (complete day)'}</span></div>
-          <div class="row"><span class="label"><span>Refresh today's note</span><span class="small muted">Rewrites today every 2 hours.</span></span>${sw("Refresh today's note", sch.refreshToday, 'sched-toggle', 'data-key="refreshToday"')}</div>
+          <div class="row"><span class="label"><span>Days per run</span><span class="small muted" data-testid="sched-window">${esc(ex.window)}.</span></span><select data-change="sched-num" data-key="lookbackDays" aria-label="Days per run" data-testid="sched-lookback"><option value="" ${sch.lookbackDays === null ? 'selected' : ''}>Match the schedule</option>${Array.from(
+            { length: 31 },
+            (_, i) =>
+              `<option value="${i + 1}" ${sch.lookbackDays === i + 1 ? 'selected' : ''}>${i + 1} day${i ? 's' : ''}</option>`,
+          ).join('')}</select></div>
+          <div class="row"><span class="label"><span>Include today</span><span class="small muted">Also writes today so far; the next run rewrites it once the day is complete.</span></span>${sw('Include today', sch.includeToday, 'sched-toggle', 'data-key="includeToday" data-testid="sched-include-today"')}</div>
+          <div class="row"><span class="label"><span>Refresh today's note</span><span class="small muted">Rewrites today during the day.</span></span><span style="display:flex;gap:8px;align-items:center">${
+            sch.refreshToday
+              ? `<select data-change="sched-num" data-key="refreshMinutes" aria-label="Refresh interval" data-testid="sched-refresh-minutes">${[
+                  30, 60, 120, 180, 360, 720,
+                ]
+                  .map(
+                    (m) =>
+                      `<option value="${m}" ${sch.refreshMinutes === m ? 'selected' : ''}>${m < 60 ? `Every ${m} min` : m === 60 ? 'Every hour' : `Every ${m / 60} hours`}</option>`,
+                  )
+                  .join('')}</select>`
+              : ''
+          }${sw("Refresh today's note", sch.refreshToday, 'sched-toggle', 'data-key="refreshToday" data-testid="sched-refresh-today"')}</span></div>
           <div class="row"><span class="label"><span>Retry failed days</span></span>${sw('Retry failed days', sch.retryFailed, 'sched-toggle', 'data-key="retryFailed"')}</div>
           <div class="row"><span class="label"><span>Notify on failure</span></span>${sw('Notify on failure', sch.notifyOnFailure, 'sched-toggle', 'data-key="notifyOnFailure"')}</div>
         </section>
@@ -2167,6 +2207,18 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
+// Scrolling the page over a focused number field would change its value (the browser default);
+// let the scroll move the page and keep the value.
+document.addEventListener(
+  'wheel',
+  (event) => {
+    const el = /** @type {HTMLElement} */ (event.target);
+    if (el instanceof HTMLInputElement && el.type === 'number' && el === document.activeElement)
+      el.blur();
+  },
+  { passive: true },
+);
+
 document.addEventListener('change', (event) => {
   const el = /** @type {HTMLInputElement|HTMLSelectElement} */ (event.target);
   const kind = el.dataset?.change;
@@ -2176,6 +2228,13 @@ document.addEventListener('change', (event) => {
   if (kind === 'idle') return void act({ type: 'idle', minutes: Number(el.value) });
   if (kind === 'weekday')
     return void act({ type: 'schedule', patch: { weekday: Number(el.value) } });
+  if (kind === 'sched-num')
+    return void act({
+      type: 'schedule',
+      patch: { [el.dataset.key ?? '']: el.value === '' ? null : Number(el.value) },
+    });
+  if (kind === 'sched-text' && el.value)
+    return void act({ type: 'schedule', patch: { [el.dataset.key ?? '']: el.value } });
   if (kind === 'time') {
     const [h = 0, m = 0] = el.value.split(':').map(Number);
     return void act({ type: 'schedule', patch: { minuteOfDay: h * 60 + m } });

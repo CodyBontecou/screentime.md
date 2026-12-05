@@ -7,7 +7,15 @@ import { localDays, localHourSlots } from '../core/days.js';
 import { screenTimeAppName } from '../core/screen-time-app-name.js';
 import { daySummary, formatMinutes } from '../core/summary.js';
 import { csv, dateTitle, exportFile, json, markdown } from '../core/format.js';
-import { dueWork, emptyScheduleState, nextOccurrence, occurrenceDays } from '../core/schedule.js';
+import {
+  cadenceLabel,
+  dueWork,
+  emptyScheduleState,
+  lookbackDays,
+  nextOccurrence,
+  occurrenceDays,
+  windowLabel,
+} from '../core/schedule.js';
 import { defaultSettings, parseSettings, safeSubfolder, validEndpoint } from '../core/settings.js';
 import {
   freeEntitlement,
@@ -301,10 +309,94 @@ assert.equal(nextOccurrence(sched, at(3, 7)), at(4, 6));
 assert.equal(nextOccurrence(weekly, at(3, 7)), at(9, 6));
 assert.equal(nextOccurrence({ ...sched, enabled: false }, at(3, 7)), null);
 
+// Custom cadence (every N days/weeks/months from a start day), days per run, include today and
+// the refresh interval, as in Health.md.
+const custom = (/** @type {Partial<typeof sched>} */ c) =>
+  /** @type {typeof sched} */ ({ ...sched, repeat: 'custom', anchor: '2026-03-02', ...c });
+const every3 = custom({ every: 3, unit: 'day' });
+assert.equal(nextOccurrence(every3, at(1, 7)), at(2, 6), 'Nothing before the start day');
+assert.equal(nextOccurrence(every3, at(2, 7)), at(5, 6));
+assert.deepEqual(occurrenceDays(every3, at(5, 6)), ['2026-03-02', '2026-03-03', '2026-03-04']);
+assert.deepEqual(dueWork(every3, st, at(4, 23)).days, [], 'Not due between runs');
+assert.equal(dueWork(every3, st, at(5, 6)).days.length, 3);
+assert.equal(cadenceLabel(every3), 'Every 3 days');
+const fortnight = custom({ every: 2, unit: 'week' });
+assert.equal(nextOccurrence(fortnight, at(2, 7)), at(16, 6));
+assert.equal(lookbackDays(fortnight), 14);
+assert.equal(windowLabel(fortnight), 'The previous 14 days');
+const monthly = custom({ every: 1, unit: 'month', anchor: '2026-01-31' });
+assert.equal(nextOccurrence(monthly, at(1, 7)), at(31, 6), 'Short months clamp to their last day');
+assert.equal(
+  nextOccurrence(monthly, new Date(2026, 1, 1).getTime()),
+  new Date(2026, 1, 28, 6).getTime(),
+);
+assert.equal(lookbackDays(monthly, at(31, 6)), 31, 'A monthly run covers the month since the last');
+assert.equal(windowLabel(monthly), 'Every day since the last run');
+const twoDays = { ...sched, lookbackDays: 2 };
+assert.deepEqual(occurrenceDays(twoDays, at(3, 6)), ['2026-03-01', '2026-03-02']);
+assert.equal(windowLabel(twoDays), 'The previous 2 days');
+const withToday = { ...sched, includeToday: true };
+assert.deepEqual(occurrenceDays(withToday, at(3, 6)), ['2026-03-02', '2026-03-03']);
+assert.deepEqual(dueWork(withToday, st, at(3, 6, 1)).days, [
+  { date: '2026-03-02', partial: false, reason: 'scheduled' },
+  { date: '2026-03-03', partial: true, reason: 'scheduled' },
+]);
+assert.deepEqual(
+  dueWork(withToday, st, at(5, 7)).days.map((d) => [d.date, d.partial]),
+  [
+    ['2026-03-02', false],
+    ['2026-03-03', false],
+    ['2026-03-04', false],
+    ['2026-03-05', true],
+  ],
+  "A caught-up run's own day is complete by now; only today is partial",
+);
+const halfHourly = { ...sched, refreshToday: true, refreshMinutes: 30 };
+const refreshed = { ...st, handledThrough: at(3, 6), lastRefreshAt: at(3, 9) };
+assert.equal(dueWork(halfHourly, refreshed, at(3, 9, 29)).days.length, 0);
+assert.equal(dueWork(halfHourly, refreshed, at(3, 9, 30)).days.length, 1);
+
 // Settings parsing and validation.
 assert.deepEqual(parseSettings(null), defaultSettings());
 assert.equal(parseSettings({ devices: 'every', conflict: 'merge' }).devices, 'main');
 assert.equal(parseSettings({ schedule: { minuteOfDay: 9999 } }).schedule.minuteOfDay, 360);
+{
+  // Settings saved before custom schedules keep working; bad values fall back.
+  const old = parseSettings({ schedule: { enabled: true, repeat: 'weekly', weekday: 3 } }).schedule;
+  assert.equal(old.lookbackDays, null);
+  assert.equal(old.refreshMinutes, 120);
+  assert.equal(old.includeToday, false);
+  const bad = parseSettings({
+    schedule: {
+      repeat: 'hourly',
+      every: 0,
+      unit: 'year',
+      anchor: 'soon',
+      lookbackDays: 99,
+      refreshMinutes: 7,
+    },
+  }).schedule;
+  assert.equal(bad.repeat, 'daily');
+  assert.equal(bad.every, 2);
+  assert.equal(bad.unit, 'day');
+  assert.equal(bad.anchor, null);
+  assert.equal(bad.lookbackDays, null);
+  assert.equal(bad.refreshMinutes, 120);
+  const good = parseSettings({
+    schedule: {
+      repeat: 'custom',
+      every: 4,
+      unit: 'week',
+      anchor: '2026-03-02',
+      lookbackDays: 10,
+      refreshMinutes: 30,
+    },
+  }).schedule;
+  assert.deepEqual(
+    [good.repeat, good.every, good.unit, good.anchor, good.lookbackDays, good.refreshMinutes],
+    ['custom', 4, 'week', '2026-03-02', 10, 30],
+  );
+}
 assert.equal(
   parseSettings({ destination: { subfolder: '../../etc' } }).destination.subfolder,
   'etc',
