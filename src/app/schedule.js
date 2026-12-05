@@ -302,6 +302,7 @@ export default function ScheduleScreen() {
                   value={sc.retryFailed}
                   onChange={(v) => set({ retryFailed: v })}
                   label="Retry failed days"
+                  testID="schedule-retry"
                 />
               }
             />
@@ -316,6 +317,7 @@ export default function ScheduleScreen() {
                     if (v) void allowNotifications();
                   }}
                   label="Notify on failure"
+                  testID="schedule-notify"
                 />
               }
             />
