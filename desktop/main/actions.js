@@ -1,4 +1,6 @@
 import { categories } from '../shared/core/categories.js';
+import { dateKey } from '../shared/core/days.js';
+import { maxEvery, maxLookbackDays, refreshOptions } from '../shared/core/schedule.js';
 import { weekOf, weeklyDue } from './nudges.js';
 
 /** @typedef {import('./store.js').DesktopSettings} DesktopSettings */
@@ -137,7 +139,27 @@ export function settingsChange(input) {
       const out = {};
       if ('enabled' in patch) out.enabled = bool(patch.enabled);
       if ('repeat' in patch)
-        out.repeat = /** @type {'daily'|'weekly'} */ (oneOf(patch.repeat, ['daily', 'weekly']));
+        out.repeat = /** @type {'daily'|'weekly'|'custom'} */ (
+          oneOf(patch.repeat, ['daily', 'weekly', 'custom'])
+        );
+      if ('every' in patch) out.every = int(patch.every, 1, maxEvery);
+      if ('unit' in patch)
+        out.unit = /** @type {'day'|'week'|'month'} */ (
+          oneOf(patch.unit, ['day', 'week', 'month'])
+        );
+      if ('anchor' in patch) {
+        const key = text(patch.anchor, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) throw new Error('Invalid start date');
+        out.anchor = key;
+      }
+      if ('lookbackDays' in patch)
+        out.lookbackDays =
+          patch.lookbackDays === null ? null : int(patch.lookbackDays, 1, maxLookbackDays);
+      if ('includeToday' in patch) out.includeToday = bool(patch.includeToday);
+      if ('refreshMinutes' in patch)
+        out.refreshMinutes = Number(
+          oneOf(String(patch.refreshMinutes), refreshOptions.map(String)),
+        );
       if ('minuteOfDay' in patch) out.minuteOfDay = int(patch.minuteOfDay, 0, 24 * 60 - 1);
       if ('weekday' in patch) out.weekday = int(patch.weekday, 0, 6);
       if ('refreshToday' in patch) out.refreshToday = bool(patch.refreshToday);
@@ -146,6 +168,9 @@ export function settingsChange(input) {
       return (s) => {
         const turningOn = out.enabled === true && !s.export.schedule.enabled;
         Object.assign(s.export.schedule, out);
+        // A custom schedule starts today unless a start day was chosen.
+        if (s.export.schedule.repeat === 'custom' && !s.export.schedule.anchor)
+          s.export.schedule.anchor = dateKey(new Date());
         // Like the phone: a new schedule starts from now, it doesn't back-fill history.
         if (turningOn)
           s.export.state = {

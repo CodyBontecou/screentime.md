@@ -1,0 +1,66 @@
+# Desktop Export → Schedule, Health.md parity: turn the schedule on, choose Custom (every 2 days
+# from today), set Every to 3 by typing, and check days per run follows ("The previous 3 days").
+# Scrolling the page with the mouse over the focused Every field must not change it (regression:
+# the browser default stepped it down to 1 and saved that on blur). Then Include today adds
+# "and today" and Refresh today shows its interval picker.
+#
+# Prerequisites: a FRESH fictional sample profile, then the desktop app started on it with test Pro:
+#     cd desktop && node scripts/prepare.js && node scripts/sample-folder.js <dir>
+#     boot-device electronAppPath=desktop electronArgs=["--data-dir=<dir>/data","--dev-pro"]
+#   The Overview must be open (the app's start page). Capture size 1920x1200.
+# Side effects: none outside <dir>. The schedule settings are saved in <dir>/data. Nothing is
+#   exported (no export folder is chosen). Re-run sample-folder.js before replaying.
+# Coordinate exceptions: two raw gesture-scrolls. The first is kept as recorded so the second, the
+#   regression under test, lands its wheel on the focused Every field at the 1920x1200 size.
+version: 2
+requires:
+  platform: chromium
+executionPrerequisite: screentime.md desktop app running with
+  --data-dir=<dir>/data --dev-pro from a fresh desktop/scripts/sample-folder.js
+  <dir>, Overview open
+steps:
+  - echo: On Overview; open Export, expect the schedule section
+  - tap: { id: nav-export }
+  - await: { visible: { text: Preview · yesterday }, timeout: 15000 }
+  - await: { idle: true }
+  # Raw scroll kept (as recorded): it fixes where the Every field sits for the wheel check below.
+  - tool: gesture-scroll
+    args:
+      x: 0.43
+      y: 0.6
+      deltaY: 0.7
+  - await: { visible: { id: sched-repeat-custom } }
+
+  - echo: Turn on Export automatically, then choose Custom; expect Every and 2 days per run
+  - tap: { id: sched-enabled }
+  - await: { text: { in: { id: sched-next }, contains: 'Next:' } }
+  - tap: { id: sched-repeat-custom }
+  - await: { visible: { id: sched-every } }
+  - await: { text: { in: { id: sched-window }, contains: The previous 2 days. } }
+
+  - echo: 'Set Every to 3 days; expect 3 days per run. Then scroll with the field focused: the
+      value must stay 3'
+  - tap: { id: sched-every }
+  - tool: keyboard
+    args:
+      clear: true
+      text: '3'
+  - tool: keyboard
+    args:
+      key: enter
+  - await: { text: { in: { id: sched-window }, contains: The previous 3 days. } }
+  # Raw gesture kept: the wheel must land on the focused Every field (the regression).
+  - tool: gesture-scroll
+    args:
+      x: 0.4545
+      y: 0.642
+      deltaY: 0.4
+  - await: { text: { in: { id: sched-every }, equals: Every 3 } }
+  - await: { text: { in: { id: sched-window }, contains: The previous 3 days. } }
+
+  - echo: Turn on Include today; expect "and today". Turn on Refresh today; expect the interval
+      picker
+  - tap: { id: sched-include-today }
+  - await: { text: { in: { id: sched-window }, contains: The previous 3 days and today. } }
+  - tap: { id: sched-refresh-today }
+  - await: { text: { in: { id: sched-refresh-minutes }, contains: Every 2 hours } }

@@ -22,6 +22,16 @@ import { setScheduleEnabled, syncBackgroundTask } from '../../client/background.
 import { allowNotifications } from '../../client/notify.js';
 import { clock } from '../ui/time.js';
 import { copy } from '../../client/platform.js';
+import {
+  cadenceLabel,
+  lookbackDays,
+  maxEvery,
+  maxLookbackDays,
+  refreshLabel,
+  refreshOptions,
+  windowLabel,
+} from '../../core/schedule.js';
+import { dateKey } from '../../core/days.js';
 
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -52,12 +62,24 @@ export default function ScheduleScreen() {
   };
   /** @param {number} delta */
   const shiftTime = (delta) => set({ minuteOfDay: (sc.minuteOfDay + delta + 1440) % 1440 });
+  const today = dateKey(new Date());
+  const anchor = sc.anchor ?? today;
+  /** @param {number} delta */
+  const shiftAnchor = (delta) => {
+    const [y = 0, m = 1, d = 1] = anchor.split('-').map(Number);
+    set({ anchor: dateKey(new Date(y, m - 1, d + delta)) });
+  };
+  const days = lookbackDays(sc);
+  /** @param {number} delta */
+  const shiftDays = (delta) =>
+    set({ lookbackDays: Math.min(maxLookbackDays, Math.max(1, days + delta)) });
 
   return (
     <Screen testID="screen-schedule" edges={['top', 'bottom']}>
       <Pressable
         onPress={() => router.back()}
         accessibilityRole="button"
+        testID="schedule-back"
         style={{
           flexDirection: 'row',
           alignItems: 'center',
@@ -77,7 +99,7 @@ export default function ScheduleScreen() {
           </Text>
           <Text style={s.small}>
             {sc.enabled
-              ? `${sc.repeat === 'weekly' ? `${weekdays[sc.weekday]}s` : 'Every day'} at ${clock(sc.minuteOfDay)} → ${destination}`
+              ? `${cadenceLabel(sc)} at ${clock(sc.minuteOfDay)} → ${destination}`
               : 'Off — export by hand from the Export tab'}
           </Text>
         </View>
@@ -97,13 +119,30 @@ export default function ScheduleScreen() {
               <Label>Repeat</Label>
               <Segmented
                 label="Repeat"
+                idPrefix="schedule-repeat"
                 value={sc.repeat}
-                onChange={(v) => set({ repeat: v })}
+                onChange={(v) =>
+                  set(v === 'custom' && !sc.anchor ? { repeat: v, anchor: today } : { repeat: v })
+                }
                 options={[
                   { value: 'daily', label: 'Daily' },
                   { value: 'weekly', label: 'Weekly' },
+                  { value: 'custom', label: 'Custom' },
                 ]}
               />
+              {sc.repeat === 'custom' && (
+                <Segmented
+                  label="Repeat unit"
+                  idPrefix="schedule-unit"
+                  value={sc.unit}
+                  onChange={(v) => set({ unit: v })}
+                  options={[
+                    { value: 'day', label: 'Days' },
+                    { value: 'week', label: 'Weeks' },
+                    { value: 'month', label: 'Months' },
+                  ]}
+                />
+              )}
               {sc.repeat === 'weekly' && (
                 <View style={{ flexDirection: 'row', gap: 4 }}>
                   {weekdays.map((d, i) => (
@@ -135,8 +174,40 @@ export default function ScheduleScreen() {
                 </View>
               )}
             </View>
+            {sc.repeat === 'custom' && (
+              <>
+                <Row
+                  title="Every"
+                  right={
+                    <Stepper
+                      value={`${sc.every} ${sc.unit}${sc.every === 1 ? '' : 's'}`}
+                      testID="schedule-every"
+                      onLess={() => set({ every: Math.max(1, sc.every - 1) })}
+                      onMore={() => set({ every: Math.min(maxEvery, sc.every + 1) })}
+                    />
+                  }
+                />
+                <Row
+                  title="Starting"
+                  right={
+                    <Stepper
+                      value={anchor === today ? 'Today' : anchor}
+                      testID="schedule-anchor"
+                      onLess={() => shiftAnchor(-1)}
+                      onMore={() => shiftAnchor(1)}
+                    />
+                  }
+                />
+              </>
+            )}
             <Row
-              title={sc.repeat === 'weekly' ? `Every ${weekdays[sc.weekday]} at` : 'Every day at'}
+              title={
+                sc.repeat === 'weekly'
+                  ? `Every ${weekdays[sc.weekday]} at`
+                  : sc.repeat === 'daily'
+                    ? 'Every day at'
+                    : 'At'
+              }
               right={
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <TimeButton
@@ -164,11 +235,34 @@ export default function ScheduleScreen() {
               }
             />
             <Row
-              title="Exports"
+              title="Days per run"
+              hint={`${windowLabel(sc)}.${sc.lookbackDays === null ? ' Matches the schedule.' : ''}`}
               right={
-                <Text style={s.small}>
-                  {sc.repeat === 'weekly' ? 'Previous 7 days' : 'Yesterday'}
-                </Text>
+                <Stepper
+                  value={String(days)}
+                  testID="schedule-days"
+                  onLess={() => shiftDays(-1)}
+                  onMore={() => shiftDays(1)}
+                />
+              }
+            />
+            {sc.lookbackDays !== null && (
+              <Button
+                kind="quiet"
+                label="Match the schedule"
+                onPress={() => set({ lookbackDays: null })}
+              />
+            )}
+            <Row
+              title="Include today"
+              hint="Also writes today so far; the next run rewrites it once the day is complete."
+              right={
+                <Toggle
+                  value={sc.includeToday}
+                  onChange={(v) => set({ includeToday: v })}
+                  label="Include today"
+                  testID="schedule-include-today"
+                />
               }
             />
           </Card>
@@ -176,18 +270,33 @@ export default function ScheduleScreen() {
             <Row
               first
               title="Refresh today's note"
-              hint="Rewrites today about every 2 hours so your vault stays current."
+              hint={`Rewrites today ${refreshLabel(sc.refreshMinutes).toLowerCase()} or so, so your vault stays current.`}
               right={
                 <Toggle
                   value={sc.refreshToday}
                   onChange={(v) => set({ refreshToday: v })}
                   label="Refresh today's note"
+                  testID="schedule-refresh-today"
                 />
               }
             />
+            {sc.refreshToday && (
+              <View style={{ paddingHorizontal: 14, paddingBottom: 12 }}>
+                <Segmented
+                  label="Refresh interval"
+                  idPrefix="schedule-refresh"
+                  value={String(sc.refreshMinutes)}
+                  onChange={(v) => set({ refreshMinutes: Number(v) })}
+                  options={refreshOptions.map((m) => ({
+                    value: String(m),
+                    label: m < 60 ? `${m}m` : `${m / 60}h`,
+                  }))}
+                />
+              </View>
+            )}
             <Row
               title="Retry failed days"
-              hint="Re-runs days that failed, oldest first, on the next run."
+              hint="Re-runs only the days that failed, oldest first, on the next run."
               right={
                 <Toggle
                   value={sc.retryFailed}
@@ -198,7 +307,7 @@ export default function ScheduleScreen() {
             />
             <Row
               title="Notify on failure"
-              hint="A notification when an export needs attention."
+              hint="A notification when an export needs attention. Tap it to retry the failed days."
               right={
                 <Toggle
                   value={sc.notifyOnFailure}
@@ -224,10 +333,26 @@ export default function ScheduleScreen() {
       )}
       <Text style={s.small}>
         iOS decides when background work runs. A missed run catches up at the next chance or when
-        you open the app. Days are exported once they are complete, so late Screen Time data isn't
-        cut off.
+        you open the app. Unless you include today, days are exported once they are complete, so
+        late Screen Time data isn't cut off.
       </Text>
     </Screen>
+  );
+}
+
+/** @param {{value:string,testID:string,onLess:()=>void,onMore:()=>void}} props */
+function Stepper({ value, testID, onLess, onMore }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <TimeButton icon="remove" label="Less" testID={`${testID}-less`} onPress={onLess} />
+      <Text
+        style={[mono, { fontSize: 14, minWidth: 74, textAlign: 'center', color: color.ink }]}
+        testID={testID}
+      >
+        {value}
+      </Text>
+      <TimeButton icon="add" label="More" testID={`${testID}-more`} onPress={onMore} />
+    </View>
   );
 }
 

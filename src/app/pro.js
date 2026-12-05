@@ -7,6 +7,7 @@ import { useEntitlement, useHistory, useSettings } from '../ui/hooks.js';
 import { endSamplePro, manageSubscriptions, restore } from '../../client/purchases.js';
 import { sampleMode } from '../../client/env.js';
 import { trialDays } from '../../core/plans.js';
+import { cadenceLabel, refreshLabel } from '../../core/schedule.js';
 import { clock, whenLabel } from '../ui/time.js';
 import { copy } from '../../client/platform.js';
 
@@ -46,7 +47,7 @@ export default function ProScreen() {
     [
       'Scheduled exports',
       settings.schedule.enabled
-        ? `On · ${settings.schedule.repeat} at ${clock(settings.schedule.minuteOfDay)}`
+        ? `On · ${cadenceLabel(settings.schedule).toLowerCase()} at ${clock(settings.schedule.minuteOfDay)}`
         : 'Off',
       '/schedule',
     ],
@@ -58,7 +59,13 @@ export default function ProScreen() {
         .join(', ') || 'None',
       '/export',
     ],
-    ['Refresh today', settings.schedule.refreshToday ? 'About every 2 hours' : 'Off', '/schedule'],
+    [
+      'Refresh today',
+      settings.schedule.refreshToday
+        ? `About ${refreshLabel(settings.schedule.refreshMinutes).toLowerCase()}`
+        : 'Off',
+      '/schedule',
+    ],
     ['Export history', last ? `Last run ${whenLabel(last.at)}` : 'No exports yet', '/history'],
   ];
   return (

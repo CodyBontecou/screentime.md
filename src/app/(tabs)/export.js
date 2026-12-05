@@ -40,7 +40,7 @@ import { runExport, ProRequiredError } from '../../../client/exporter.js';
 import { syncState } from '../../../client/sync.js';
 import { endpointToken, setEndpointToken } from '../../../client/endpoint.js';
 import { markdown } from '../../../core/format.js';
-import { nextOccurrence } from '../../../core/schedule.js';
+import { cadenceLabel, nextOccurrence } from '../../../core/schedule.js';
 import { validEndpoint } from '../../../core/settings.js';
 import { whenLabel } from '../../ui/time.js';
 import { wheredayIcon } from '../../ui/places.js';
@@ -206,7 +206,7 @@ export default function ExportScreen() {
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
                   {settings.schedule.enabled
-                    ? `Scheduled · ${settings.schedule.repeat === 'weekly' ? 'Weekly' : 'Daily'}`
+                    ? `Scheduled · ${settings.schedule.repeat === 'weekly' ? 'Weekly' : settings.schedule.repeat === 'daily' ? 'Daily' : cadenceLabel(settings.schedule)}`
                     : 'Scheduled exports'}
                 </Text>
                 <Text style={s.small}>

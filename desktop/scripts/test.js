@@ -78,6 +78,27 @@ await test('settings actions are validated', () => {
   assert.equal(s.export.schedule.enabled, true);
   assert.ok(s.export.state.enabledAt, 'turning the schedule on starts it from now');
   assert.throws(() => settingsChange({ type: 'schedule', patch: { minuteOfDay: 2000 } }));
+  settingsChange({ type: 'schedule', patch: { repeat: 'custom', every: 3, unit: 'week' } })(s);
+  assert.equal(s.export.schedule.every, 3);
+  assert.match(s.export.schedule.anchor ?? '', /^\d{4}-\d{2}-\d{2}$/, 'custom starts today');
+  settingsChange({
+    type: 'schedule',
+    patch: { lookbackDays: 10, includeToday: true, refreshMinutes: 30, anchor: '2026-03-02' },
+  })(s);
+  assert.deepEqual(
+    [s.export.schedule.lookbackDays, s.export.schedule.refreshMinutes, s.export.schedule.anchor],
+    [10, 30, '2026-03-02'],
+  );
+  settingsChange({ type: 'schedule', patch: { lookbackDays: null } })(s);
+  assert.equal(s.export.schedule.lookbackDays, null, 'null matches the schedule');
+  for (const patch of [
+    { every: 0 },
+    { unit: 'year' },
+    { anchor: 'soon' },
+    { lookbackDays: 40 },
+    { refreshMinutes: 7 },
+  ])
+    assert.throws(() => settingsChange({ type: 'schedule', patch }), JSON.stringify(patch));
   assert.throws(() => settingsChange({ type: 'exportFormat', format: 'exe', on: true }));
   assert.equal(s.tracking.menuBar, true, 'the menu bar item is on by default');
   settingsChange({ type: 'menuBar', on: false })(s);

@@ -235,8 +235,9 @@ export function Button({ label, onPress, disabled, kind = 'primary', testID, ico
   );
 }
 
-/** @template {string} T @param {{options:{value:T,label:string}[],value:T,onChange:(v:T)=>void,label:string}} props */
-export function Segmented({ options, value, onChange, label }) {
+/** `idPrefix` names each option's testID (`segment-<value>` by default).
+ * @template {string} T @param {{options:{value:T,label:string}[],value:T,onChange:(v:T)=>void,label:string,idPrefix?:string}} props */
+export function Segmented({ options, value, onChange, label, idPrefix = 'segment' }) {
   return (
     <View style={s.segmented} accessibilityRole="radiogroup" accessibilityLabel={label}>
       {options.map((o) => (
@@ -245,7 +246,7 @@ export function Segmented({ options, value, onChange, label }) {
           onPress={() => onChange(o.value)}
           accessibilityRole="radio"
           accessibilityState={{ checked: o.value === value }}
-          testID={`segment-${o.value}`}
+          testID={`${idPrefix}-${o.value}`}
           style={[s.segment, o.value === value && s.segmentOn]}
         >
           <Text style={[s.segmentText, o.value === value && { color: color.ink }]}>{o.label}</Text>
