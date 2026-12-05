@@ -15,7 +15,7 @@
     "format": "prettier --write --cache .",
     "check": "node scripts/prepare.js && node scripts/check.js",
     "dist:dev": "node scripts/prepare.js && electron-builder --mac dir --arm64 --config electron-builder.yml -c.mac.identity=null",
-    "dist:mas": "node scripts/prepare.js && electron-builder --mac mas --config electron-builder.yml -c.buildVersion=\"${SCREENTIME_BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}\"",
+    "dist:mas": "node scripts/prepare.js && electron-builder --mac mas --universal --config electron-builder.yml -c.buildVersion=\"${SCREENTIME_BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}\"",
     "dist:mas-dev": "node scripts/prepare.js && electron-builder --mac mas-dev --arm64 --config electron-builder.yml -c.buildVersion=\"${SCREENTIME_BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}\"",
     "release:mas": "bash scripts/release-mas.sh"
   },
