@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screentime_widget_label">เวลาหน้าจอวันนี้</string>
+    <string name="screentime_widget_description">เวลาหน้าจอของวันนี้และหมวดหมู่ที่ใช้มากที่สุด</string>
+</resources>
