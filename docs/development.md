@@ -137,6 +137,10 @@ npm run release:mas -- --no-upload                    # build and check only
 bash scripts/release-mas.sh --verify path/to/screentime.md.app   # check an existing app
 ```
 
+### Scrawl captures
+
+Hold three fingers to record and send a bug report from a development build: see [scrawl.md](scrawl.md).
+
 ### Argent e2e tests
 
 The desktop tests live in `.argent/e2e/` and `desktop/.argent/e2e/`. Each header lists the profile
