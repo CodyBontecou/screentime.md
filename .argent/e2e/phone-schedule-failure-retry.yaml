@@ -1,0 +1,97 @@
+# Phone scheduled-export failure path: one day fails, the others still export, and tapping the
+# "export needs attention" notification retries only the failed day.
+# 1. Allow notifications (Scheduled exports → Notify on failure off/on → iOS prompt → Allow).
+# 2. Seed a due custom schedule (every 2 days from today at 00:00, 2 days per run, include today)
+#    with automatic retry OFF and a folder where yesterday's note goes, then launch: the catch-up
+#    run writes the day before yesterday and today, fails yesterday ("A folder named … is in the
+#    way."), marks only yesterday failed and posts the notification.
+# 3. Remove the folder and tap the banner: only yesterday is retried (one "retry" History entry)
+#    and nothing is left to retry. Automatic retry is off, so the tap is the only thing that can
+#    retry it (a relaunch without the tap leaves the day failed; checked while authoring).
+#
+# Prerequisites: iOS simulator; Debug build on Metro started with EXPO_PUBLIC_SAMPLE_DATA=1;
+#   a FRESH install onboarded in sample mode (run onboarding-first-note right before): the test
+#   answers the first-time notification prompt, which iOS shows only once per install.
+# Side effects (sample database only): notifications allowed; schedule set to the custom one above
+#   with automatic retry off; History cleared, then this run's entries; Documents/Sample exports/
+#   replaced by this run's notes.
+# Coordinate exceptions:
+# - The tab-bar taps were converted to the ids `describe` showed at the tapped points.
+# - Allow on the notification prompt: a system alert outside the app's tree; its label "Allow" is
+#   also a substring of "Don't Allow", so a text selector could hit the wrong button.
+# - The banner tap: the notification banner is system UI, absent from the tree the runner reads,
+#   so it is tapped at its fixed place at the top of the screen right after the raw wait sees it.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Launch; open Export → Scheduled exports to allow notifications
+  - launch: tech.isolated.screentime
+  - await: { visible: { id: tile-yesterday }, timeout: 30000 }
+  - await: { idle: true }
+  - tap: { id: tab-export }
+  - await: { visible: { id: schedule-row }, timeout: 10000 }
+  - await: { idle: true }
+  - tap: { id: schedule-row }
+  - await: { visible: { id: schedule-notify }, timeout: 10000 }
+  - await: { idle: true }
+
+  - echo: 'Turn Notify on failure off, then on: expect the iOS notification prompt; allow it'
+  - tap: { id: schedule-notify }
+  - tap: { id: schedule-notify }
+  # Raw waits kept: the prompt is a system alert, outside the tree the runner reads.
+  - tool: await-ui-element
+    args:
+      condition: visible
+      selector:
+        text: Would Like to Send You Notifications
+      timeoutMs: 10000
+  # The alert is still animating in when it first matches; a tap then is ignored.
+  - echo: Wait 1 s for the prompt to settle, then tap Allow
+  - wait: 1000
+  - tap: { x: 0.684, y: 0.5925 }
+  - tool: await-ui-element
+    args:
+      condition: hidden
+      selector:
+        text: Would Like to Send You Notifications
+      timeoutMs: 10000
+
+  - echo: "Setup: stop the app, seed a due custom schedule with automatic retry off, and put a
+      folder where yesterday's note goes"
+  - script:
+      path: scripts/phone-schedule-failure-setup.mjs
+      timeout: 60000
+  - echo: 'Launch: the catch-up run fails yesterday only; expect the "export needs attention" banner'
+  - launch: tech.isolated.screentime
+  # Raw wait kept: the banner is system UI, outside the tree the runner reads.
+  - tool: await-ui-element
+    args:
+      condition: visible
+      selector:
+        identifier: NotificationShortLookView
+      timeoutMs: 30000
+  - echo: 'Expect only yesterday failed ("folder in the way"); the day before and today written.
+      Then remove the folder and tap the banner before it hides'
+  - script:
+      path: scripts/phone-schedule-failure-check.mjs
+      timeout: 90000
+  - script:
+      path: scripts/phone-schedule-failure-unblock.mjs
+      timeout: 30000
+  - tool: gesture-tap
+    args:
+      x: 0.5
+      y: 0.112
+
+  - echo: 'Expect the tap to retry yesterday only: its note written, no failed days left, one
+      retry entry for yesterday'
+  - script:
+      path: scripts/phone-schedule-retry-check.mjs
+      timeout: 90000
+  - tap: { id: tab-history }
+  - await: { visible: { id: history-2 } }
+  - await: { idle: true }
+  - await: { text: { in: { id: history-0 }, contains: 'Done, ' } }
+  - await: { text: { in: { id: history-0 }, contains: Retry · Markdown } }
+  - await: { text: { in: { id: history-2 }, contains: 'Failed, ' } }

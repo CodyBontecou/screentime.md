@@ -21,7 +21,9 @@ let running = null;
  * @returns {Promise<{ok:boolean,error:unknown}>} ok when every day was written */
 async function exportDays(dates, kind, failed) {
   try {
-    await runExport(dates, kind);
+    // A failed batch is retried day by day below, and those runs are what History shows; the
+    // batch's own failure would list days that then succeed.
+    await runExport(dates, kind, { recordFailure: dates.length === 1 });
     for (const date of dates) delete failed[date];
     return { ok: true, error: null };
   } catch (error) {
