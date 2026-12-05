@@ -1,4 +1,5 @@
 import * as BackgroundTask from 'expo-background-task';
+import { copy } from './platform.js';
 import * as TaskManager from 'expo-task-manager';
 import { dueWork } from '../core/schedule.js';
 import { runExport, ProRequiredError } from './exporter.js';
@@ -86,7 +87,7 @@ export async function syncBackgroundTask() {
   const registered = await TaskManager.isTaskRegisteredAsync(task);
   if (enabled && !registered) {
     if ((await BackgroundTask.getStatusAsync()) !== BackgroundTask.BackgroundTaskStatus.Available)
-      return 'Background App Refresh is off, so exports, sync and nudges run when you open the app. Turn it on in Settings › General for them to run in the background.';
+      return copy.backgroundOff;
     await BackgroundTask.registerTaskAsync(task, { minimumInterval: 30 });
   } else if (!enabled && registered) await BackgroundTask.unregisterTaskAsync(task);
   return '';

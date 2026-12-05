@@ -38,7 +38,7 @@ steps:
   - await: { visible: { text: Screen time access is allowed. } }
   - tap: { id: onboarding-continue }
 
-  - echo: Destination. The endpoint is offered (no Pro refusal); keep On this iPhone
+  - echo: Destination. The endpoint is offered (no Pro refusal); keep On this iPhone (On this iPad on an iPad)
   - await: { visible: { id: dest-endpoint } }
   - await: { idle: true }
   - tap: { id: onboarding-continue }
@@ -57,7 +57,7 @@ steps:
   - await: { idle: true }
   - tap: { id: onboarding-save }
   - await:
-      visible: { text: 1 file written to On this iPhone }
+      visible: { text: 1 file written to On this }
       timeout: 15000
   - tap: { id: onboarding-continue }
 

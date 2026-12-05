@@ -247,7 +247,7 @@ export default function ExportScreen() {
                 <Text style={{ fontSize: 13, color: color.text2 }}>
                   {sync.folderId
                     ? `To ${sync.folderName || 'your folder'}`
-                    : 'Show this phone in the desktop app'}
+                    : `Show this ${copy.deviceNoun} in the desktop app`}
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={16} color={color.muted} />

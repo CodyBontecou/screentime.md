@@ -546,7 +546,7 @@ export default function SyncScreen() {
       <Text style={[s.small, { color: color.muted }]}>
         {sampleMode
           ? 'Sample data: the Mac above is fictional and nothing is written.'
-          : `The first sync writes up to ${backfillMax} days of history. After that it syncs the last 7 days when the app opens (at most every 10 minutes) and when iOS gives the app background time, which iOS decides.`}
+          : `The first sync writes up to ${backfillMax} days of history. After that it syncs the last 7 days when the app opens (at most every 10 minutes) and when ${copy.backgroundOS} gives the app background time, which ${copy.backgroundOS} decides.`}
       </Text>
     </Screen>
   );
