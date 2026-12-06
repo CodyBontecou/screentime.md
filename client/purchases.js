@@ -6,6 +6,9 @@ import {
   productIds,
   subscriptionIds,
   trialDays,
+  trialFromPeriod,
+  trialLength,
+  trialLengthDays,
 } from '../core/plans.js';
 import { entitlement, lastPro, saveEntitlement } from './store.js';
 import { getJSON, setJSON } from './db.js';
@@ -14,7 +17,10 @@ import { scheduleTrialReminder } from './notify.js';
 import { copy } from './platform.js';
 
 /** @typedef {import('../core/plans.js').PlanId} PlanId */
-/** @typedef {{id:PlanId,price:string,trial:boolean,offerToken:string|null,available:boolean}} Offer */
+/** @typedef {import('../core/plans.js').TrialLength} TrialLength */
+/** A plan as the store sells it. `trialLength` is the free trial's length from the store's offer,
+ * null when the store doesn't say (then the paywall names no length).
+ * @typedef {{id:PlanId,price:string,trial:boolean,trialLength:TrialLength|null,offerToken:string|null,available:boolean}} Offer */
 
 /** All payments go through StoreKit or Google Play. Entitlement is checked on the phone; there
  * is no account. Only screentime.md Cloud asks its server to confirm a purchase with the store
@@ -25,22 +31,47 @@ async function iap() {
   return import('expo-iap');
 }
 
+/** @typedef {'active'|'pending'} BuyResult */
+
 /** @type {Promise<void>|null} */
 let connection = null;
-/** @type {null|{productId:string,resolve:()=>void,reject:(e:Error)=>void}} */
+/** @type {null|{productId:string,resolve:(result:BuyResult)=>void,reject:(e:Error)=>void}} */
 let pending = null;
+/** The free trial buy() asked for. Saved as 'trial-started' only once that purchase completes,
+ * so a cancelled or failed attempt can't label a later purchase as a trial. */
+/** @type {null|{productId:string,at:number,days:number}} */
+let trialIntent = null;
+
+/** How long buy() waits for the store before reporting the payment as pending (Ask to Buy,
+ * deferred or slow payments). The purchase listener still turns Pro on when it completes. */
+export const buyTimeoutMs = 3 * 60000;
+/** Offline, Pro stays on this long past the last store check (or the iOS expiry date). */
+const offlineGraceMs = 3 * 86400000;
+
+/** @param {BuyResult} result */
+function settle(result) {
+  pending?.resolve(result);
+  pending = null;
+}
 
 async function connect() {
   const store = await iap();
   connection ??= (async () => {
     store.purchaseUpdatedListener((purchase) => {
       void (async () => {
-        await store.finishTransaction({ purchase, isConsumable: false });
-        await refreshEntitlement();
-        if (pending && pending.productId === purchase.productId) {
-          pending.resolve();
-          pending = null;
+        // A pending payment (cash, bank transfer) isn't paid yet: finishing it now would fail
+        // or acknowledge nothing. The listener fires again once it completes.
+        if (purchase.purchaseState === 'pending') {
+          if (pending && pending.productId === purchase.productId) settle('pending');
+          return;
         }
+        await store.finishTransaction({ purchase, isConsumable: false });
+        if (trialIntent && trialIntent.productId === purchase.productId) {
+          setJSON('trial-started', trialIntent);
+          trialIntent = null;
+        }
+        await refreshEntitlement();
+        if (pending && pending.productId === purchase.productId) settle('active');
       })().catch((error) => {
         pending?.reject(
           error instanceof Error ? error : new Error('The purchase could not be completed.'),
@@ -50,6 +81,11 @@ async function connect() {
     });
     store.purchaseErrorListener((error) => {
       if (!pending) return;
+      if (error.code === 'deferred-payment') {
+        settle('pending');
+        return;
+      }
+      trialIntent = null;
       pending.reject(
         new Error(
           error.code === 'user-cancelled' ? 'cancelled' : error.message || 'The purchase failed.',
@@ -67,6 +103,22 @@ async function connect() {
   return store;
 }
 
+/** Google Play refunds a purchase that isn't acknowledged within three days. The purchase
+ * listener acknowledges purchases made while the app runs; this catches the rest (a pending
+ * payment that completed later, a promo code redeemed in the Play Store, the app killed
+ * mid-purchase).
+ * @param {Awaited<ReturnType<typeof iap>>} store @param {any[]} purchases */
+async function acknowledgeOwned(store, purchases) {
+  if (Platform.OS !== 'android') return;
+  for (const purchase of purchases)
+    if (
+      planFor(purchase.productId) &&
+      purchase.purchaseState === 'purchased' &&
+      purchase.isAcknowledgedAndroid === false
+    )
+      await store.finishTransaction({ purchase, isConsumable: false }).catch(() => {});
+}
+
 /** Prices and trial eligibility from the store, for the paywall.
  * @returns {Promise<Record<PlanId,Offer>>} */
 export async function loadOffers() {
@@ -78,6 +130,7 @@ export async function loadOffers() {
       id,
       price: 'Sample price',
       trial: id !== 'lifetime' && trial,
+      trialLength: id !== 'lifetime' && trial ? { count: trialDays, unit: 'day' } : null,
       offerToken: null,
       available: true,
     });
@@ -93,8 +146,11 @@ export async function loadOffers() {
   /** @param {PlanId} id @returns {Promise<Offer>} */
   const offer = async (id) => {
     const product = [...subs, ...items].find((p) => p.id === productIds[id]);
-    if (!product) return { id, price: '', trial: false, offerToken: null, available: false };
+    if (!product)
+      return { id, price: '', trial: false, trialLength: null, offerToken: null, available: false };
     let trial = false;
+    /** @type {TrialLength|null} */
+    let length = null;
     /** @type {string|null} */
     let offerToken = null;
     let price = product.displayPrice ?? '';
@@ -106,6 +162,16 @@ export async function loadOffers() {
           (await store
             .isEligibleForIntroOfferIOS(product.subscriptionGroupIdIOS)
             .catch(() => false));
+        // The intro offer's period: StoreKit's standard offer first, then the older fields.
+        const intro = /** @type {any[]} */ (product.subscriptionOffers ?? []).find(
+          (o) => o.type === 'introductory' && o.paymentMode === 'free-trial',
+        );
+        length = intro?.period
+          ? trialLength(intro.period.unit, intro.period.value * (intro.periodCount ?? 1))
+          : trialLength(
+              product.introductoryPriceSubscriptionPeriodIOS,
+              product.introductoryPriceNumberOfPeriodsIOS,
+            );
       } else {
         const offers = /** @type {any[]} */ (product.subscriptionOffers ?? []);
         const free = offers.find((o) => o.paymentMode === 'free-trial' && o.offerTokenAndroid);
@@ -116,10 +182,26 @@ export async function loadOffers() {
         // price (earlier phases are the free trial or an intro price).
         const phases = /** @type {any[]} */ (chosen?.pricingPhasesAndroid?.pricingPhaseList ?? []);
         if (!price) price = phases.at(-1)?.formattedPrice ?? chosen?.displayPrice ?? '';
+        // The free-trial phase costs nothing; its billing period is the trial's length.
+        const freePhase = /** @type {any[]} */ (
+          free?.pricingPhasesAndroid?.pricingPhaseList ?? []
+        ).find((ph) => String(ph.priceAmountMicros) === '0');
+        length = freePhase
+          ? trialFromPeriod(freePhase.billingPeriod, freePhase.billingCycleCount || 1)
+          : free?.period
+            ? trialLength(free.period.unit, free.period.value * (free.periodCount ?? 1))
+            : null;
       }
     }
     // Never offer a purchase without a price to show.
-    return { id, price, trial, offerToken, available: !!price };
+    return {
+      id,
+      price,
+      trial,
+      trialLength: trial ? length : null,
+      offerToken,
+      available: !!price,
+    };
   };
   return {
     yearly: await offer('yearly'),
@@ -128,9 +210,11 @@ export async function loadOffers() {
   };
 }
 
-/** Buy a plan. Resolves once the store confirms and Pro is active; rejects with message
+/** Buy a plan. Resolves 'active' once the store confirms and Pro is active, or 'pending' when
+ * the payment isn't complete yet (Ask to Buy, a pending Play payment, or no answer within
+ * buyTimeoutMs); the purchase listener turns Pro on when it completes. Rejects with message
  * 'cancelled' when the person backs out.
- * @param {Offer} offer */
+ * @param {Offer} offer @returns {Promise<BuyResult>} */
 export async function buy(offer) {
   if (sampleMode) {
     const now = Date.now();
@@ -139,38 +223,60 @@ export async function buy(offer) {
       plan: offer.id,
       // Simulated renewals never lapse on their own; endSamplePro() ends them for QA.
       expiresAt: offer.id === 'lifetime' ? null : now + 365 * 86400000,
-      trialEndsAt: offer.trial ? now + trialDays * 86400000 : null,
+      trialEndsAt: offer.trial ? now + trialLengthDays(offer.trialLength) * 86400000 : null,
       checkedAt: now,
     });
-    return;
+    return 'active';
   }
   const store = await connect();
   const productId = productIds[offer.id];
-  if (offer.trial) setJSON('trial-started', { productId, at: Date.now() });
-  const done = new Promise((resolve, reject) => {
-    pending = { productId, resolve: () => resolve(undefined), reject };
-  });
-  if (offer.id === 'lifetime')
-    await store.requestPurchase({
-      type: 'in-app',
-      request: { apple: { sku: productId }, google: { skus: [productId] } },
-    });
-  else
-    await store.requestPurchase({
-      type: 'subs',
-      request: {
-        apple: { sku: productId },
-        google: {
-          skus: [productId],
-          ...(offer.offerToken
-            ? { subscriptionOffers: [{ sku: productId, offerToken: offer.offerToken }] }
-            : {}),
+  trialIntent = offer.trial
+    ? { productId, at: Date.now(), days: trialLengthDays(offer.trialLength) }
+    : null;
+  const done = /** @type {Promise<BuyResult>} */ (
+    new Promise((resolve, reject) => {
+      pending = { productId, resolve, reject };
+    })
+  );
+  try {
+    if (offer.id === 'lifetime')
+      await store.requestPurchase({
+        type: 'in-app',
+        request: { apple: { sku: productId }, google: { skus: [productId] } },
+      });
+    else
+      await store.requestPurchase({
+        type: 'subs',
+        request: {
+          apple: { sku: productId },
+          google: {
+            skus: [productId],
+            ...(offer.offerToken
+              ? { subscriptionOffers: [{ sku: productId, offerToken: offer.offerToken }] }
+              : {}),
+          },
         },
-      },
-    });
-  await done;
+      });
+  } catch (error) {
+    pending = null;
+    trialIntent = null;
+    throw error;
+  }
+  /** @type {ReturnType<typeof setTimeout>|undefined} */
+  let timer;
+  const result = await Promise.race([
+    done,
+    new Promise((resolve) => {
+      timer = setTimeout(() => {
+        if (pending?.productId === productId) pending = null;
+        resolve('pending');
+      }, buyTimeoutMs);
+    }),
+  ]).finally(() => clearTimeout(timer));
+  if (result === 'pending') return 'pending';
   const ent = entitlement();
   if (ent.trialEndsAt) await scheduleTrialReminder(ent.trialEndsAt).catch(() => {});
+  return 'active';
 }
 
 /** Ask the store which plan is active and cache it for background runs. */
@@ -180,11 +286,15 @@ export async function refreshEntitlement() {
   const now = Date.now();
   const active = (await store.getActiveSubscriptions(subscriptionIds)).filter((s) => s.isActive);
   const purchases = await store.getAvailablePurchases();
+  await acknowledgeOwned(store, purchases);
   const lifetime = purchases.some(
     (p) => p.productId === productIds.lifetime && p.purchaseState === 'purchased',
   );
   const sub = active[0];
-  const trial = /** @type {{productId:string,at:number}|null} */ (getJSON('trial-started', null));
+  const trial = /** @type {{productId:string,at:number,days?:number}|null} */ (
+    getJSON('trial-started', null)
+  );
+  const trialMs = (trial?.days ?? trialDays) * 86400000;
   /** @type {import('../core/plans.js').Entitlement} */
   const next = lifetime
     ? { pro: true, plan: 'lifetime', expiresAt: null, trialEndsAt: null, checkedAt: now }
@@ -194,8 +304,8 @@ export async function refreshEntitlement() {
           plan: planFor(sub.productId),
           expiresAt: sub.expirationDateIOS ?? null,
           trialEndsAt:
-            trial && trial.productId === sub.productId && now - trial.at < trialDays * 86400000
-              ? trial.at + trialDays * 86400000
+            trial && trial.productId === sub.productId && now - trial.at < trialMs
+              ? trial.at + trialMs
               : null,
           checkedAt: now,
         }
@@ -205,7 +315,8 @@ export async function refreshEntitlement() {
 }
 
 /** Cached entitlement, rechecked when stale. Offline, an expired subscription keeps Pro for a
- * three-day grace period so a missed store check doesn't stop scheduled exports. */
+ * three-day grace period so a missed store check doesn't stop scheduled exports. Google Play
+ * gives no expiry date, so there the grace period runs from the last successful store check. */
 export async function currentEntitlement() {
   const cached = entitlement();
   const now = Date.now();
@@ -214,8 +325,9 @@ export async function currentEntitlement() {
     try {
       return await refreshEntitlement();
     } catch {
-      if (cached.expiresAt && now > cached.expiresAt + 3 * 86400000)
-        return { ...cached, pro: false };
+      const until =
+        cached.expiresAt ?? (cached.pro && cached.plan !== 'lifetime' ? cached.checkedAt : null);
+      if (until !== null && now > until + offlineGraceMs) return { ...cached, pro: false };
     }
   return cached;
 }
@@ -266,8 +378,15 @@ export async function purchaseProof() {
     : null;
 }
 
+/** Open the store's subscription settings, on Android at the subscription that is active. */
 export async function manageSubscriptions() {
   if (sampleMode) return;
   const store = await connect();
-  await store.deepLinkToSubscriptions({ skuAndroid: productIds.yearly });
+  const active = (await store.getActiveSubscriptions(subscriptionIds).catch(() => [])).find(
+    (s) => s.isActive,
+  );
+  const plan = entitlement().plan;
+  const sku =
+    active?.productId ?? (plan === 'yearly' || plan === 'weekly' ? productIds[plan] : null);
+  await store.deepLinkToSubscriptions(sku ? { skuAndroid: sku } : {});
 }

@@ -1,6 +1,6 @@
 import * as BackgroundTask from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
-import { dueWork } from '../core/schedule.js';
+import { dueWork, failedDays } from '../core/schedule.js';
 import { runExport, ProRequiredError } from './exporter.js';
 import { saveScheduleState, scheduleState, settings, updateSettings } from './store.js';
 import { notifyFailure } from './notify.js';
@@ -11,57 +11,109 @@ import { runNudges } from './nudges.js';
 import { hasPro } from './purchases.js';
 
 const task = 'screentime-scheduled-export';
-let running = false;
+/** @type {Promise<void>|null} */
+let running = null;
+
+/** Export `dates` as one run; if that fails, try each day on its own so only the days that
+ * really fail are marked failed and retried (one bad day shouldn't hold back the rest).
+ * Updates `failed` in place. @param {string[]} dates
+ * @param {import('./store.js').HistoryEntry['kind']} kind @param {Record<string,string>} failed
+ * @returns {Promise<{ok:boolean,error:unknown}>} ok when every day was written */
+async function exportDays(dates, kind, failed) {
+  try {
+    // A failed batch is retried day by day below, and those runs are what History shows; the
+    // batch's own failure would list days that then succeed.
+    await runExport(dates, kind, { recordFailure: dates.length === 1 });
+    for (const date of dates) delete failed[date];
+    return { ok: true, error: null };
+  } catch (error) {
+    if (dates.length === 1 || error instanceof ProRequiredError) {
+      for (const date of dates) failed[date] = message(error);
+      return { ok: false, error };
+    }
+  }
+  /** @type {unknown} */
+  let first = null;
+  for (const date of dates) {
+    try {
+      // oxlint-disable-next-line eslint/no-await-in-loop
+      await runExport([date], kind);
+      delete failed[date];
+    } catch (error) {
+      failed[date] = message(error);
+      first ??= error;
+    }
+  }
+  return { ok: first === null, error: first };
+}
+
+/** @param {unknown} error */
+const message = (error) => (error instanceof Error ? error.message : 'The export failed.');
 
 /** Run whatever the schedule says is due. Safe to call often: from the OS background task and
  * whenever the app comes to the foreground, so a missed run catches up. Without Pro nothing
  * runs and nothing is marked handled, so subscribing again catches up the missed occurrences
- * (at most seven, core/schedule.js). */
-export async function runDue(now = Date.now()) {
+ * (at most seven, core/schedule.js). `retryOnly` runs just the failed days, now (tapping the
+ * failure notification). @param {number} [now] @param {{retryOnly?:boolean}} [options] */
+export async function runDue(now = Date.now(), options = {}) {
+  // A tapped retry waits for a run already in progress instead of being dropped.
+  if (running && options.retryOnly) await running.catch(() => {});
   if (running) return;
-  running = true;
+  running = runOnce(now, options);
   try {
-    const s = settings();
-    const state = scheduleState();
-    const { days, through } = dueWork(s.schedule, state, now);
-    if (!days.length) return;
-    if (!(await hasPro().catch(() => false))) return;
-    const complete = days.filter((d) => !d.partial);
-    const refresh = days.filter((d) => d.partial);
-    const failed = { ...state.failed };
-    if (complete.length) {
-      const dates = complete.map((d) => d.date);
-      try {
-        await runExport(dates, complete.every((d) => d.reason === 'retry') ? 'retry' : 'scheduled');
-        for (const date of dates) delete failed[date];
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'The export failed.';
-        for (const date of dates) failed[date] = message;
-        if (s.schedule.notifyOnFailure && !(error instanceof ProRequiredError))
-          await notifyFailure(message).catch(() => {});
-      }
-    }
-    let lastRefreshAt = state.lastRefreshAt;
-    if (refresh.length) {
-      try {
-        await runExport(
-          refresh.map((d) => d.date),
-          'refresh',
-        );
-        lastRefreshAt = now;
-      } catch {
-        // A failed refresh is retried at the next interval; the day is exported in full tomorrow.
-      }
-    }
-    saveScheduleState({
-      ...state,
-      failed,
-      lastRefreshAt,
-      handledThrough: through ?? state.handledThrough,
-    });
+    await running;
   } finally {
-    running = false;
+    running = null;
   }
+}
+
+/** @param {number} now @param {{retryOnly?:boolean}} options */
+async function runOnce(now, options) {
+  const s = settings();
+  const state = scheduleState();
+  const { days, through } = options.retryOnly
+    ? {
+        days: failedDays(state).map((date) => ({
+          date,
+          partial: false,
+          reason: /** @type {const} */ ('retry'),
+        })),
+        through: null,
+      }
+    : dueWork(s.schedule, state, now);
+  if (!days.length) return;
+  if (!(await hasPro().catch(() => false))) return;
+  const complete = days.filter((d) => !d.partial);
+  const partial = days.filter((d) => d.partial);
+  const failed = { ...state.failed };
+  if (complete.length) {
+    const { ok, error } = await exportDays(
+      complete.map((d) => d.date),
+      complete.every((d) => d.reason === 'retry') ? 'retry' : 'scheduled',
+      failed,
+    );
+    if (!ok && s.schedule.notifyOnFailure && !(error instanceof ProRequiredError))
+      await notifyFailure(message(error)).catch(() => {});
+  }
+  let lastRefreshAt = state.lastRefreshAt;
+  if (partial.length) {
+    try {
+      // Today so far ("include today" or the refresh); the next run rewrites it once complete.
+      await runExport(
+        partial.map((d) => d.date),
+        partial.every((d) => d.reason === 'refresh') ? 'refresh' : 'scheduled',
+      );
+      lastRefreshAt = now;
+    } catch {
+      // A failed refresh is retried at the next interval; the day is exported in full tomorrow.
+    }
+  }
+  saveScheduleState({
+    ...state,
+    failed,
+    lastRefreshAt,
+    handledThrough: through ?? state.handledThrough,
+  });
 }
 
 TaskManager.defineTask(task, async () => {

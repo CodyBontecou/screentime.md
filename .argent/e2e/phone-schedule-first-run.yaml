@@ -1,0 +1,41 @@
+# Phone first scheduled run (Health.md parity): a custom schedule (every 2 days from today at
+# 00:00, 2 days per run, include today) that was turned on just before today's 00:00 run. On
+# launch the foreground catch-up (client/background.js runDue) must run it: Markdown notes for the
+# day before yesterday, yesterday and today (partial), today's run marked handled, no failed days,
+# History with the complete days Done and today Partial, and the next run in two days at 12:00 AM.
+#
+# Prerequisites: iOS simulator; Debug build on Metro started with EXPO_PUBLIC_SAMPLE_DATA=1;
+#   the app onboarded in sample mode (run onboarding-first-note first; the setup script stops with
+#   "Onboard first" otherwise). The setup script backdates the run (enabledAt one minute before
+#   today's 00:00), which is what the scheduler sees at a real first run.
+# Side effects (sample database only): schedule set to the custom one above; History cleared,
+#   then two scheduled entries; Documents/Sample exports/ replaced by this run's three notes.
+# Coordinate exceptions: none. The recorder could not resolve the tab tap from its pre-tap tree
+#   (stray AXTextField); it was converted to the id `describe` showed at the tapped point.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: 'Setup: stop the app and seed a custom schedule (every 2 days from today at 00:00, 2 days
+      per run, include today) whose first run is due now; clear History and exports'
+  - script:
+      path: scripts/phone-schedule-first-run-setup.mjs
+      timeout: 60000
+  - echo: 'Launch: the foreground catch-up runs the due schedule'
+  - launch: tech.isolated.screentime
+  - await: { visible: { id: tab-history }, timeout: 30000 }
+  - await: { idle: true }
+
+  - echo: "Wait for the first run: expect notes for the day before yesterday, yesterday and today,
+      today's run handled, no failed days, History covering the three days"
+  - script:
+      path: scripts/phone-schedule-first-run-check.mjs
+      timeout: 90000
+
+  - echo: 'Open History: expect the scheduled runs and the next run (in 2 days at 12:00 AM)'
+  - tap: { id: tab-history }
+  - await: { visible: { id: history-1 } }
+  - await: { idle: true }
+  - await: { text: { in: { id: history-0 }, contains: Partial } }
+  - await: { text: { in: { id: history-1 }, contains: Done } }
+  - await: { visible: { text: '12:00' } }

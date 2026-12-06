@@ -247,6 +247,19 @@ export function overviewView(c, ownId, extras = {}) {
             chips: [`${d.label} ${formatMinutes(a.minutes)}`],
           })),
       ),
+      // Apps open while the device was in use, focused or not (the Running switch).
+      topRunning: withBars(
+        (d.running?.apps ?? [])
+          .filter((a) => a.minutes >= 0.5)
+          .slice(0, 8)
+          .map((a) => ({
+            name: a.name,
+            identifier: a.identifier,
+            minutes: a.minutes,
+            time: formatMinutes(a.minutes),
+            chips: [`${d.label} ${formatMinutes(a.minutes)}`],
+          })),
+      ),
       categories: withBars(
         (d.apps?.categories ?? [])
           .filter((x) => x.minutes >= 0.5)
@@ -280,6 +293,7 @@ export function overviewView(c, ownId, extras = {}) {
       return a ? { ...t, ...naming(a) } : t;
     }),
     sites: cross(c.sites),
+    running: cross(c.running),
     categories: cross(c.categories, 12),
     downloading: extras.downloading ?? 0,
     duplicates: c.duplicates,

@@ -1,16 +1,30 @@
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
-import { Banner, Card, Screen, Segmented, Title, color, mono, s } from '../../ui/kit.js';
+import {
+  Banner,
+  Card,
+  Col,
+  Columns,
+  Screen,
+  Segmented,
+  Title,
+  color,
+  mono,
+  s,
+  useLayout,
+} from '../../ui/kit.js';
 import { DayBars, Heatmap } from '../../ui/charts.js';
 import {
   useAliases,
   useCombined,
   useDays,
+  useDemo,
   usePlaceSettings,
   usePlaces,
   usePrefs,
   useSyncState,
 } from '../../ui/hooks.js';
+import { DemoOffer } from '../../ui/demo.js';
 import { PlaceCard, PlaceDays, PlacesPromo, placeColors } from '../../ui/places.js';
 import { openWhereday, updatePlaceSettings } from '../../../client/places.js';
 import { placeTotals, sumPlaceTotals } from '../../../core/places.js';
@@ -51,7 +65,9 @@ export default function TrendsScreen() {
   const sync = useSyncState();
   const p = usePrefs();
   const names = useAliases();
-  const multi = sampleMode || !!sync.folderId;
+  const demo = useDemo();
+  // Demo data is never mixed with the other devices in the sync folder.
+  const multi = sampleMode || (!!sync.folderId && !demo);
   const combined = useCombined(last, 7, multi);
   const { value: mode, options } = viewOptions(combined.data, p.view, ownDevice().name);
   const hasWeb = supportedTypes().includes('websites') || mode !== 'phone';
@@ -124,8 +140,139 @@ export default function TrendsScreen() {
   const placeWeek = sumPlaceTotals(dayPlaces);
   const colors = placeColors(placeWeek);
   const showPlaces = !!ps.folderId && !!placeLoad && !placeLoad.error && placeLoad.days.length > 0;
+  const { columns } = useLayout();
+  // The cards, laid out below: one column on a phone, a grid on a wide iPad.
+  const dailyCard = (
+    <>
+      <Card style={{ gap: 12 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+          <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
+            {mode === 'all' ? 'Combined daily total' : 'Daily total'}
+          </Text>
+          <Text style={s.small}>
+            avg of complete days{' '}
+            <Text style={[mono, { color: color.ink }]}>{formatMinutes(avg)}</Text>
+          </Text>
+        </View>
+        <DayBars values={totals} />
+      </Card>
+    </>
+  );
+  const insightStrip = (
+    <>
+      <InsightStrip insights={insights} testID="trends-insights" idPrefix="trends-insight-" />
+    </>
+  );
+  const distribution = (
+    <>
+      {slices.length > 0 && (
+        <Card style={{ gap: 12 }}>
+          <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
+            {kind === 'web' ? 'Distribution of websites' : 'Distribution this week'}
+          </Text>
+          <ShareDonut slices={slices} testID="trends-distribution" apps={kind === 'apps'} />
+        </Card>
+      )}
+    </>
+  );
+  const placesBlock = (
+    <>
+      {showPlaces && (
+        <PlaceCard
+          title="Time by place"
+          totals={placeWeek}
+          colors={colors}
+          testID="trends-places"
+          footer={
+            <View style={{ gap: 8 }}>
+              <PlaceDays
+                days={days.map((d, i) => ({
+                  label: dayName(d.date).slice(0, 1),
+                  totals: dayPlaces[i] ?? [],
+                  file: placeLoad?.days.includes(d.date) ?? false,
+                }))}
+                colors={colors}
+              />
+              <Pressable
+                accessibilityRole="link"
+                onPress={() => void openWhereday()}
+                style={{ minHeight: 44, justifyContent: 'center' }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '500', color: color.accent }}>
+                  Rename or merge places in Whereday
+                </Text>
+              </Pressable>
+            </View>
+          }
+        />
+      )}
+      {!ps.folderId && !ps.promoDismissed && (
+        <PlacesPromo onDismiss={() => updatePlaceSettings({ promoDismissed: true })} />
+      )}
+      {!ps.folderId && ps.promoDismissed && (
+        <Pressable
+          accessibilityRole="link"
+          onPress={() => router.push('/places')}
+          style={{ minHeight: 44, justifyContent: 'center' }}
+          testID="trends-add-places"
+        >
+          <Text style={{ fontSize: 13, fontWeight: '500', color: color.accent }}>
+            Split your week by place with Whereday
+          </Text>
+        </Pressable>
+      )}
+    </>
+  );
+  const heatmapCard = (
+    <>
+      <Card style={{ gap: 10 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+          <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>When you look</Text>
+          <Text style={s.small}>minutes per hour</Text>
+        </View>
+        <Heatmap
+          rows={days.map((d, i) => ({
+            label: dayName(d.date).slice(0, 1),
+            hours: Array.from(
+              { length: 24 },
+              (_, h) => views[i]?.hours.find((x) => x.hour === h)?.minutes ?? null,
+            ),
+          }))}
+        />
+        <Text style={s.small}>Grey cells have no records — unknown, not zero.</Text>
+      </Card>
+    </>
+  );
+  const topApps = (
+    <>
+      <AppList
+        title={kind === 'web' ? 'Top websites this week' : 'Top apps this week'}
+        items={kind === 'web' ? top.map((t) => ({ ...t, identifier: null })) : top}
+        aliases={names}
+        showBars={false}
+      />
+    </>
+  );
+  const namelessList = (
+    <>
+      {nameless.length > 0 && (
+        <AppList title="Name your apps" items={nameless} aliases={names} showBars={false} />
+      )}
+    </>
+  );
+  const categoriesCard = (
+    <>
+      {kind === 'apps' && (
+        <CategoryCard
+          title={mode === 'all' ? 'Categories this week, all devices' : 'Categories this week'}
+          categories={categories}
+          testID="trends-categories"
+        />
+      )}
+    </>
+  );
   return (
-    <Screen testID="screen-trends">
+    <Screen testID="screen-trends" grid>
       <Title kicker={first ? `${shortDate(first.date)} – ${shortDate(last)}` : ''}>Trends</Title>
       {hasWeb && (
         <Segmented
@@ -141,6 +288,7 @@ export default function TrendsScreen() {
       {options.length > 0 && (
         <DeviceSwitcher value={mode} options={options} onChange={(v) => updatePrefs({ view: v })} />
       )}
+      <DemoOffer empty={status === 'error' || (ready && weekMinutes === null)} />
       {multi && <SyncWarnings data={combined.data} lastError={sync.lastError} />}
       {status === 'error' && (
         <Banner tone={options.length ? 'info' : 'warn'}>
@@ -150,104 +298,34 @@ export default function TrendsScreen() {
       {status === 'loading' && !data && <ActivityIndicator style={{ marginTop: 40 }} />}
       {ready && (
         <>
-          <Card style={{ gap: 12 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
-                {mode === 'all' ? 'Combined daily total' : 'Daily total'}
-              </Text>
-              <Text style={s.small}>
-                avg of complete days{' '}
-                <Text style={[mono, { color: color.ink }]}>{formatMinutes(avg)}</Text>
-              </Text>
-            </View>
-            <DayBars values={totals} />
-          </Card>
-          <InsightStrip insights={insights} testID="trends-insights" idPrefix="trends-insight-" />
-          {slices.length > 0 && (
-            <Card style={{ gap: 12 }}>
-              <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
-                {kind === 'web' ? 'Distribution of websites' : 'Distribution this week'}
-              </Text>
-              <ShareDonut slices={slices} testID="trends-distribution" apps={kind === 'apps'} />
-            </Card>
-          )}
-          {showPlaces && (
-            <PlaceCard
-              title="Time by place"
-              totals={placeWeek}
-              colors={colors}
-              testID="trends-places"
-              footer={
-                <View style={{ gap: 8 }}>
-                  <PlaceDays
-                    days={days.map((d, i) => ({
-                      label: dayName(d.date).slice(0, 1),
-                      totals: dayPlaces[i] ?? [],
-                      file: placeLoad?.days.includes(d.date) ?? false,
-                    }))}
-                    colors={colors}
-                  />
-                  <Pressable
-                    accessibilityRole="link"
-                    onPress={() => void openWhereday()}
-                    style={{ minHeight: 44, justifyContent: 'center' }}
-                  >
-                    <Text style={{ fontSize: 13, fontWeight: '500', color: color.accent }}>
-                      Rename or merge places in Whereday
-                    </Text>
-                  </Pressable>
-                </View>
-              }
-            />
-          )}
-          {!ps.folderId && !ps.promoDismissed && (
-            <PlacesPromo onDismiss={() => updatePlaceSettings({ promoDismissed: true })} />
-          )}
-          {!ps.folderId && ps.promoDismissed && (
-            <Pressable
-              accessibilityRole="link"
-              onPress={() => router.push('/places')}
-              style={{ minHeight: 44, justifyContent: 'center' }}
-              testID="trends-add-places"
-            >
-              <Text style={{ fontSize: 13, fontWeight: '500', color: color.accent }}>
-                Split your week by place with Whereday
-              </Text>
-            </Pressable>
-          )}
-          <Card style={{ gap: 10 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
-                When you look
-              </Text>
-              <Text style={s.small}>minutes per hour</Text>
-            </View>
-            <Heatmap
-              rows={days.map((d, i) => ({
-                label: dayName(d.date).slice(0, 1),
-                hours: Array.from(
-                  { length: 24 },
-                  (_, h) => views[i]?.hours.find((x) => x.hour === h)?.minutes ?? null,
-                ),
-              }))}
-            />
-            <Text style={s.small}>Grey cells have no records — unknown, not zero.</Text>
-          </Card>
-          <AppList
-            title={kind === 'web' ? 'Top websites this week' : 'Top apps this week'}
-            items={kind === 'web' ? top.map((t) => ({ ...t, identifier: null })) : top}
-            aliases={names}
-            showBars={false}
-          />
-          {nameless.length > 0 && (
-            <AppList title="Name your apps" items={nameless} aliases={names} showBars={false} />
-          )}
-          {kind === 'apps' && (
-            <CategoryCard
-              title={mode === 'all' ? 'Categories this week, all devices' : 'Categories this week'}
-              categories={categories}
-              testID="trends-categories"
-            />
+          {columns ? (
+            <>
+              <Columns spans={[8, 4]}>
+                {dailyCard}
+                {distribution}
+              </Columns>
+              {insightStrip}
+              <Columns spans={[7, 5]}>
+                {heatmapCard}
+                <Col>
+                  {topApps}
+                  {namelessList}
+                </Col>
+              </Columns>
+              {placesBlock}
+              {categoriesCard}
+            </>
+          ) : (
+            <>
+              {dailyCard}
+              {insightStrip}
+              {distribution}
+              {placesBlock}
+              {heatmapCard}
+              {topApps}
+              {namelessList}
+              {categoriesCard}
+            </>
           )}
         </>
       )}

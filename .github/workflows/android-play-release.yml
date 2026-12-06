@@ -1,0 +1,329 @@
+# Android phone release to Google Play Internal Testing (isobot Play release contract v1,
+# https://github.com/CodyBontecou/isobot/blob/main/docs/play-release-contract.md).
+#
+# isobot dispatches this workflow from main with the Play version as inputs, so a release needs no
+# version-bump commit. The build runs the same qualification as check.yml (`npm run check`),
+# refuses QA flags, prebuilds android/ from app.json (plugins/android-release-signing.cjs reads
+# the upload key and -Pscreentime.versionCode/-Pscreentime.versionName), signs the AAB with the
+# upload key, uploads it to the internal track as a completed release, tags android/v<version>
+# at the dispatched commit (never moving an existing tag) and writes play-release.json.
+# Promotion to production is not part of this workflow: isobot does it through the Play API.
+#
+# The owner configures, in Settings › Environments › `google-play` (protected: main only,
+# required reviewers optional):
+#   Secrets
+#     ANDROID_UPLOAD_KEYSTORE_BASE64   base64 of the upload keystore (.jks), `base64 -i upload.jks`
+#     ANDROID_UPLOAD_STORE_PASSWORD    keystore password
+#     ANDROID_UPLOAD_KEY_ALIAS         key alias
+#     ANDROID_UPLOAD_KEY_PASSWORD      key password
+#   Variables
+#     GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER  projects/<number>/locations/global/
+#                                             workloadIdentityPools/<pool>/providers/<provider>
+#     GOOGLE_PLAY_SERVICE_ACCOUNT             <name>@<project>.iam.gserviceaccount.com; allow this
+#                                             repository's principal to impersonate it
+#                                             (roles/iam.workloadIdentityUser), and invite it in
+#                                             Play Console › Users and permissions with "Release
+#                                             to testing tracks" for tech.isolated.screentime.
+#     ANDROID_UPLOAD_CERTIFICATE_SHA1         optional: the upload certificate's SHA-1 (40 hex,
+#                                             lowercase, no colons) from Play Console › App
+#                                             integrity; when set the AAB's signer must match.
+# The first upload of a new app must be done by hand in Play Console; this workflow updates an
+# app that already exists there.
+
+name: Android Play release
+run-name: 'Android Play release ${{ inputs.version_name }} (${{ inputs.version_code }}) ${{ inputs.isobot_id }}'
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Play versionCode, positive integer <= 2100000000, higher than any code on Play'
+        required: true
+        type: string
+      version_name:
+        description: 'versionName, MAJOR.MINOR.PATCH'
+        required: true
+        type: string
+      release_notes:
+        description: 'en-US "What''s new" text, at most 500 characters (empty = none)'
+        required: false
+        default: ''
+        type: string
+      isobot_id:
+        description: 'Opaque isobot id, used only in the run name'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-play-release
+  cancel-in-progress: false
+
+env:
+  PACKAGE_NAME: tech.isolated.screentime
+  TRACK: internal
+
+jobs:
+  release:
+    name: Build, sign and upload to Play internal
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: google-play
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      tag: ${{ steps.inputs.outputs.tag }}
+    steps:
+      - name: Validate inputs and default-branch ref
+        id: inputs
+        shell: bash
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          set -euo pipefail
+          [[ -n "$DEFAULT_BRANCH" && "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]] || {
+            echo "::error::Dispatch from the default branch ($DEFAULT_BRANCH), not $GITHUB_REF"; exit 1;
+          }
+          if [[ ! "$VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]] || (( VERSION_CODE > 2100000000 )); then
+            echo '::error::version_code must be a positive integer <= 2100000000'; exit 1
+          fi
+          [[ "$VERSION_NAME" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+            echo '::error::version_name must be MAJOR.MINOR.PATCH'; exit 1;
+          }
+          notes_length=$(python3 -I -c 'import os; print(len(os.environ["RELEASE_NOTES"].rstrip("\n")))')
+          (( notes_length <= 500 )) || {
+            echo "::error::release_notes has $notes_length characters; Google Play allows 500"; exit 1;
+          }
+          echo "tag=android/v$VERSION_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the dispatched commit
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Refuse QA flags in a store build
+        shell: bash
+        run: |
+          set -euo pipefail
+          flags=$(env | grep -E '^EXPO_PUBLIC_(SAMPLE_DATA|SAMPLE_TWO_IPHONES|DEV_PRO|CLOUD_BASE)=' | cut -d= -f1 || true)
+          if [[ -n "$flags" ]]; then
+            echo "::error::QA flags must not be set for a Play build: $flags"; exit 1
+          fi
+          shopt -s nullglob
+          envfiles=(.env*)
+          if (( ${#envfiles[@]} )) && grep -Eq '^[[:space:]]*(export[[:space:]]+)?EXPO_PUBLIC_(SAMPLE_DATA|SAMPLE_TWO_IPHONES|DEV_PRO|CLOUD_BASE)[[:space:]]*=' "${envfiles[@]}"; then
+            echo '::error::A committed .env file sets a QA flag'; exit 1
+          fi
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Qualify (same as check.yml)
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+
+      - name: Generate android/ from app.json
+        run: npx expo prebuild -p android --clean --no-install
+
+      - name: Write the upload keystore to the runner temp dir
+        shell: bash
+        env:
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_UPLOAD_KEYSTORE_BASE64 ANDROID_UPLOAD_STORE_PASSWORD ANDROID_UPLOAD_KEY_ALIAS ANDROID_UPLOAD_KEY_PASSWORD; do
+            [[ -n "${!name:-}" ]] || { echo "::error::Secret $name is missing on the google-play environment"; exit 1; }
+          done
+          umask 077
+          printf '%s' "$ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
+
+      - name: Build the signed release AAB
+        working-directory: android
+        env:
+          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          # Passwords go through the environment, not the command line.
+          SCREENTIME_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          SCREENTIME_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          SCREENTIME_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: >-
+          ./gradlew --no-daemon :app:bundleRelease
+          "-Pscreentime.uploadStoreFile=$RUNNER_TEMP/upload.jks"
+          "-Pscreentime.versionCode=$VERSION_CODE"
+          "-Pscreentime.versionName=$VERSION_NAME"
+          --stacktrace
+
+      - name: Verify the AAB's version and signer
+        id: aab
+        shell: bash
+        env:
+          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          EXPECTED_SHA1: ${{ vars.ANDROID_UPLOAD_CERTIFICATE_SHA1 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          aab=android/app/build/outputs/bundle/release/app-release.aab
+          jarsigner -verify "$aab" >/dev/null
+          signer_sha1=$(keytool -printcert -jarfile "$aab" -rfc \
+            | awk '/BEGIN CERTIFICATE/{c=1} c{print} /END CERTIFICATE/{exit}' \
+            | openssl x509 -outform DER | sha1sum | awk '{print $1}')
+          key_sha1=$(keytool -exportcert -keystore "$RUNNER_TEMP/upload.jks" \
+            -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" | sha1sum | awk '{print $1}')
+          [[ "$signer_sha1" == "$key_sha1" ]] || { echo '::error::The AAB is not signed with the upload key'; exit 1; }
+          if [[ -n "$EXPECTED_SHA1" && "$signer_sha1" != "$EXPECTED_SHA1" ]]; then
+            echo "::error::Upload certificate $signer_sha1 is not ANDROID_UPLOAD_CERTIFICATE_SHA1"; exit 1
+          fi
+          # bundletool's dump reads the manifest Play will see.
+          curl -fsSL -o "$RUNNER_TEMP/bundletool.jar" \
+            https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar
+          echo "675786493983787ffa11550bdb7c0715679a44e1643f3ff980a529e9c822595c  $RUNNER_TEMP/bundletool.jar" \
+            | sha256sum --check --strict
+          manifest=$(java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle "$aab")
+          grep -q "android:versionCode=\"$VERSION_CODE\"" <<<"$manifest" || { echo '::error::versionCode was not applied'; exit 1; }
+          grep -q "android:versionName=\"$VERSION_NAME\"" <<<"$manifest" || { echo '::error::versionName was not applied'; exit 1; }
+          {
+            echo "path=$aab"
+            echo "sha256=$(sha256sum "$aab" | awk '{print $1}')"
+            echo "signer_sha1=$signer_sha1"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Remove the upload keystore
+        if: ${{ always() }}
+        run: rm -f "$RUNNER_TEMP/upload.jks"
+
+      - name: Authenticate to Google Play with Workload Identity
+        id: play-auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GOOGLE_PLAY_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GOOGLE_PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+
+      - name: Upload to the internal track as a completed release
+        shell: bash
+        env:
+          TOKEN: ${{ steps.play-auth.outputs.access_token }}
+          AAB: ${{ steps.aab.outputs.path }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          set -euo pipefail
+          api="https://androidpublisher.googleapis.com/androidpublisher/v3/applications/$PACKAGE_NAME"
+          auth=(-H "Authorization: Bearer $TOKEN")
+          edit=$(curl -fsS -X POST "${auth[@]}" -H 'Content-Type: application/json' -d '{}' "$api/edits" | jq -r .id)
+          [[ -n "$edit" && "$edit" != null ]]
+          uploaded=$(curl -fsS -X POST "${auth[@]}" -H 'Content-Type: application/octet-stream' \
+            --data-binary "@$AAB" \
+            "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/$PACKAGE_NAME/edits/$edit/bundles?uploadType=media" \
+            | jq -r .versionCode)
+          [[ "$uploaded" == "$VERSION_CODE" ]] || { echo "::error::Play read versionCode $uploaded"; exit 1; }
+          notes=$(printf '%s' "$RELEASE_NOTES" | sed -e 's/[[:space:]]*$//')
+          release=$(jq -n --arg code "$VERSION_CODE" --arg name "$VERSION_NAME" --arg notes "$notes" '{
+            name: $name, versionCodes: [$code], status: "completed"
+          } + (if $notes == "" then {} else {releaseNotes: [{language: "en-US", text: $notes}]} end)')
+          jq -n --arg track "$TRACK" --argjson release "$release" '{track: $track, releases: [$release]}' \
+            | curl -fsS -X PUT "${auth[@]}" -H 'Content-Type: application/json' -d @- \
+              "$api/edits/$edit/tracks/$TRACK" >/dev/null
+          curl -fsS -X POST "${auth[@]}" "$api/edits/$edit:commit" >/dev/null
+          echo "Committed edit $edit: $VERSION_NAME ($VERSION_CODE) on $TRACK"
+
+      - name: Write play-release.json
+        shell: bash
+        env:
+          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          mkdir -p "$RUNNER_TEMP/play-release"
+          jq -n --arg packageName "$PACKAGE_NAME" --argjson versionCode "$VERSION_CODE" \
+            --arg versionName "$VERSION_NAME" --arg track "$TRACK" --arg sha "$GITHUB_SHA" \
+            '{packageName:$packageName,versionCode:$versionCode,versionName:$versionName,track:$track,sha:$sha}' \
+            > "$RUNNER_TEMP/play-release/play-release.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: play-release
+          path: ${{ runner.temp }}/play-release/play-release.json
+          if-no-files-found: error
+
+      - name: Summary
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          AAB_SHA256: ${{ steps.aab.outputs.sha256 }}
+          SIGNER_SHA1: ${{ steps.aab.outputs.signer_sha1 }}
+          ISOBOT_ID: ${{ inputs.isobot_id }}
+        run: |
+          {
+            echo '## Android Play release'
+            echo
+            echo "- Version: $VERSION_NAME ($VERSION_CODE)"
+            echo "- Source: $GITHUB_SHA"
+            echo "- Track: $TRACK, status completed"
+            echo "- AAB SHA-256: ${AAB_SHA256:-not built}"
+            echo "- Upload certificate SHA-1: ${SIGNER_SHA1:-not checked}"
+            echo "- isobot id: ${ISOBOT_ID:-none}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  tag:
+    name: Tag the released commit
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+      - name: Create android/v<version_name> unless it exists
+        shell: bash
+        env:
+          TAG: ${{ needs.release.outputs.tag }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          refs=$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}")
+          existing=$(printf '%s\n' "$refs" | awk '/\^\{\}$/{p=$1} !/\^\{\}$/{d=$1} END{print (p != "" ? p : d)}')
+          if [[ -n "$existing" ]]; then
+            if [[ "$existing" == "$GITHUB_SHA" ]]; then
+              echo "- Tag $TAG already at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::Tag $TAG already exists at $existing; not moved"
+              echo "- Tag $TAG already exists at $existing (not $GITHUB_SHA); left as is" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898+github-actions[bot]@users.noreply.github.com'
+          git tag -a "$TAG" "$GITHUB_SHA" -m "Android $VERSION_NAME ($VERSION_CODE) on Play $TRACK"
+          git push origin "refs/tags/$TAG"
+          echo "- Tagged $TAG at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

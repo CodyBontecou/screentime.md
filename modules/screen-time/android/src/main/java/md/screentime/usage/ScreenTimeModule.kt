@@ -45,6 +45,14 @@ class ScreenTimeModule : Module() {
     return context().packageManager.queryIntentActivities(home, 0)
       .mapNotNull { it.activityInfo?.packageName }.toSet()
   }
+  /** Apps with a launcher icon. Running time (foreground services) counts only these: system
+   * components with no icon, such as Pixel's setup-wizard search selector, keep a foreground
+   * service up all day and would otherwise top the Running list with the whole screen-on time. */
+  private fun launchable(): Set<String> {
+    val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    return context().packageManager.queryIntentActivities(main, 0)
+      .mapNotNull { it.activityInfo?.packageName }.toSet()
+  }
   override fun definition() = ModuleDefinition {
     Name("ScreenTime")
     AsyncFunction("status") { if (authorized()) "authorized" else "denied" }
@@ -76,6 +84,7 @@ class ScreenTimeModule : Module() {
       val event = UsageEvents.Event()
       val rows = mutableListOf<Map<String, Any>>()
       val home = launchers()
+      val launchable = launchable()
       while (events.hasNextEvent()) {
         events.getNextEvent(event)
         if (event.packageName in home && (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
@@ -86,11 +95,19 @@ class ScreenTimeModule : Module() {
           UsageEvents.Event.ACTIVITY_PAUSED -> "pause"
           UsageEvents.Event.ACTIVITY_STOPPED -> "stop"
           UsageEvents.Event.SCREEN_NON_INTERACTIVE -> "screen-off"
+          UsageEvents.Event.SCREEN_INTERACTIVE -> "screen-on"
           UsageEvents.Event.DEVICE_SHUTDOWN -> "shutdown"
           UsageEvents.Event.DEVICE_STARTUP -> "startup"
+          // Foreground services (music, navigation, calls) keep an app running, focused or not.
           else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
-            event.eventType == UsageEvents.Event.KEYGUARD_HIDDEN) "unlock" else null
+            event.eventType == UsageEvents.Event.KEYGUARD_HIDDEN) "unlock"
+          else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            event.eventType == UsageEvents.Event.FOREGROUND_SERVICE_START) "service-start"
+          else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            event.eventType == UsageEvents.Event.FOREGROUND_SERVICE_STOP) "service-stop"
+          else null
         } ?: continue
+        if ((kind == "service-start" || kind == "service-stop") && event.packageName !in launchable) continue
         val activity = event.className ?: ""
         rows.add(mapOf("kind" to kind, "timeMs" to event.timeStamp,
           "identifier" to (event.packageName ?: ""), "activity" to activity))

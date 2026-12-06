@@ -7,7 +7,15 @@ import { localDays, localHourSlots } from '../core/days.js';
 import { screenTimeAppName } from '../core/screen-time-app-name.js';
 import { daySummary, formatMinutes } from '../core/summary.js';
 import { csv, dateTitle, exportFile, json, markdown } from '../core/format.js';
-import { dueWork, emptyScheduleState, nextOccurrence, occurrenceDays } from '../core/schedule.js';
+import {
+  cadenceLabel,
+  dueWork,
+  emptyScheduleState,
+  lookbackDays,
+  nextOccurrence,
+  occurrenceDays,
+  windowLabel,
+} from '../core/schedule.js';
 import { defaultSettings, parseSettings, safeSubfolder, validEndpoint } from '../core/settings.js';
 import {
   freeEntitlement,
@@ -18,6 +26,11 @@ import {
   proActive,
   proRequired,
   productIds,
+  trialAdjective,
+  trialFromPeriod,
+  trialLength,
+  trialLengthDays,
+  trialSpan,
 } from '../core/plans.js';
 import { sampleRecords } from '../core/sample.js';
 import {
@@ -296,10 +309,94 @@ assert.equal(nextOccurrence(sched, at(3, 7)), at(4, 6));
 assert.equal(nextOccurrence(weekly, at(3, 7)), at(9, 6));
 assert.equal(nextOccurrence({ ...sched, enabled: false }, at(3, 7)), null);
 
+// Custom cadence (every N days/weeks/months from a start day), days per run, include today and
+// the refresh interval, as in Health.md.
+const custom = (/** @type {Partial<typeof sched>} */ c) =>
+  /** @type {typeof sched} */ ({ ...sched, repeat: 'custom', anchor: '2026-03-02', ...c });
+const every3 = custom({ every: 3, unit: 'day' });
+assert.equal(nextOccurrence(every3, at(1, 7)), at(2, 6), 'Nothing before the start day');
+assert.equal(nextOccurrence(every3, at(2, 7)), at(5, 6));
+assert.deepEqual(occurrenceDays(every3, at(5, 6)), ['2026-03-02', '2026-03-03', '2026-03-04']);
+assert.deepEqual(dueWork(every3, st, at(4, 23)).days, [], 'Not due between runs');
+assert.equal(dueWork(every3, st, at(5, 6)).days.length, 3);
+assert.equal(cadenceLabel(every3), 'Every 3 days');
+const fortnight = custom({ every: 2, unit: 'week' });
+assert.equal(nextOccurrence(fortnight, at(2, 7)), at(16, 6));
+assert.equal(lookbackDays(fortnight), 14);
+assert.equal(windowLabel(fortnight), 'The previous 14 days');
+const monthly = custom({ every: 1, unit: 'month', anchor: '2026-01-31' });
+assert.equal(nextOccurrence(monthly, at(1, 7)), at(31, 6), 'Short months clamp to their last day');
+assert.equal(
+  nextOccurrence(monthly, new Date(2026, 1, 1).getTime()),
+  new Date(2026, 1, 28, 6).getTime(),
+);
+assert.equal(lookbackDays(monthly, at(31, 6)), 31, 'A monthly run covers the month since the last');
+assert.equal(windowLabel(monthly), 'Every day since the last run');
+const twoDays = { ...sched, lookbackDays: 2 };
+assert.deepEqual(occurrenceDays(twoDays, at(3, 6)), ['2026-03-01', '2026-03-02']);
+assert.equal(windowLabel(twoDays), 'The previous 2 days');
+const withToday = { ...sched, includeToday: true };
+assert.deepEqual(occurrenceDays(withToday, at(3, 6)), ['2026-03-02', '2026-03-03']);
+assert.deepEqual(dueWork(withToday, st, at(3, 6, 1)).days, [
+  { date: '2026-03-02', partial: false, reason: 'scheduled' },
+  { date: '2026-03-03', partial: true, reason: 'scheduled' },
+]);
+assert.deepEqual(
+  dueWork(withToday, st, at(5, 7)).days.map((d) => [d.date, d.partial]),
+  [
+    ['2026-03-02', false],
+    ['2026-03-03', false],
+    ['2026-03-04', false],
+    ['2026-03-05', true],
+  ],
+  "A caught-up run's own day is complete by now; only today is partial",
+);
+const halfHourly = { ...sched, refreshToday: true, refreshMinutes: 30 };
+const refreshed = { ...st, handledThrough: at(3, 6), lastRefreshAt: at(3, 9) };
+assert.equal(dueWork(halfHourly, refreshed, at(3, 9, 29)).days.length, 0);
+assert.equal(dueWork(halfHourly, refreshed, at(3, 9, 30)).days.length, 1);
+
 // Settings parsing and validation.
 assert.deepEqual(parseSettings(null), defaultSettings());
 assert.equal(parseSettings({ devices: 'every', conflict: 'merge' }).devices, 'main');
 assert.equal(parseSettings({ schedule: { minuteOfDay: 9999 } }).schedule.minuteOfDay, 360);
+{
+  // Settings saved before custom schedules keep working; bad values fall back.
+  const old = parseSettings({ schedule: { enabled: true, repeat: 'weekly', weekday: 3 } }).schedule;
+  assert.equal(old.lookbackDays, null);
+  assert.equal(old.refreshMinutes, 120);
+  assert.equal(old.includeToday, false);
+  const bad = parseSettings({
+    schedule: {
+      repeat: 'hourly',
+      every: 0,
+      unit: 'year',
+      anchor: 'soon',
+      lookbackDays: 99,
+      refreshMinutes: 7,
+    },
+  }).schedule;
+  assert.equal(bad.repeat, 'daily');
+  assert.equal(bad.every, 2);
+  assert.equal(bad.unit, 'day');
+  assert.equal(bad.anchor, null);
+  assert.equal(bad.lookbackDays, null);
+  assert.equal(bad.refreshMinutes, 120);
+  const good = parseSettings({
+    schedule: {
+      repeat: 'custom',
+      every: 4,
+      unit: 'week',
+      anchor: '2026-03-02',
+      lookbackDays: 10,
+      refreshMinutes: 30,
+    },
+  }).schedule;
+  assert.deepEqual(
+    [good.repeat, good.every, good.unit, good.anchor, good.lookbackDays, good.refreshMinutes],
+    ['custom', 4, 'week', '2026-03-02', 10, 30],
+  );
+}
 assert.equal(
   parseSettings({ destination: { subfolder: '../../etc' } }).destination.subfolder,
   'etc',
@@ -307,6 +404,8 @@ assert.equal(
 assert.equal(safeSubfolder('Screen Time'), 'Screen Time');
 assert.ok(validEndpoint('https://example.com/ingest'));
 assert.ok(validEndpoint('http://192.168.1.4:8080/x'));
+assert.ok(!validEndpoint('http://192.168.1.4:8080/x', false));
+assert.ok(validEndpoint('https://example.com/x', false));
 assert.ok(!validEndpoint('http://example.com/x'));
 assert.ok(!validEndpoint('ftp://example.com'));
 
@@ -357,6 +456,23 @@ assert.equal(lapseReason({ ...free, pro: true, trialEndsAt: 5 }), 'trial');
 assert.equal(lapseReason({ ...free, pro: true, plan: 'yearly' }), 'subscription');
 assert.equal(planFor(productIds.yearly), 'yearly');
 assert.equal(planFor('other'), null);
+// Trial lengths come from the store: App Store intro periods and Play's ISO billing periods.
+assert.deepEqual(trialLength('week', '1'), { count: 7, unit: 'day' });
+assert.deepEqual(trialLength('day', 3), { count: 3, unit: 'day' });
+assert.deepEqual(trialLength('month', 1), { count: 1, unit: 'month' });
+assert.equal(trialLength('empty', 1), null);
+assert.equal(trialLength('day', 0), null);
+assert.equal(trialLength('day', undefined), null);
+assert.deepEqual(trialFromPeriod('P7D'), { count: 7, unit: 'day' });
+assert.deepEqual(trialFromPeriod('P1W'), { count: 7, unit: 'day' });
+assert.deepEqual(trialFromPeriod('P1M', 2), { count: 2, unit: 'month' });
+assert.equal(trialFromPeriod('P1W2D'), null);
+assert.equal(trialFromPeriod(null), null);
+assert.equal(trialAdjective({ count: 7, unit: 'day' }), '7-day');
+assert.equal(trialSpan({ count: 7, unit: 'day' }), '7 days');
+assert.equal(trialSpan({ count: 1, unit: 'month' }), '1 month');
+assert.equal(trialLengthDays({ count: 14, unit: 'day' }), 14);
+assert.equal(trialLengthDays({ count: 1, unit: 'month' }), 30);
 
 // Sample data is fictional, hourly and never in the future.
 const sample = sampleRecords('applications', base, base + 24 * hour, base + 12 * hour);
@@ -711,6 +827,7 @@ console.log('core: names, categories, insights ok');
     granularity: 'foreground-session',
     apps: null,
     sites: null,
+    running: null,
     sessions: [],
     siteSessions: [],
     updatedAt: '',
@@ -723,6 +840,7 @@ console.log('core: names, categories, insights ok');
     devices,
     combinedMinutes: devices.reduce((a, d) => a + d.minutes, 0),
     apps: [],
+    running: [],
     sites: [],
     categories: [],
     duplicates: [],
@@ -1293,4 +1411,119 @@ console.log('core: names, categories, insights ok');
   assert.equal(ins.find((i) => i.key === 'change')?.text, '200% more than the 3 days before');
   assert.deepEqual(appInsights(none, none, 7), []);
   console.log('core: app detail ok');
+}
+
+// Running time: apps open while the device is in use, focused or not. Never focus time.
+{
+  const { runningSessions, runningIntervals } = await import('../core/running-sessions.js');
+  const { focusSessions } = await import('../core/focus-sessions.js');
+  const M = 60000;
+  const app = (/** @type {string} */ id) => ({ identifier: id, name: id });
+  /** @type {import('../core/focus-sessions.js').FocusEvent[]} */
+  const events = [
+    { kind: 'resume', reason: 'start', timeMs: 0 },
+    { kind: 'running', apps: [app('Code'), app('Music')], timeMs: 0 },
+    { kind: 'focus', identifier: 'Code', name: 'Code', timeMs: 0 },
+    { kind: 'pause', reason: 'idle', timeMs: 30 * M },
+    { kind: 'running', apps: [app('Code'), app('Music')], timeMs: 35 * M },
+    { kind: 'resume', reason: 'active', timeMs: 40 * M },
+    { kind: 'running', apps: [app('Code')], timeMs: 50 * M },
+    { kind: 'pause', reason: 'quit', timeMs: 60 * M },
+    // Restarted: the old list of open apps is stale until the helper reports again.
+    { kind: 'resume', reason: 'start', timeMs: 70 * M },
+    { kind: 'running', apps: [app('Notes')], timeMs: 75 * M },
+  ];
+  const run = runningSessions(events, 0, 90 * M);
+  const total = (/** @type {string} */ id) =>
+    run.filter((s) => s.identifier === id).reduce((a, s) => a + s.durationMs, 0) / M;
+  assert.equal(total('Code'), 50, 'Code runs while in use, not while idle');
+  assert.equal(total('Music'), 40, 'Music runs unfocused until it quits');
+  assert.equal(total('Notes'), 15);
+  assert.ok(run.every((s) => s.granularity === 'running-session'));
+  assert.equal(runningSessions(events, 0, 90 * M, { excluded: new Set(['Music']) }).length, 3);
+  // A running event never resumes focus (the one at 35 falls inside the idle pause). After the
+  // restart focus reopens the last app in front, as it always has.
+  const focus = focusSessions(events, 0, 90 * M, { granularity: 'foreground-session' });
+  assert.equal(focus.reduce((a, s) => a + s.durationMs, 0) / M, 70);
+
+  /** @param {any} kind @param {number} t @param {string} [id] @param {string} [activity] */
+  const ev = (kind, t, id = 'music', activity = 'A') => ({
+    kind,
+    timeMs: t * M,
+    identifier: id,
+    activity,
+  });
+  const android = runningIntervals(
+    [
+      ev('resume', 0),
+      ev('service-start', 1, 'music', 'Player'),
+      ev('pause', 5),
+      ev('stop', 6),
+      ev('resume', 6, 'chat'),
+      ev('screen-off', 20, ''),
+      ev('screen-on', 30, ''),
+      ev('service-stop', 40, 'music', 'Player'),
+    ],
+    0,
+    60 * M,
+  );
+  const sum = (/** @type {string} */ id) =>
+    android.filter((s) => s.identifier === id).reduce((a, s) => a + s.durationMs, 0) / M;
+  assert.equal(
+    sum('music'),
+    30,
+    'Foreground service keeps an app running, not with the screen off',
+  );
+  assert.equal(sum('chat'), 14, 'Screen-off closes visible apps');
+
+  // combineDay keeps running time out of focus totals.
+  const { combineDay } = await import('../core/combined.js');
+  const day = /** @type {import('../core/days.js').Day} */ (localDays('2026-11-25', 1)[0]);
+  const at = Date.parse(day.start) + 9 * 3600000;
+  const rec = (/** @type {any} */ type, /** @type {string} */ id, /** @type {number} */ mins) =>
+    record(type, 'desktop-app', {
+      identifier: id,
+      displayName: id,
+      startMs: at,
+      endMs: at + mins * M,
+      durationMs: mins * M,
+      granularity: type === 'running' ? 'running-session' : 'foreground-session',
+    });
+  const mac = /** @type {import('../core/sync.js').DeviceDay} */ ({
+    format: 'screentime.md.device-day.v1',
+    device: { id: 'mac-1', name: 'Mac', platform: 'macos', kind: 'computer' },
+    date: day.date,
+    timezone: 'UTC',
+    updatedAt: '',
+    partial: false,
+    records: [
+      rec('sessions', 'Code', 30),
+      rec('running', 'Code', 45),
+      rec('running', 'Music', 120),
+    ],
+  });
+  const c = combineDay(day, localHourSlots([day]), [mac], 'computer');
+  assert.equal(c.combinedMinutes, 30);
+  assert.deepEqual(
+    c.apps.map((a) => a.name),
+    ['Code'],
+  );
+  assert.deepEqual(
+    c.running.map((a) => [a.name, a.minutes]),
+    [
+      ['Music', 120],
+      ['Code', 45],
+    ],
+  );
+  // A device with running time but no focus time this day is still listed, with 0 focus minutes.
+  const quiet = combineDay(
+    day,
+    localHourSlots([day]),
+    [{ ...mac, records: [rec('running', 'Music', 20)] }],
+    'computer',
+  );
+  assert.equal(quiet.devices.length, 1);
+  assert.equal(quiet.combinedMinutes, 0);
+  assert.equal(quiet.running[0]?.minutes, 20);
+  console.log('core: running time ok');
 }

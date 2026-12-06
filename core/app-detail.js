@@ -346,6 +346,7 @@ export function phoneDays(days, phone) {
                 granularity: series.granularity,
                 apps: series,
                 sites: null,
+                running: null,
                 sessions: [],
                 siteSessions: [],
                 updatedAt: '',

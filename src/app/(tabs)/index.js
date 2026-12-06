@@ -1,7 +1,21 @@
 import { useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { Banner, Button, Card, Screen, Stat, Title, color, mono, s } from '../../ui/kit.js';
+import {
+  Banner,
+  Button,
+  Card,
+  Col,
+  Columns,
+  Screen,
+  Segmented,
+  Stat,
+  Title,
+  color,
+  mono,
+  s,
+  useLayout,
+} from '../../ui/kit.js';
 import {
   AreaTrend,
   Breakdown,
@@ -14,11 +28,13 @@ import {
   useAliases,
   useCombined,
   useDays,
+  useDemo,
   usePlaceSettings,
   usePlaces,
   usePrefs,
   useSyncState,
 } from '../../ui/hooks.js';
+import { DemoOffer } from '../../ui/demo.js';
 import {
   HourPlaces,
   PlaceCard,
@@ -48,7 +64,7 @@ import { formatMinutes, hourLabel } from '../../../core/summary.js';
 import { combinedView, deviceView, seriesView } from '../../../core/multi-device.js';
 import { goalStatus } from '../../../core/insights.js';
 import { changePct, overviewInsights, peakHour, shareSlices } from '../../../core/overview.js';
-import { sampleMode } from '../../../client/env.js';
+import { sampleMode, storeShots } from '../../../client/env.js';
 
 export default function TodayScreen() {
   const date = today();
@@ -58,9 +74,13 @@ export default function TodayScreen() {
   const sync = useSyncState();
   const p = usePrefs();
   const names = useAliases();
-  const multi = sampleMode || !!sync.folderId;
+  const demo = useDemo();
+  // Demo data is never mixed with the other devices in the sync folder.
+  const multi = sampleMode || (!!sync.folderId && !demo);
   const combined = useCombined(date, 7, multi);
   const [picked, setPicked] = useState(/** @type {number|null} */ (null));
+  /** Top apps by time in front, or by time open (focused or not). */
+  const [metric, setMetric] = useState(/** @type {'focused'|'running'} */ ('focused'));
   const series = data?.apps.at(-1)?.series ?? [];
   const main = series[0];
   const phoneLabel = ownDevice().name;
@@ -70,7 +90,11 @@ export default function TodayScreen() {
   const viewAt = (back) => {
     const c = days.at(-1 - back);
     return mode === 'phone' || !c
-      ? seriesView(data?.apps.at(-1 - back)?.series[0], data?.websites.at(-1 - back)?.series[0])
+      ? seriesView(
+          data?.apps.at(-1 - back)?.series[0],
+          data?.websites.at(-1 - back)?.series[0],
+          data?.running?.at(-1 - back)?.series[0] ?? null,
+        )
       : mode === 'all'
         ? combinedView(c)
         : deviceView(c, mode);
@@ -131,8 +155,298 @@ export default function TodayScreen() {
   const pickedPlace = picked === null ? null : todayPlaces.find((x) => x.hour === picked);
   const age = exportAgeDays(loaded?.newestExport ?? null, Date.now());
   const waitingForToday = waitingFrom !== null;
+  const { columns } = useLayout();
+  // The cards, laid out below: one column on a phone, a grid on a wide iPad.
+  const totalCard = (
+    <>
+      <Card style={{ gap: 14 }}>
+        <View style={{ gap: 4 }}>
+          <Text style={s.label}>
+            {mode === 'all' ? 'Combined device time' : 'Observed screen time'}
+          </Text>
+          <Text
+            style={[mono, { fontSize: 38, fontWeight: '500', color: color.ink }]}
+            testID="today-total"
+          >
+            {formatMinutes(view.minutes)}
+          </Text>
+          <ChangeBadge
+            pct={changePct(upToNow(view.hours), upToNow(before.hours))}
+            label={`vs yesterday by ${hourLabel(nowHour)}`}
+            testID="today-change"
+          />
+          {goal !== null && view.minutes !== null && (
+            <Text
+              style={[
+                s.small,
+                goalStatus(view.minutes, goal).state !== 'under' && { color: color.warn },
+              ]}
+              testID="today-goal"
+            >
+              {`${goalStatus(view.minutes, goal).pct}% of your ${formatMinutes(goal)} daily goal`}
+            </Text>
+          )}
+        </View>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {view.pickups !== null && <Stat label="Pickups" value={String(view.pickups)} />}
+          {view.notifications !== null && (
+            <Stat label="Notifications" value={String(view.notifications)} />
+          )}
+          <Stat label="Apps used" value={String(view.apps.length)} />
+        </View>
+      </Card>
+    </>
+  );
+  const insightStrip = (
+    <>
+      <InsightStrip insights={insights} testID="today-insights" />
+    </>
+  );
+  const tiles = (
+    <>
+      {view.minutes !== null && (
+        <StatTiles
+          tiles={[
+            {
+              label: 'Peak hour',
+              value: peak ? hourLabel(peak.hour) : '—',
+              detail: peak ? formatMinutes(peak.minutes) : 'No hourly records',
+              icon: 'flame',
+              tint: color.warn,
+              testID: 'tile-peak',
+            },
+            {
+              label: 'Top app',
+              value: topApp ? formatMinutes(topApp.minutes) : '—',
+              detail: topApp?.name ?? 'None yet',
+              icon: 'star',
+              tint: color.accent,
+              testID: 'tile-top-app',
+            },
+            {
+              label: '7-day average',
+              value: formatMinutes(weekAverage),
+              detail: earlier.length
+                ? `${earlier.length} earlier day${earlier.length === 1 ? '' : 's'}`
+                : 'No earlier days',
+              icon: 'trending-up',
+              tint: color.good,
+              testID: 'tile-average',
+            },
+            {
+              label: 'Yesterday',
+              value: formatMinutes(yesterday),
+              detail: yesterday === null ? 'No records' : 'Whole day',
+              icon: 'calendar-outline',
+              tint: color.text2,
+              testID: 'tile-yesterday',
+            },
+          ]}
+        />
+      )}
+    </>
+  );
+  const deviceTotals = (
+    <>
+      {mode === 'all' && (
+        <DeviceTotals view={view} health={healthById(combined.data)} data={combined.data} />
+      )}
+    </>
+  );
+  const hourlyCard = (
+    <>
+      <Card style={{ gap: 10 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+          <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>Hourly trend</Text>
+          <Text style={[s.small, { flexShrink: 1 }]} testID="hour-detail" numberOfLines={1}>
+            {hour
+              ? `${hourLabel(hour.hour)} · ${
+                  showPlaces && pickedPlace ? `${pickedPlace.name} · ` : ''
+                }${
+                  hour.minutes === null
+                    ? 'unknown'
+                    : `${Math.round(hour.minutes)} min · ${hour.apps
+                        .slice(0, 2)
+                        .map((a) => a.name)
+                        .join(', ')}`
+                }`
+              : 'Tap an hour'}
+          </Text>
+        </View>
+        {view.hours.length && view.minutes !== null ? (
+          <AreaTrend hours={view.hours} selected={picked} onSelect={setPicked} />
+        ) : (
+          <Text style={s.small}>No screen-time records today yet.</Text>
+        )}
+        {showPlaces && ps.strip && view.hours.length > 0 && (
+          <>
+            <PlaceStrip
+              hours={view.hours}
+              places={todayPlaces}
+              colors={colors}
+              waitingFrom={waitingFrom}
+              selected={picked}
+              onSelect={setPicked}
+            />
+            <PlaceLegend hours={todayPlaces} colors={colors} />
+          </>
+        )}
+        {showPlaces && pickedPlace && (
+          <HourPlaces place={pickedPlace} minMinutes={ps.rules.minMinutes} />
+        )}
+        <View style={{ flexDirection: 'row', gap: 14 }}>
+          <Legend tone={color.accent} label="Observed" />
+          <Legend tone={color.unknown} label="No records (unknown)" />
+        </View>
+        {!connected && (
+          <PlaceLink
+            label="Add places to this chart"
+            icon
+            onPress={() => router.push('/places')}
+            testID="today-add-places"
+          />
+        )}
+        {!!view.unallocated && (
+          <Text style={s.small}>
+            {view.unallocated} records span more than one hour; they count in the total but not per
+            hour.
+          </Text>
+        )}
+      </Card>
+    </>
+  );
+  const placesBlock = (
+    <>
+      {connected && !!loaded?.error && (
+        <View style={{ gap: 4 }} testID="today-places-error">
+          <Banner tone="warn">{`Places: ${loaded.error}`}</Banner>
+          <PlaceLink label="Fix in Places" onPress={() => router.push('/places')} />
+        </View>
+      )}
+      {connected && !!loaded && !loaded.error && !loaded.days.length && (
+        <View style={{ gap: 4 }} testID="today-places-empty">
+          <Banner tone="warn">
+            No Whereday files in the chosen folder yet. Places show up after Whereday's next export.
+          </Banner>
+          <PlaceLink label="Check the folder" onPress={() => router.push('/places')} />
+        </View>
+      )}
+      {showPlaces && age !== null && age >= 2 && (
+        <View style={{ gap: 4 }} testID="today-places-stale">
+          <Banner tone="warn">
+            {`No new Whereday files since ${shortDay(loaded?.newestExport ?? 0)}. Check that Auto Export is on; iOS can hold exports until Whereday is opened.`}
+          </Banner>
+          <PlaceLink
+            label="Check Auto Export in Whereday"
+            icon
+            onPress={() => void openWhereday()}
+          />
+        </View>
+      )}
+      {showPlaces && (
+        <PlaceCard
+          title="By place"
+          totals={placesToday}
+          colors={colors}
+          testID="today-places"
+          footer={
+            <View>
+              {waitingForToday && (age ?? 0) < 2 && (
+                <Text style={s.small} testID="today-places-waiting">
+                  {`Places for today arrive after Whereday's next export${
+                    loaded?.newestExport
+                      ? ` (the last was ${new Date(loaded.newestExport).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })})`
+                      : ''
+                  }.`}
+                </Text>
+              )}
+              <PlaceLink
+                label={
+                  waitingForToday ? 'Export now in Whereday' : "See today's visits in Whereday"
+                }
+                icon
+                onPress={() => void openWhereday()}
+                testID="today-open-whereday"
+              />
+            </View>
+          }
+        />
+      )}
+      {!connected && !ps.promoDismissed && (
+        <PlacesPromo onDismiss={() => updatePlaceSettings({ promoDismissed: true })} />
+      )}
+    </>
+  );
+  const distribution = (
+    <>
+      {slices.length > 0 && (
+        <Card style={{ gap: 12 }}>
+          <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
+            {mode === 'all' ? 'Distribution, all devices' : 'Distribution'}
+          </Text>
+          <ShareDonut slices={slices} testID="today-distribution" apps />
+        </Card>
+      )}
+    </>
+  );
+  const appsBlock = (
+    <>
+      {/* Running time exists only where a Mac or Android phone recorded it. */}
+      {!!view.running.length && (
+        <View style={{ alignItems: 'flex-start', gap: 6 }}>
+          <Segmented
+            label="Count apps by"
+            value={metric}
+            onChange={setMetric}
+            options={[
+              { value: 'focused', label: 'Focused' },
+              { value: 'running', label: 'Running' },
+            ]}
+          />
+          {metric === 'running' && (
+            <Text style={s.small}>
+              How long each app was open while the device was in use, focused or not. Never added to
+              screen time.
+            </Text>
+          )}
+        </View>
+      )}
+      {metric === 'running' && !!view.running.length ? (
+        <AppList
+          title={mode === 'all' ? 'Running apps, all devices' : 'Running apps'}
+          items={view.running.slice(0, 5)}
+          aliases={names}
+        />
+      ) : (
+        !!view.apps.length && (
+          <AppList
+            title={mode === 'all' ? 'Top apps, all devices' : 'Top apps'}
+            items={view.apps.slice(0, 5)}
+            aliases={names}
+            right={
+              <Button kind="quiet" label="See week" onPress={() => router.navigate('/trends')} />
+            }
+          />
+        )
+      )}
+    </>
+  );
+  const categoriesCard = (
+    <>
+      <CategoryCard
+        title={mode === 'all' ? 'Categories, all devices' : 'Categories'}
+        categories={view.categories}
+        testID="today-categories"
+      />
+    </>
+  );
+  const breakdown = (
+    <>
+      <Breakdown items={view.apps} total={view.minutes} testID="today-breakdown" />
+    </>
+  );
   return (
-    <Screen testID="screen-today">
+    <Screen testID="screen-today" grid>
       <View
         style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}
       >
@@ -143,7 +457,8 @@ export default function TodayScreen() {
           </Text>
         )}
       </View>
-      {sampleMode && <Banner>Sample data — these numbers are fictional.</Banner>}
+      {sampleMode && !storeShots && <Banner>Sample data — these numbers are fictional.</Banner>}
+      <DemoOffer empty={status === 'error' || (ready && view.minutes === null)} />
       {multi && <SyncWarnings data={combined.data} lastError={sync.lastError} />}
       {options.length > 0 && (
         <DeviceSwitcher
@@ -185,229 +500,41 @@ export default function TodayScreen() {
       {status === 'loading' && !data && <ActivityIndicator style={{ marginTop: 40 }} />}
       {ready && (
         <>
-          <Card style={{ gap: 14 }}>
-            <View style={{ gap: 4 }}>
-              <Text style={s.label}>
-                {mode === 'all' ? 'Combined device time' : 'Observed screen time'}
-              </Text>
-              <Text
-                style={[mono, { fontSize: 38, fontWeight: '500', color: color.ink }]}
-                testID="today-total"
-              >
-                {formatMinutes(view.minutes)}
-              </Text>
-              <ChangeBadge
-                pct={changePct(upToNow(view.hours), upToNow(before.hours))}
-                label={`vs yesterday by ${hourLabel(nowHour)}`}
-                testID="today-change"
-              />
-              {goal !== null && view.minutes !== null && (
-                <Text
-                  style={[
-                    s.small,
-                    goalStatus(view.minutes, goal).state !== 'under' && { color: color.warn },
-                  ]}
-                  testID="today-goal"
-                >
-                  {`${goalStatus(view.minutes, goal).pct}% of your ${formatMinutes(goal)} daily goal`}
-                </Text>
-              )}
-            </View>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              {view.pickups !== null && <Stat label="Pickups" value={String(view.pickups)} />}
-              {view.notifications !== null && (
-                <Stat label="Notifications" value={String(view.notifications)} />
-              )}
-              <Stat label="Apps used" value={String(view.apps.length)} />
-            </View>
-          </Card>
-          <InsightStrip insights={insights} testID="today-insights" />
-          {view.minutes !== null && (
-            <StatTiles
-              tiles={[
-                {
-                  label: 'Peak hour',
-                  value: peak ? hourLabel(peak.hour) : '—',
-                  detail: peak ? formatMinutes(peak.minutes) : 'No hourly records',
-                  icon: 'flame',
-                  tint: color.warn,
-                  testID: 'tile-peak',
-                },
-                {
-                  label: 'Top app',
-                  value: topApp ? formatMinutes(topApp.minutes) : '—',
-                  detail: topApp?.name ?? 'None yet',
-                  icon: 'star',
-                  tint: color.accent,
-                  testID: 'tile-top-app',
-                },
-                {
-                  label: '7-day average',
-                  value: formatMinutes(weekAverage),
-                  detail: earlier.length
-                    ? `${earlier.length} earlier day${earlier.length === 1 ? '' : 's'}`
-                    : 'No earlier days',
-                  icon: 'trending-up',
-                  tint: color.good,
-                  testID: 'tile-average',
-                },
-                {
-                  label: 'Yesterday',
-                  value: formatMinutes(yesterday),
-                  detail: yesterday === null ? 'No records' : 'Whole day',
-                  icon: 'calendar-outline',
-                  tint: color.text2,
-                  testID: 'tile-yesterday',
-                },
-              ]}
-            />
+          {columns ? (
+            <>
+              <Columns spans={[5, 7]}>
+                {totalCard}
+                {hourlyCard}
+              </Columns>
+              {insightStrip}
+              {tiles}
+              {placesBlock}
+              <Columns spans={[7, 5]}>
+                <Col>{appsBlock}</Col>
+                <Col>
+                  {deviceTotals}
+                  {distribution}
+                </Col>
+              </Columns>
+              <Columns>
+                {categoriesCard}
+                {breakdown}
+              </Columns>
+            </>
+          ) : (
+            <>
+              {totalCard}
+              {insightStrip}
+              {tiles}
+              {deviceTotals}
+              {hourlyCard}
+              {placesBlock}
+              {distribution}
+              {appsBlock}
+              {categoriesCard}
+              {breakdown}
+            </>
           )}
-          {mode === 'all' && (
-            <DeviceTotals view={view} health={healthById(combined.data)} data={combined.data} />
-          )}
-          <Card style={{ gap: 10 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
-                Hourly trend
-              </Text>
-              <Text style={[s.small, { flexShrink: 1 }]} testID="hour-detail" numberOfLines={1}>
-                {hour
-                  ? `${hourLabel(hour.hour)} · ${
-                      showPlaces && pickedPlace ? `${pickedPlace.name} · ` : ''
-                    }${
-                      hour.minutes === null
-                        ? 'unknown'
-                        : `${Math.round(hour.minutes)} min · ${hour.apps
-                            .slice(0, 2)
-                            .map((a) => a.name)
-                            .join(', ')}`
-                    }`
-                  : 'Tap an hour'}
-              </Text>
-            </View>
-            {view.hours.length && view.minutes !== null ? (
-              <AreaTrend hours={view.hours} selected={picked} onSelect={setPicked} />
-            ) : (
-              <Text style={s.small}>No screen-time records today yet.</Text>
-            )}
-            {showPlaces && ps.strip && view.hours.length > 0 && (
-              <>
-                <PlaceStrip
-                  hours={view.hours}
-                  places={todayPlaces}
-                  colors={colors}
-                  waitingFrom={waitingFrom}
-                  selected={picked}
-                  onSelect={setPicked}
-                />
-                <PlaceLegend hours={todayPlaces} colors={colors} />
-              </>
-            )}
-            {showPlaces && pickedPlace && (
-              <HourPlaces place={pickedPlace} minMinutes={ps.rules.minMinutes} />
-            )}
-            <View style={{ flexDirection: 'row', gap: 14 }}>
-              <Legend tone={color.accent} label="Observed" />
-              <Legend tone={color.unknown} label="No records (unknown)" />
-            </View>
-            {!connected && (
-              <PlaceLink
-                label="Add places to this chart"
-                icon
-                onPress={() => router.push('/places')}
-                testID="today-add-places"
-              />
-            )}
-            {!!view.unallocated && (
-              <Text style={s.small}>
-                {view.unallocated} records span more than one hour; they count in the total but not
-                per hour.
-              </Text>
-            )}
-          </Card>
-          {connected && !!loaded?.error && (
-            <View style={{ gap: 4 }} testID="today-places-error">
-              <Banner tone="warn">{`Places: ${loaded.error}`}</Banner>
-              <PlaceLink label="Fix in Places" onPress={() => router.push('/places')} />
-            </View>
-          )}
-          {connected && !!loaded && !loaded.error && !loaded.days.length && (
-            <View style={{ gap: 4 }} testID="today-places-empty">
-              <Banner tone="warn">
-                No Whereday files in the chosen folder yet. Places show up after Whereday's next
-                export.
-              </Banner>
-              <PlaceLink label="Check the folder" onPress={() => router.push('/places')} />
-            </View>
-          )}
-          {showPlaces && age !== null && age >= 2 && (
-            <View style={{ gap: 4 }} testID="today-places-stale">
-              <Banner tone="warn">
-                {`No new Whereday files since ${shortDay(loaded?.newestExport ?? 0)}. Check that Auto Export is on; iOS can hold exports until Whereday is opened.`}
-              </Banner>
-              <PlaceLink
-                label="Check Auto Export in Whereday"
-                icon
-                onPress={() => void openWhereday()}
-              />
-            </View>
-          )}
-          {showPlaces && (
-            <PlaceCard
-              title="By place"
-              totals={placesToday}
-              colors={colors}
-              testID="today-places"
-              footer={
-                <View>
-                  {waitingForToday && (age ?? 0) < 2 && (
-                    <Text style={s.small} testID="today-places-waiting">
-                      {`Places for today arrive after Whereday's next export${
-                        loaded?.newestExport
-                          ? ` (the last was ${new Date(loaded.newestExport).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })})`
-                          : ''
-                      }.`}
-                    </Text>
-                  )}
-                  <PlaceLink
-                    label={
-                      waitingForToday ? 'Export now in Whereday' : "See today's visits in Whereday"
-                    }
-                    icon
-                    onPress={() => void openWhereday()}
-                    testID="today-open-whereday"
-                  />
-                </View>
-              }
-            />
-          )}
-          {!connected && !ps.promoDismissed && (
-            <PlacesPromo onDismiss={() => updatePlaceSettings({ promoDismissed: true })} />
-          )}
-          {slices.length > 0 && (
-            <Card style={{ gap: 12 }}>
-              <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
-                {mode === 'all' ? 'Distribution, all devices' : 'Distribution'}
-              </Text>
-              <ShareDonut slices={slices} testID="today-distribution" apps />
-            </Card>
-          )}
-          {!!view.apps.length && (
-            <AppList
-              title={mode === 'all' ? 'Top apps, all devices' : 'Top apps'}
-              items={view.apps.slice(0, 5)}
-              aliases={names}
-              right={
-                <Button kind="quiet" label="See week" onPress={() => router.navigate('/trends')} />
-              }
-            />
-          )}
-          <CategoryCard
-            title={mode === 'all' ? 'Categories, all devices' : 'Categories'}
-            categories={view.categories}
-            testID="today-categories"
-          />
-          <Breakdown items={view.apps} total={view.minutes} testID="today-breakdown" />
           {mode === 'phone' && (data?.apps.at(-1)?.otherSeries ?? 0) > 0 && (
             <Text style={s.small}>
               {data?.apps.at(-1)?.otherSeries} other device(s) on this Screen Time account aren't

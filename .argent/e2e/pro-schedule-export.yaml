@@ -28,7 +28,7 @@ steps:
 
   - echo: Back to Pro status, which shows the new time
   - tap: { text: Back }
-  - await: { visible: { text: daily at 6:15 } }
+  - await: { visible: { text: every day at 6:15 } }
   - await: { idle: true }
 
   - echo: Back to Export. Choose the last 7 days with JSON and CSV

@@ -9,11 +9,13 @@ const syncEl = /** @type {HTMLElement} */ (document.getElementById('sync-status'
 /** First-run setup (steps 1–5) and the unlock screen (step 6). `kind`: how this Mac joins the
  * iPhone; `writer`: which device writes the daily note.
  * @typedef {{active:boolean,step:number,kind:'folder'|'cloud'|'solo'|null,writer:'phone'|'mac'|null,restoring:boolean,pairStarted:boolean}} Setup */
-/** @type {{date:string,span:number,filter:string,period:Json,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],archived:Json[],deviceEdit:string|null,deviceConfirm:{id:string,type:'deleteFiles'|'delete'}|null,pairing:{code:string,expiresAt:number}|null,cloudLink:{code:string,expiresAt:number}|null,cloudRecovery:string|null,cloudConfirm:''|'leave'|'destroy',syncPick:''|'cloud',open:Set<string>,recent:Json[],preview:Json[]|null,renaming:string|null,setup:Setup}} */
+/** @type {{date:string,metric:'focused'|'running',span:number,filter:string,period:Json,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],archived:Json[],deviceEdit:string|null,deviceConfirm:{id:string,type:'deleteFiles'|'delete'}|null,pairing:{code:string,expiresAt:number}|null,cloudLink:{code:string,expiresAt:number}|null,cloudRecovery:string|null,cloudConfirm:''|'leave'|'destroy',syncPick:''|'cloud',open:Set<string>,recent:Json[],preview:Json[]|null,renaming:string|null,setup:Setup}} */
 const ui = {
   date: today(),
   span: 1,
   filter: 'all',
+  /** Top apps by time in front ('focused') or time open ('running'). @type {'focused'|'running'} */
+  metric: 'focused',
   period: null,
   state: null,
   overview: null,
@@ -459,9 +461,33 @@ function overviewPage() {
       }
     </section>
     <div class="grid">${listCard(
-      picked ? `Top apps · ${esc(picked.label)}` : 'Top apps, every device',
-      picked ? picked.topApps : o.apps,
-      'No apps recorded.',
+      `${
+        ui.metric === 'running'
+          ? picked
+            ? `Running apps · ${esc(picked.label)}`
+            : 'Running apps, every device'
+          : picked
+            ? `Top apps · ${esc(picked.label)}`
+            : 'Top apps, every device'
+      }<span class="seg" role="radiogroup" aria-label="Count apps by">${[
+        ['focused', 'Focused', 'In front'],
+        ['running', 'Running', 'Open, focused or not, while the device was in use'],
+      ]
+        .map(
+          ([k, label, hint]) =>
+            `<button role="radio" aria-checked="${ui.metric === k}" data-act="metric" data-key="${k}" data-testid="metric-${k}" title="${hint}">${label}</button>`,
+        )
+        .join('')}</span>`,
+      ui.metric === 'running'
+        ? picked
+          ? (picked.topRunning ?? [])
+          : (o.running ?? [])
+        : picked
+          ? picked.topApps
+          : o.apps,
+      ui.metric === 'running'
+        ? 'No running time yet. It is recorded on Macs and Android phones from this version on.'
+        : 'No apps recorded.',
       'top-apps',
       true,
     )}${listCard(
@@ -762,7 +788,7 @@ function cloudControls(s) {
     : '';
   const confirm =
     ui.cloudConfirm === 'leave'
-      ? `<div class="warn small">This Mac stops cloud sync and its files are removed from the cloud. Your other devices keep syncing.<div class="inline"><button class="btn danger" data-act="cloud-leave" data-testid="cloud-leave-confirm">Stop on this Mac</button><button class="btn" data-act="cloud-cancel">Cancel</button></div></div>`
+      ? `<div class="warn small">This Mac stops cloud sync and its files are removed from the cloud. Your other devices keep syncing. The sync key isn’t revoked: anyone who has it can still read new files. To shut them out, delete cloud data and start a new group.<div class="inline"><button class="btn danger" data-act="cloud-leave" data-testid="cloud-leave-confirm">Stop on this Mac</button><button class="btn" data-act="cloud-cancel">Cancel</button></div></div>`
       : ui.cloudConfirm === 'destroy'
         ? `<div class="warn small">Every device's synced files are deleted from screentime.md Cloud and the key stops working everywhere. Data on each device stays.<div class="inline"><button class="btn danger" data-act="cloud-destroy" data-testid="cloud-destroy-confirm">Delete cloud data</button><button class="btn" data-act="cloud-cancel">Cancel</button></div></div>`
         : '';
@@ -1138,7 +1164,7 @@ function setupTracking() {
           )
           .join('')}</span></div>
       <div class="row"><span class="label"><span>Count video and music while idle</span><span class="small">A film in front counts even when you are not touching anything.</span></span>${sw('Count video and music while idle', t.countMedia, 'count-media', 'data-testid="setup-media"')}</div>
-      <div class="row"><span class="label"><span>Start at login</span><span class="small">So the day is counted from the moment you sit down.</span></span>${sw('Start at login', t.startAtLogin, 'login', 'data-testid="setup-login"')}</div>
+      <div class="row"><span class="label"><span>Start at login</span><span class="small">So the day is counted from the moment you sit down.</span>${loginApproval(t)}</span>${sw('Start at login', t.startAtLogin, 'login', 'data-testid="setup-login"')}</div>
       <div class="row"><span class="label"><span>Never count these apps</span><span class="small">Their time is left out completely.</span></span>
         <select data-change="exclude-app" aria-label="Add app" data-testid="setup-exclude-app"><option value="">Add app…</option>${recent.map((/** @type {Json} */ a) => `<option value="${esc(a.identifier)}">${esc(a.name)}</option>`).join('')}</select></div>
       ${
@@ -1295,15 +1321,48 @@ function setupNotes() {
   ${setupFooter(5)}`;
 }
 
+/** Under "Start at login": macOS waits for the user's OK in System Settings.
+ * @param {Json} t tracking state */
+function loginApproval(t) {
+  return t.startAtLogin && t.loginItem === 'requires-approval'
+    ? '<span class="small" style="color:var(--warn-ink)" data-testid="login-approval">macOS needs your OK: turn screentime.md on in System Settings › General › Login Items.</span>'
+    : '';
+}
+
+/** "7 days", "1 month": a free trial's length from the App Store (core/plans.js TrialLength).
+ * @param {{count:number,unit:string}} t */
+const trialSpan = (t) => `${t.count} ${t.unit}${t.count === 1 ? '' : 's'}`;
+
+/** Prices from the App Store, and whether buying is possible yet: never before every price has
+ * loaded, so no button offers a purchase without saying what it costs.
+ * @param {Json} p the purchases view (main/purchases.js `view`) */
+function storePlans(p) {
+  const price = (/** @type {string} */ plan) =>
+    /** @type {string} */ (p.products[p.ids[plan]]?.price ?? '');
+  const trial = (/** @type {string} */ plan) =>
+    /** @type {{count:number,unit:string}|null} */ (p.products[p.ids[plan]]?.trial ?? null);
+  const ready = !!p.available && !!p.loaded;
+  /** While prices load, or a Retry when they failed. @param {string} testid */
+  const status = (testid) =>
+    !p.available || p.loaded
+      ? ''
+      : p.loading
+        ? `<p class="small muted" data-testid="${testid}-loading">Loading prices from the App Store…</p>`
+        : `<div class="warn small" data-testid="${testid}-prices-failed">Prices didn't load, so buying is off for now.${p.error ? ` ${esc(p.error)}` : ''} <button class="link" data-act="load-products" data-testid="${testid}-retry">Retry</button></div>`;
+  return { price, trial, ready, status };
+}
+
 /** Step 6, and the gate after setup: the app stays behind this until Pro. Restore comes first,
  * since most people arrive from the iPhone (Universal Purchase: the same products). */
 function unlockPage() {
   const s = ui.state;
   const p = s.purchases;
-  const price = (/** @type {string} */ plan) => p.products[p.ids[plan]]?.price ?? '';
+  const { price, trial, ready, status: priceStatus } = storePlans(p);
   const yearly = price('yearly');
+  const yearlyTrial = trial('yearly');
   const lifetime = price('lifetime');
   const off = p.available ? '' : 'disabled';
+  const buyOff = ready ? '' : 'disabled';
   const points = [
     'Same Apple ID, no second purchase',
     'Browser extension included',
@@ -1315,15 +1374,16 @@ function unlockPage() {
       <h1>One subscription, your iPhone and this Mac</h1>
       <p class="setup-lead big">This Mac tracks the app in front and joins your phone in Today, Trends and your daily notes. Subscribed on your iPhone already? Restore and you're in.</p>
       <ul class="setup-points">${points.map((x) => `<li>${check}<span>${x}</span></li>`).join('')}</ul>
-      <p class="small muted" data-testid="unlock-tracking">Tracking keeps running in the menu bar, so no time is lost while you decide.</p>
+      <p class="small muted" data-testid="unlock-tracking">Tracking keeps running ${s.tracking.menuBar ? 'in the menu bar' : 'with screentime.md in the Dock'}, so no time is lost while you decide.</p>
     </div>
     <div class="card unlock-card">
       <button class="btn accent big" data-act="restore" data-testid="unlock-restore" ${off}>Restore purchase</button>
       <div class="unlock-or"><span></span><span class="small muted">or start here</span><span></span></div>
-      <button class="plan primary" data-act="buy" data-plan="yearly" data-testid="unlock-yearly" ${off}><span>Yearly · ${s.trialDays} days free</span><span class="small">${yearly ? `then ${esc(yearly)} a year` : 'then billed yearly'}</span></button>
-      <button class="plan" data-act="buy" data-plan="lifetime" data-testid="unlock-lifetime" ${off}><span>Lifetime</span><span class="small">${lifetime ? `${esc(lifetime)} once` : 'Pay once'}</span></button>
+      <button class="plan primary" data-act="buy" data-plan="yearly" data-testid="unlock-yearly" ${buyOff}><span>${yearlyTrial ? `Yearly · ${trialSpan(yearlyTrial)} free` : 'Yearly'}</span><span class="plan-price" data-testid="unlock-yearly-price">${yearly ? `${yearlyTrial ? 'then ' : ''}${esc(yearly)} a year` : p.loading ? 'Loading price…' : 'Price not loaded'}</span></button>
+      <button class="plan" data-act="buy" data-plan="lifetime" data-testid="unlock-lifetime" ${buyOff}><span>Lifetime</span><span class="plan-price">${lifetime ? `${esc(lifetime)} once` : p.loading ? 'Loading price…' : 'Price not loaded'}</span></button>
       ${p.available ? '' : '<p class="small muted center" data-testid="unlock-unavailable">Purchases work in the Mac App Store version of screentime.md.</p>'}
-      ${p.error ? `<div class="warn small" data-testid="unlock-error">${esc(p.error)}</div>` : ''}
+      ${priceStatus('unlock')}
+      ${p.error && (p.loaded || !p.available) ? `<div class="warn small" data-testid="unlock-error">${esc(p.error)}</div>` : ''}
       <p class="tiny center">Renews automatically; cancel anytime in App Store › Account › Subscriptions.</p>
       <div class="unlock-legal"><button class="link" data-act="legal" data-which="terms" data-testid="unlock-terms">Terms</button><button class="link" data-act="legal" data-which="privacy" data-testid="unlock-privacy">Privacy</button></div>
     </div>
@@ -1520,6 +1580,9 @@ document.addEventListener('click', (event) => {
   switch (d.act) {
     case 'goto-sync':
       return showSync();
+    case 'metric':
+      ui.metric = d.key === 'running' ? 'running' : 'focused';
+      return render();
     case 'filter':
       ui.filter = d.key ?? 'all';
       return ui.span > 1 ? void refresh() : render();
@@ -1681,12 +1744,16 @@ document.addEventListener('click', (event) => {
       return void act({ type: 'countMedia', on: !s.tracking.countMedia });
     case 'login':
       return void act({ type: 'startAtLogin', on: !s.tracking.startAtLogin });
+    case 'menu-bar':
+      return void act({ type: 'menuBar', on: !s.tracking.menuBar });
     case 'include-app':
       return void act({ type: 'includeApp', identifier: d.id });
     case 'buy':
       return void run(api.buy(d.plan));
     case 'restore':
       return void run(api.restore(), 'Checking the App Store…');
+    case 'load-products':
+      return void run(api.loadProducts());
     case 'setup-next':
       return goStep(ui.setup.step + 1);
     case 'setup-back':
@@ -1723,6 +1790,8 @@ document.addEventListener('click', (event) => {
       return void finishSetup().catch((/** @type {unknown} */ e) => run(Promise.reject(e)));
     case 'legal':
       return void run(api.openLegal(d.which));
+    case 'manage-subscription':
+      return void run(api.openExternal('https://apps.apple.com/account/subscriptions'));
   }
 });
 
@@ -1741,6 +1810,18 @@ document.addEventListener(
   true,
 );
 
+// Scrolling the page over a focused number field would change its value (the browser default);
+// let the scroll move the page and keep the value.
+document.addEventListener(
+  'wheel',
+  (event) => {
+    const el = /** @type {HTMLElement} */ (event.target);
+    if (el instanceof HTMLInputElement && el.type === 'number' && el === document.activeElement)
+      el.blur();
+  },
+  { passive: true },
+);
+
 document.addEventListener('change', (event) => {
   const el = /** @type {HTMLInputElement|HTMLSelectElement} */ (event.target);
   const kind = el.dataset?.change;
@@ -1749,6 +1830,13 @@ document.addEventListener('change', (event) => {
   if (kind === 'subfolder') return void act({ type: 'exportSubfolder', name: el.value });
   if (kind === 'weekday')
     return void act({ type: 'schedule', patch: { weekday: Number(el.value) } });
+  if (kind === 'sched-num')
+    return void act({
+      type: 'schedule',
+      patch: { [el.dataset.key ?? '']: el.value === '' ? null : Number(el.value) },
+    });
+  if (kind === 'sched-text' && el.value)
+    return void act({ type: 'schedule', patch: { [el.dataset.key ?? '']: el.value } });
   if (kind === 'time') {
     const [h = 0, m = 0] = el.value.split(':').map(Number);
     return void act({ type: 'schedule', patch: { minuteOfDay: h * 60 + m } });

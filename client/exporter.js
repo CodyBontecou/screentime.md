@@ -16,6 +16,7 @@ import { prefs } from './prefs.js';
 import { loadCombined } from './combined.js';
 import { aliasRecords } from '../core/multi-device.js';
 import { notePlaces } from './places.js';
+import { assertNoDemo } from '../core/demo.js';
 import { combinedCsv, combinedJson, combinedMarkdown } from '../core/combined.js';
 
 /** @typedef {import('./store.js').HistoryEntry} HistoryEntry */
@@ -45,6 +46,7 @@ export async function buildNotes(dates, s) {
   if (!first || !final) return [];
   const end = new Date(Math.min(Date.parse(final.end), Date.now())).toISOString();
   const raw = await readRange(first.start, end, s.include.websites);
+  assertNoDemo([...raw.apps, ...raw.websites], 'exported');
   const read = { ...raw, apps: aliasRecords(raw.apps, aliases()) };
   const own = whoAmI([...raw.apps, ...raw.websites]).name;
   const slots = localHourSlots(days);
@@ -138,9 +140,10 @@ function consecutive(dates) {
 }
 
 /** Export the given dates with the current settings. Throws ProRequiredError before reading
- * anything when the request needs Pro. Records one history entry either way.
+ * anything when the request needs Pro. Records one history entry either way, unless
+ * `recordFailure` is false and it fails (the caller retries the days and records those).
  * @param {string[]} dates @param {HistoryEntry['kind']} kind
- * @param {{destination?:import('../core/settings.js').Settings['destination']}} [options]
+ * @param {{destination?:import('../core/settings.js').Settings['destination'],recordFailure?:boolean}} [options]
  *   destination: write this run somewhere else without changing the setting (onboarding's first
  *   note, while an endpoint has no URL yet).
  * @returns {Promise<HistoryEntry>} */
@@ -229,7 +232,7 @@ export async function runExport(dates, kind, options = {}) {
   } catch (error) {
     entry.status = 'failed';
     entry.message = error instanceof Error ? error.message : 'The export failed.';
-    addHistory(entry);
+    if (options.recordFailure !== false) addHistory(entry);
     throw error;
   }
   addHistory(entry);

@@ -2,8 +2,9 @@ import { Platform } from 'react-native';
 import { requireOptionalNativeModule } from 'expo';
 import { record } from '../core/record.js';
 import { usageSessions } from '../core/usage-sessions.js';
+import { runningIntervals } from '../core/running-sessions.js';
 import { sampleRecords } from '../core/sample.js';
-import { sampleMode, sampleTwoPhones } from './env.js';
+import { sampleMode, sampleTwoPhones, storeShots } from './env.js';
 
 /** @typedef {{status:()=>Promise<string>,authorize:()=>Promise<string>,readEvents?:(start:number,end:number)=>Promise<{events:import('../core/usage-sessions.js').UsageEvent[],observedEndMs:number,names?:Record<string,string>}>,setWidget?:(props:Record<string,string>)=>Promise<boolean>,read:(start:number,end:number,type:string,offset:number,limit:number)=>Promise<{records:unknown[],nextOffset:number|null,warnings:string[]}>}} ScreenTimeModule */
 const native = /** @type {ScreenTimeModule|null} */ (
@@ -11,18 +12,21 @@ const native = /** @type {ScreenTimeModule|null} */ (
 );
 
 /** Record types this platform can read. iOS: hourly aggregates for apps and websites.
- * Android: daily app aggregates plus sessions rebuilt from activity events.
+ * Android: daily app aggregates plus sessions rebuilt from activity events, and running time
+ * (visible or with a foreground service) from the same events.
  * @returns {import('../core/record.js').UsageType[]} */
 export function supportedTypes() {
   if (sampleMode) return ['applications', 'websites'];
   if (!native) return [];
-  return Platform.OS === 'ios' ? ['applications', 'websites'] : ['applications', 'sessions'];
+  return Platform.OS === 'ios'
+    ? ['applications', 'websites']
+    : ['applications', 'sessions', 'running'];
 }
 
 /** Why this phone can't read its own usage, in the platform's words. */
 export function noAccessMessage() {
   return Platform.OS === 'ios'
-    ? "This iPhone can't share its Screen Time data with apps. iOS allows that only in the EU, on iOS 26.4 or later."
+    ? "This iPhone can't share its Screen Time data with apps. iOS allows that only in the EU."
     : 'Turn on Usage Access for screentime.md in Settings to read this phone.';
 }
 
@@ -93,6 +97,26 @@ export async function usagePage(query, token) {
       ],
     };
   }
+  if (query.type === 'running') {
+    if (!module.readEvents) throw new Error('Running time is Android only.');
+    const result = await module.readEvents(start, end);
+    const intervals = runningIntervals(result.events, start, Math.min(end, result.observedEndMs));
+    return {
+      records: intervals.slice(offset, offset + query.limit).map((interval) => {
+        const displayName = result.names?.[interval.identifier];
+        return record(
+          'running',
+          'native-usage',
+          displayName ? { ...interval, displayName } : interval,
+        );
+      }),
+      nextCursor: offset + query.limit < intervals.length ? String(offset + query.limit) : null,
+      capture: 'native-usage-running',
+      warnings: [
+        'Running time: an app counts while the screen is on and it is visible or runs a foreground service (music, navigation, calls). It is never added to screen time.',
+      ],
+    };
+  }
   const result = await module.read(start, end, query.type, offset, query.limit);
   return {
     records: result.records.map((r) => record(query.type, 'native-usage', r)),
@@ -114,6 +138,9 @@ export async function readAll(type, start, end, maxRecords = 100000) {
     return {
       records: sampleRecords(type, Date.parse(start), Date.parse(end), Date.now(), {
         twoPhones: sampleTwoPhones,
+        store: storeShots,
+        android: Platform.OS === 'android',
+        tablet: Platform.OS === 'ios' && Platform.isPad,
       }),
       warnings: ['Sample data: these records are fictional.'],
     };
@@ -127,6 +154,10 @@ export async function readAll(type, start, end, maxRecords = 100000) {
   }
   return { records, warnings: [...warnings] };
 }
+
+/** This phone's name in store screenshots (EXPO_PUBLIC_STORE_SHOTS). */
+export const storePhoneName =
+  Platform.OS === 'android' ? 'Pixel' : Platform.OS === 'ios' && Platform.isPad ? 'iPad' : 'iPhone';
 
 /** The record type that carries per-app time with hourly detail on this platform. */
 export function appsType() {
@@ -155,9 +186,14 @@ async function readRangeNow(start, end, websites) {
     websites && supportedTypes().includes('websites')
       ? await readAll('websites', start, end)
       : { records: [], warnings: [] };
+  // Running time must never stop a read of screen time: without it the phone shows focus only.
+  const running = supportedTypes().includes('running')
+    ? await readAll('running', start, end).catch(() => ({ records: [], warnings: [] }))
+    : { records: [], warnings: [] };
   return {
     apps: apps.records,
     websites: web.records,
+    running: running.records,
     warnings: [...new Set([...apps.warnings, ...web.warnings])],
   };
 }

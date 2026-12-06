@@ -19,3 +19,5 @@ npm-debug.*
 /modules/*/android/build/
 website/.wrangler/
 cloud/.wrangler/
+# EXPO_PUBLIC_* values in .env files are baked into the bundle; keep them local.
+.env*

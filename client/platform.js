@@ -32,10 +32,19 @@ export const copy = {
     : 'Format JSON, data Visits, saved to a folder in Files',
   /** Where the endpoint token lives. */
   secretStore: android ? 'Android Keystore' : 'Keychain',
+  /** Android blocks cleartext HTTP (target SDK 36); iOS allows it on the local network. */
+  localHttp: !android,
+  endpointRule: android
+    ? 'Use an https URL. Android allows only https, also on a local network.'
+    : 'Use an https URL (http works only on a local network).',
   store: android ? 'Google Play' : 'the App Store',
   storeTitle: android ? 'Google Play' : 'The App Store',
   /** The store account purchases belong to. */
   storeAccount: android ? 'Google account' : 'Apple ID',
+  /** The paywall's Terms link: Apple's standard EULA on the App Store, our own terms on Play. */
+  termsUrl: android
+    ? 'https://screentime.md/terms'
+    : 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/',
   manageSubscriptions: android
     ? 'Google Play › Payments & subscriptions › Subscriptions'
     : 'Settings › Apple ID › Subscriptions',

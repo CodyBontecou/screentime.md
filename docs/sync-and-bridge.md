@@ -68,7 +68,9 @@ Records use the same envelope as `core/record.js`, so `core/summary.js` and
 | ----------------------------------- | -------------------------- | --------------------- | ---------------------------------------------- |
 | iPhone (Screen Time)                | `applications`, `websites` | `native-usage`        | `hourly-aggregate`                             |
 | Android                             | `applications`, `sessions` | `native-usage`        | `system-daily-aggregate`, `foreground-session` |
+| Android                             | `running`                  | `native-usage`        | `running-session`                              |
 | Desktop app                         | `sessions`                 | `desktop-app`         | `foreground-session`                           |
+| Desktop app                         | `running`                  | `desktop-app`         | `running-session`                              |
 | Browser extension (via desktop app) | `websites`                 | `extension:<browser>` | `tab-session`                                  |
 
 Phones: iPhone Screen Time can include other devices on the same account (iPad, Macs), each
@@ -76,7 +78,14 @@ with its own `native.deviceName`. The phone must set `native.ownDevice: true` on
 itself, so readers can tell its own series apart when names differ (e.g. "Cody's iPhone" vs
 the name chosen in screentime.md). Other devices' series are listed separately, never dropped.
 
-Exact sessions (`foreground-session`, `tab-session`) may be split at hour boundaries for
+Running time (`running`, `core/running-sessions.js`) is how long each app was open while the
+device was in use, focused or not: on a Mac every app with a Dock icon, while the Mac is not
+idle, locked, asleep or paused; on Android an app that is visible or runs a foreground service
+(music, navigation, calls) while the screen is on. Apps overlap freely. It is never focus time:
+readers keep it out of every screen-time total and show it only as running time. Readers from
+before running time drop these records as an unknown type.
+
+Exact sessions (`foreground-session`, `tab-session`, `running-session`) may be split at hour boundaries for
 hourly views, because their timing is known. Aggregates are never split.
 
 ## Combining devices

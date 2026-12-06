@@ -32,7 +32,7 @@ steps:
       text: Read the privacy policy
   - await:
       visible:
-        text: No account, no server
+        text: On your devices by default
       timeout: 5000
   - await: { idle: true }
   - tool: chromium-tabs

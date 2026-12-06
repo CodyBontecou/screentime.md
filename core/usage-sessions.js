@@ -1,5 +1,5 @@
 import { sorted } from './collections.js';
-/** @typedef {{kind:'resume'|'pause'|'stop'|'screen-off'|'shutdown'|'startup'|'unlock',timeMs:number,identifier:string,activity:string}} UsageEvent */
+/** @typedef {{kind:'resume'|'pause'|'stop'|'screen-off'|'screen-on'|'shutdown'|'startup'|'unlock'|'service-start'|'service-stop',timeMs:number,identifier:string,activity:string}} UsageEvent */
 /** @typedef {{identifier:string,startMs:number,endMs:number,durationMs:number,observedStartMs:number,startClipped:boolean,endReason:string,granularity:'foreground-session',pickups?:number}} UsageSession */
 /** Reconstruct package intervals from activity events, retaining overlapping apps.
  * The caller supplies a lookback and an end no later than observation time.

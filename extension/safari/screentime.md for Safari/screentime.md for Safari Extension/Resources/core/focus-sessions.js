@@ -1,6 +1,7 @@
 import { sorted } from './collections.js';
 
-/** @typedef {{kind:'focus',timeMs:number,identifier:string,name:string}|{kind:'pause'|'resume',timeMs:number,reason:string}} FocusEvent */
+/** `running` lists every app open at that moment (core/running-sessions.js); focus ignores it.
+ * @typedef {{kind:'focus',timeMs:number,identifier:string,name:string}|{kind:'pause'|'resume',timeMs:number,reason:string}|{kind:'running',timeMs:number,apps:{identifier:string,name:string}[]}} FocusEvent */
 /** @typedef {{identifier:string,name:string,startMs:number,endMs:number,durationMs:number,endReason:string,granularity:string}} FocusSession */
 
 /** Screens that are in front when nobody is using the computer: the lock screen / login window
@@ -69,7 +70,7 @@ export function focusSessions(events, start, end, options) {
     } else if (event.kind === 'pause') {
       paused = true;
       close(event.timeMs, event.reason || 'pause');
-    } else {
+    } else if (event.kind === 'resume') {
       paused = false;
       if (!open && last) open = { ...last, startMs: event.timeMs };
     }

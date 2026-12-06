@@ -4,7 +4,14 @@ import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Screen, color, s } from '../ui/kit.js';
 import { useHistory, usePro, useSettings } from '../ui/hooks.js';
-import { BuyFooter, PlanList, TrialTimeline, notesPlace, usePlans } from '../ui/plans.js';
+import {
+  BuyFooter,
+  PaywallSplit,
+  PlanList,
+  TrialTimeline,
+  notesPlace,
+  usePlans,
+} from '../ui/plans.js';
 import { rangeLabel } from '../ui/time.js';
 import { lastPro } from '../../client/store.js';
 import { lapseReason } from '../../core/plans.js';
@@ -40,52 +47,62 @@ export default function LapsedScreen() {
     ? `Subscribe to pick up where you left off. Missed days catch up, up to 7 ${st.schedule.repeat === 'weekly' ? 'weeks' : 'days'} back.`
     : 'Subscribe to pick up where you left off.';
   return (
-    <Screen testID="screen-lapsed" edges={['top', 'bottom']}>
-      <View
-        style={{
-          width: 56,
-          height: 56,
-          borderRadius: 28,
-          marginTop: 24,
-          backgroundColor: color.warnSoft,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Ionicons name="hourglass-outline" size={26} color={color.warn} />
-      </View>
-      <View style={{ gap: 6 }}>
-        <Text
-          style={{ fontSize: 28, lineHeight: 32, fontWeight: '700', color: color.ink }}
-          accessibilityRole="header"
-          testID="lapsed-heading"
-        >
-          {heading}
-        </Text>
-        <Text style={s.body}>
-          {last ? `The last note was ${rangeLabel([last])}. ` : ''}
-          {kept}
-        </Text>
-      </View>
-      <View
-        style={{
-          flexDirection: 'row',
-          gap: 10,
-          alignItems: 'flex-start',
-          backgroundColor: color.accentSoft,
-          borderRadius: 14,
-          paddingVertical: 12,
-          paddingHorizontal: 14,
-        }}
-      >
-        <Ionicons name="refresh-outline" size={16} color={color.accentInk} />
-        <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, color: color.accentInk }}>
-          {resume}
-        </Text>
-      </View>
-      <PlanList offers={plans.offers} plan={plans.plan} onPick={plans.setPlan} />
-      {!!plans.offer?.trial && <TrialTimeline />}
-      <BuyFooter plans={plans} />
+    <Screen testID="screen-lapsed" edges={['top', 'bottom']} grid inTabs={false}>
+      <PaywallSplit
+        pitch={
+          <>
+            <View
+              style={{
+                width: 56,
+                height: 56,
+                borderRadius: 28,
+                marginTop: 24,
+                backgroundColor: color.warnSoft,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Ionicons name="hourglass-outline" size={26} color={color.warn} />
+            </View>
+            <View style={{ gap: 6 }}>
+              <Text
+                style={{ fontSize: 28, lineHeight: 32, fontWeight: '700', color: color.ink }}
+                accessibilityRole="header"
+                testID="lapsed-heading"
+              >
+                {heading}
+              </Text>
+              <Text style={s.body}>
+                {last ? `The last note was ${rangeLabel([last])}. ` : ''}
+                {kept}
+              </Text>
+            </View>
+            <View
+              style={{
+                flexDirection: 'row',
+                gap: 10,
+                alignItems: 'flex-start',
+                backgroundColor: color.accentSoft,
+                borderRadius: 14,
+                paddingVertical: 12,
+                paddingHorizontal: 14,
+              }}
+            >
+              <Ionicons name="refresh-outline" size={16} color={color.accentInk} />
+              <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, color: color.accentInk }}>
+                {resume}
+              </Text>
+            </View>
+          </>
+        }
+        plans={
+          <>
+            <PlanList offers={plans.offers} plan={plans.plan} onPick={plans.setPlan} />
+            {!!plans.offer?.trial && <TrialTimeline offer={plans.offer} />}
+            <BuyFooter plans={plans} />
+          </>
+        }
+      />
     </Screen>
   );
 }

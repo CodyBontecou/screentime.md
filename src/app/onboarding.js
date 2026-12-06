@@ -29,13 +29,15 @@ import { setScheduleEnabled, syncBackgroundTask } from '../../client/background.
 import { chooseSyncFolder, syncIfDue, syncState } from '../../client/sync.js';
 import { prefs, updatePrefs } from '../../client/prefs.js';
 import { sampleMode } from '../../client/env.js';
+import { startDemo } from '../../client/demo.js';
 import { dateTitle } from '../../core/format.js';
 import { formatMinutes, hourLabel } from '../../core/summary.js';
 import { nextOccurrence } from '../../core/schedule.js';
-import { proActive, trialDays } from '../../core/plans.js';
+import { proActive, trialLengthDays } from '../../core/plans.js';
 import { clock, whenLabel } from '../ui/time.js';
 import {
   BuyFooter,
+  PaywallSplit,
   PlanList,
   ProPoints,
   TrialTimeline,
@@ -80,7 +82,12 @@ export default function Onboarding() {
       </Screen>
     );
   return (
-    <Screen testID={`onboarding-${step}`} edges={['top', 'bottom']}>
+    <Screen
+      testID={`onboarding-${step}`}
+      edges={['top', 'bottom']}
+      grid={step === 7}
+      inTabs={false}
+    >
       {step > 1 && !only && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <Pressable
@@ -354,6 +361,11 @@ function Access({ onNext, only, status, onStatus }) {
     }
   };
   const granted = state?.status === 'authorized';
+  // This phone can't provide data: show fictional demo data (client/demo.js) in the app, before
+  // the paywall. Setup is unchanged; Exit demo comes back to it.
+  const demo = async () => {
+    if (await startDemo()) router.replace('/');
+  };
   // Android grants Usage Access in Settings, outside the app: check again on the way back.
   const waiting = state?.status === 'settings-opened';
   useEffect(() => {
@@ -398,6 +410,9 @@ function Access({ onNext, only, status, onStatus }) {
           </Text>
         </Card>
       </View>
+      <Text style={s.small} testID="usage-disclosure">
+        {`Your ${Platform.OS === 'android' ? 'app usage' : 'Screen Time'} data is used only to build your notes. It stays on this phone unless you turn on screentime.md Cloud, which is end-to-end encrypted.`}
+      </Text>
       {state && <Banner tone={granted ? 'good' : 'warn'}>{state.message}</Banner>}
       <View style={{ gap: 6 }}>
         {granted || state?.status === 'limited' || state?.status === 'unavailable' ? (
@@ -418,6 +433,14 @@ function Access({ onNext, only, status, onStatus }) {
             onPress={() => void ask(state?.status === 'settings-opened')}
             disabled={busy}
             testID="onboarding-allow"
+          />
+        )}
+        {!granted && !!state && !sampleMode && (
+          <Button
+            kind="outline"
+            label="See it with demo data"
+            onPress={() => void demo()}
+            testID="onboarding-demo"
           />
         )}
         {!granted && (
@@ -864,50 +887,58 @@ function Paywall({ note, onPro }) {
       : `Yesterday's screen time lands in ${notesPlace(st)} at ${at}. No tapping.`;
   return (
     <View style={{ gap: 18 }}>
-      <View style={{ gap: 6 }}>
-        <Text style={{ fontSize: 13, fontWeight: '600', color: color.accentInk }}>
-          screentime.md Pro
-        </Text>
-        <Heading body={body}>A note like that, every morning</Heading>
-      </View>
-      {note && (
-        <Card style={{ gap: 10, paddingVertical: 12, paddingHorizontal: 14 }} padded={false}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Ionicons name="checkmark" size={16} color={color.good} />
-            <Text style={{ flex: 1, fontSize: 13, fontWeight: '600', color: color.goodInk }}>
-              Your first note is saved
-            </Text>
-            {note.sample && <Badge tone="warn">Sample</Badge>}
-          </View>
-          <Text style={[mono, { fontSize: 12, color: color.text2 }]}>{note.path}</Text>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <Mini label="Observed" value={note.minutes} />
-            <Mini label="Pickups" value={note.pickups} />
-            <Mini label="Unknown hours" value={note.unknown} />
-          </View>
-        </Card>
-      )}
-      <ProPoints />
-      {pro ? (
-        <View style={{ gap: 10 }}>
-          <Banner tone="good">{`Pro is active on this ${copy.storeAccount}.`}</Banner>
-          <Button
-            label={busy ? 'Finishing…' : 'Finish setup'}
-            disabled={busy}
-            onPress={() => {
-              setBusy(true);
-              void onPro(null).finally(() => setBusy(false));
-            }}
-            testID="onboarding-finish"
-          />
-        </View>
-      ) : (
-        <>
-          <PlanList offers={plans.offers} plan={plans.plan} onPick={plans.setPlan} />
-          {!!plans.offer?.trial && <TrialTimeline />}
-          <BuyFooter plans={plans} />
-        </>
-      )}
+      <PaywallSplit
+        pitch={
+          <>
+            <View style={{ gap: 6 }}>
+              <Text style={{ fontSize: 13, fontWeight: '600', color: color.accentInk }}>
+                screentime.md Pro
+              </Text>
+              <Heading body={body}>A note like that, every morning</Heading>
+            </View>
+            {note && (
+              <Card style={{ gap: 10, paddingVertical: 12, paddingHorizontal: 14 }} padded={false}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Ionicons name="checkmark" size={16} color={color.good} />
+                  <Text style={{ flex: 1, fontSize: 13, fontWeight: '600', color: color.goodInk }}>
+                    Your first note is saved
+                  </Text>
+                  {note.sample && <Badge tone="warn">Sample</Badge>}
+                </View>
+                <Text style={[mono, { fontSize: 12, color: color.text2 }]}>{note.path}</Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Mini label="Observed" value={note.minutes} />
+                  <Mini label="Pickups" value={note.pickups} />
+                  <Mini label="Unknown hours" value={note.unknown} />
+                </View>
+              </Card>
+            )}
+            <ProPoints />
+          </>
+        }
+        plans={
+          pro ? (
+            <View style={{ gap: 10 }}>
+              <Banner tone="good">{`Pro is active on this ${copy.storeAccount}.`}</Banner>
+              <Button
+                label={busy ? 'Finishing…' : 'Finish setup'}
+                disabled={busy}
+                onPress={() => {
+                  setBusy(true);
+                  void onPro(null).finally(() => setBusy(false));
+                }}
+                testID="onboarding-finish"
+              />
+            </View>
+          ) : (
+            <>
+              <PlanList offers={plans.offers} plan={plans.plan} onPick={plans.setPlan} />
+              {!!plans.offer?.trial && <TrialTimeline offer={plans.offer} />}
+              <BuyFooter plans={plans} />
+            </>
+          )
+        }
+      />
     </View>
   );
 }
@@ -923,7 +954,8 @@ function Started({ offer, warning }) {
   const ent = entitlement();
   const cloud = prefs().cloudChosen;
   const now = Date.now();
-  const trialEnds = ent.trialEndsAt ?? (offer?.trial ? now + trialDays * 86400000 : null);
+  const trialEnds =
+    ent.trialEndsAt ?? (offer?.trial ? now + trialLengthDays(offer.trialLength) * 86400000 : null);
   const inTrial = trialEnds !== null && trialEnds > now;
   const next = nextOccurrence(st.schedule, now);
   const weekly = st.schedule.repeat === 'weekly';

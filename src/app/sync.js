@@ -197,7 +197,7 @@ function CloudSection({ busy, run, onProgress }) {
             <Banner tone="warn">
               <Text>
                 {confirm === 'leave'
-                  ? 'This phone stops cloud sync and its files are removed from the cloud. Your other devices keep syncing.'
+                  ? 'This phone stops cloud sync and its files are removed from the cloud. Your other devices keep syncing. The sync key isn’t revoked: anyone who has it can still read new files. To shut them out, delete cloud data and start a new group.'
                   : 'Every device’s synced files are deleted from screentime.md Cloud and the key stops working everywhere. Data on each device stays.'}
               </Text>
             </Banner>
@@ -262,12 +262,18 @@ export default function SyncScreen() {
     setMessage(null);
     try {
       const r = await work();
-      setMessage({
-        tone: 'good',
-        text: syncState().viewOnly
-          ? `Read your other devices from ${r.folder}. ${copy.noOwnData}`
-          : `Wrote ${r.written} ${r.written === 1 ? 'day' : 'days'} to ${r.folder}.`,
-      });
+      const after = syncState();
+      // Leaving the cloud clears the folder: don't name one that is no longer chosen.
+      setMessage(
+        !after.folderId
+          ? null
+          : {
+              tone: 'good',
+              text: after.viewOnly
+                ? `Read your other devices from ${r.folder}. ${copy.noOwnData}`
+                : `Wrote ${r.written} ${r.written === 1 ? 'day' : 'days'} to ${r.folder}.`,
+            },
+      );
       void syncBackgroundTask().catch(() => {});
     } catch (error) {
       const text = error instanceof Error ? error.message : 'Sync failed.';

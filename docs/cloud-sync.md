@@ -68,9 +68,18 @@ it (`cloud/stores.js`):
   transaction id (`expo-iap` on the phone; on the Mac, the id Electron's StoreKit bridge reported
   when Pro was bought or restored). The server asks the App Store Server API about it: a lifetime
   purchase counts unless refunded, a subscription counts until its newest renewal ends (billing
-  grace included). Production first, then the sandbox (TestFlight, App Review).
+  grace included). Production first, then the sandbox (TestFlight, App Review). Production
+  answers 401 for an app that isn't on the App Store yet; the server then tries the sandbox, logs
+  an error and adds `x-store-warning: apple-production-401` to the response, which fails the
+  deploy smoke test (see below), since after launch it means the key is broken.
 - **Google Play**: the app sends the purchase token and product id; the server asks the Play
   Developer API (`subscriptionsv2` for subscriptions, `products` for lifetime).
+
+Sandbox and test purchases cost nothing: App Store sandbox (TestFlight, App Review, Xcode) and
+Play license testers' purchases (`purchaseType` 0, or `testPurchase` on a subscription). They
+count for 7 days from when they were made (long enough for App Review), and a sandbox lifetime
+purchase ends then too. A test server can lift that with the var `ALLOW_SANDBOX=1`; never set it
+on `sync.screentime.md`.
 
 The server keeps only when that purchase ends (`paid_until`, empty for lifetime) and an HMAC of
 its stable id under `PURCHASE_SECRET` (`purchase`), which caps one purchase at 3 groups at a time
@@ -81,13 +90,25 @@ group covers it. When `paid_until` plus 3 days has passed, uploads and new pairi
 listing, downloading and deleting keep working. A device that gets a 402 sends its current
 purchase (`POST /v1/group/proof`) and carries on (`renewing` in `core/cloud.js`).
 
-Group creation, pairing claims and purchase checks are rate limited per IP (`RATE`, 20 a minute
-for each kind).
+Group creation, pairing offers and claims and purchase checks are rate limited per IP (`RATE`,
+20 a minute for each kind). A group has at most 5 open pairing codes at a time; more get 429 until
+one is used or expires. The storage cap is checked in the same statement that adds the upload to
+the group's totals, so concurrent uploads can't overshoot it.
+
+## Retention
+
+An hourly cron trigger (`scheduled` in `cloud/worker.js`) deletes:
+
+- a sync group whose Pro ended (`paid_until`) more than **30 days** ago, with every blob, file
+  row and pairing of it. Until then a device can renew it with a current purchase. Groups from a
+  lifetime purchase have no end and stay until "Delete cloud data".
+- pairings past their 15 minutes (they are also cleared when a new code is offered).
 
 Removing a device ("Stop on this Mac/phone") deletes its files from the server; the other devices
 drop their copies on their next pass (tombstones). "Delete cloud data" deletes the whole group.
 Neither touches the data on any device. The key itself isn't rotated yet, so a device that once
 had it could still read new files: rotation is a follow-up (start a new group to get the same).
+The confirmation for "Stop on this Mac/phone" says so.
 
 ## Server (`cloud/`)
 
@@ -104,7 +125,7 @@ R2 holds blobs at `<group>/<hid>`.
 | DELETE | `/v1/files/<hid>`         | bearer | → tombstone                                                            |
 | DELETE | `/v1/group`               | bearer | → every blob, row and pairing of the group                             |
 | POST   | `/v1/group/proof`         | bearer | `{proof}` → `{paidUntil}`; renews the group's Pro                      |
-| POST   | `/v1/pairings`            | bearer | `{id, blob}` → 201, expires in 15 minutes                              |
+| POST   | `/v1/pairings`            | bearer | `{id, blob}` → 201, expires in 15 minutes; 429 with 5 open             |
 | POST   | `/v1/pairings/<id>/claim` | none   | → `{blob}` once, then 404                                              |
 
 Bearer: `Authorization: Bearer <group>.<token>`. Versions are a per-group sequence, so a listing
@@ -132,6 +153,20 @@ The Google service account needs the Play Developer API enabled in its Google Cl
 in Play Console › Users and permissions, access to the app with "View financial data, orders and
 cancellation survey responses". Until a store's secrets are set, purchases from it get 503.
 
+After that, `.github/workflows/deploy-cloud.yml` deploys the Worker on every push to main that
+touches `cloud/`, `core/` (the Worker imports `core/plans.js`) or the workflow, and from the
+Actions tab by hand. It runs `npm run check` (with `scripts/verify-cloud.js`), then
+`wrangler deploy`, then checks that `GET /v1/status` answers 200, that `POST /v1/groups`
+without a purchase gets 402, and that one with a bogus App Store transaction id gets 402 (not
+503, missing store keys) without an `x-store-warning` header. Until the app is on the App Store,
+production answers 401, so set the repo variable `CLOUD_ALLOW_APPLE_401=1` to make that a warning;
+remove it at launch. It deploys code only: it leaves the Worker's secrets alone and does not apply
+`schema.sql`, so run a migration by hand (`wrangler d1 execute --remote`) before merging code that
+needs it. Before deploying it checks that the remote D1 tables have every column `schema.sql`
+defines (`scripts/check-cloud-schema.js`) and stops if one is missing. It uses the repo secrets `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID`; the token needs D1 and R2 access besides Workers Scripts and Routes.
+Don't deploy `cloud/` by hand from a branch: main is what runs.
+
 Local runs: `npx wrangler dev --var ALLOW_DEV_PROOF:1` in `cloud/` (apply `schema.sql` with
 `--local` first), then start the desktop app with `--cloud-base=http://127.0.0.1:8797 --dev-pro`
 (the phone: `EXPO_PUBLIC_DEV_PRO=1`). Those send the test proof, which only a server with
@@ -141,7 +176,9 @@ Mac keeps the key in its data folder instead of the Keychain.
 `scripts/verify-cloud.js` runs the real Worker against `node:sqlite` (for D1) and a Map (for R2)
 and checks the whole flow: groups, pairing, push and pull, tamper checks, tombstones, deletion,
 that no device id or date reaches the server, and the purchase checks (against stand-ins for the
-App Store and Play APIs, with keys made for the test): caps, lapse and renewal, rate limits.
+App Store and Play APIs, with keys made for the test): caps, sandbox and test purchases, lapse
+and renewal, rate limits, the pairing cap, the storage cap under concurrent uploads and the
+retention run.
 
 ## Not done yet
 
