@@ -30,9 +30,13 @@ steps:
   - echo: 'Pick Cloud: expect Start cloud sync without leaving the page'
   - tap:
       id: sync-method-cloud
+  - scroll-to:
+      target: { id: cloud-start }
   - await:
       visible: { id: cloud-start }
   - echo: "Open Manage devices: expect the sample iPhone's Archive button"
+  - scroll-to:
+      target: { text: Manage devices }
   - tap:
       text: Manage devices
   # Raw wait: the button can sit below the fold, where the runner tree drops it.

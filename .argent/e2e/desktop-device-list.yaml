@@ -20,6 +20,8 @@ steps:
       devices
   - tap:
       id: sync-status
+  - scroll-to:
+      target: { text: Manage devices }
   - tap:
       text: Manage devices
   - tool: await-ui-element
@@ -84,6 +86,8 @@ steps:
       target: { id: device-delete-sample-macbook-0001 }
   - tap:
       id: device-delete-sample-macbook-0001
+  - scroll-to:
+      target: { id: device-delete-confirm }
   - await:
       visible: { id: device-delete-confirm }
   - tap:
