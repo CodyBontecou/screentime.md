@@ -23,9 +23,9 @@ steps:
           - --dev-pro
           - --icloud-root=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-qa/icloud-empty
           - --pick-folder=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-qa/icloud-empty
-  - await: { visible: { id: nav-devices }, timeout: 15000 }
+  - await: { visible: { id: sync-status }, timeout: 15000 }
   - await: { idle: true }
-  - tap: { id: nav-devices }
+  - tap: { id: sync-status }
   - await: { visible: { id: use-icloud }, timeout: 10000 }
   - await: { idle: true }
   - tap: { id: use-icloud }

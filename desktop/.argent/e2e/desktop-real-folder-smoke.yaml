@@ -21,12 +21,12 @@ steps:
           - --data-dir=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-real/data
           - --dev-pro
           - --notify-log=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-real/notify.log
-  - await: { visible: { id: nav-devices }, timeout: 20000 }
+  - await: { visible: { id: sync-status }, timeout: 20000 }
   - await: { idle: true }
-  - tap: { id: nav-devices }
-  - await: { visible: { id: phone-status }, timeout: 10000 }
+  - tap: { id: sync-status }
+  - await: { visible: { id: flow-device }, timeout: 10000 }
   - await: { idle: true }
   - assert:
       { text: { in: { id: sync-folder-path }, contains: 'iCloud Drive › screentime.md sync' } }
-  - tap: { id: nav-overview }
+  - scroll-to: { target: { id: period-picker }, direction: up }
   - await: { visible: { id: sync-health }, timeout: 10000 }
