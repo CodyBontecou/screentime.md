@@ -12,6 +12,7 @@ const tasks = [
   ['node', ['scripts/verify-cloud.js']],
   ['node', ['scripts/verify-purchases.js']],
   ['node', ['scripts/verify-demo.js']],
+  ['node', ['scripts/verify-ipad.js']],
 ];
 const results = await Promise.all(
   tasks.map(
