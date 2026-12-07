@@ -3,6 +3,8 @@
   "main": "worker.js",
   "compatibility_date": "2026-08-01",
   "assets": {
+    // worker.js reads static files through env.ASSETS.
+    "binding": "ASSETS",
     "directory": "./public",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "none",
