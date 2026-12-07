@@ -16,10 +16,15 @@ const env = {
 };
 /** @type {string[]} */
 const proxied = [];
-globalThis.fetch = async (/** @type {any} */ req) => {
-  proxied.push(req.url);
-  return new Response('time.md', { status: 200 });
-};
+// defineProperty, not assignment: assigning globalThis.fetch would redefine fetch's type for the whole check.
+Object.defineProperty(globalThis, 'fetch', {
+  configurable: true,
+  writable: true,
+  value: async (/** @type {Request} */ req) => {
+    proxied.push(req.url);
+    return new Response('time.md', { status: 200 });
+  },
+});
 const go = (/** @type {string} */ u, method = 'GET') =>
   worker.fetch(new Request(u, { method }), env);
 let r;
