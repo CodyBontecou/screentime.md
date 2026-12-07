@@ -1,0 +1,97 @@
+# Nightly native builds of the phone app. check.yml (the PR checks) type-checks and tests the
+# JavaScript in a minute or two but never compiles ios/ or android/, which `expo prebuild`
+# generates from app.json, plugins/ and modules/. These builds take far longer, so they run once
+# a night instead of on every PR:
+#   - iOS: `scripts/release-ios.sh --unsigned`, an unsigned Release archive (no profiles needed)
+#   - Android: a Release APK, signed with the debug key because no upload key is given
+#
+# A failed scheduled run opens an issue labelled `ci-nightly`, or comments on the open one; the
+# next green scheduled run closes it. Run it by hand from the Actions tab at any time. A PR that
+# changes this file runs it too, without touching issues.
+name: nightly
+
+on:
+  schedule:
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/nightly.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    name: iOS unsigned archive
+    runs-on: macos-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Prebuild and archive
+        run: scripts/release-ios.sh --unsigned
+
+  android:
+    name: Android release build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci --no-audit --no-fund
+      - name: Generate android/ from app.json
+        run: npx expo prebuild -p android --clean --no-install
+      - name: Build the release APK
+        working-directory: android
+        run: ./gradlew --no-daemon :app:assembleRelease --stacktrace
+
+  report:
+    name: Report nightly result
+    needs: [ios, android]
+    if: ${{ always() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RESULTS: 'iOS ${{ needs.ios.result }}, Android ${{ needs.android.result }}'
+      FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open, update or close the ci-nightly issue
+        shell: bash
+        run: |
+          set -euo pipefail
+          issue=$(gh issue list --label ci-nightly --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [[ "$FAILED" == true ]]; then
+            body="Nightly native builds failed on $(date -u +%F) at $GITHUB_SHA: $RESULTS. $RUN_URL"
+            if [[ -n "$issue" ]]; then
+              gh issue comment "$issue" --body "$body"
+            else
+              gh label create ci-nightly --color B60205 --description 'Nightly CI failure' --force
+              gh issue create --title 'Nightly native builds are failing' --label ci-nightly --body "$body"
+            fi
+            exit 1
+          elif [[ -n "$issue" ]]; then
+            gh issue close "$issue" --comment "Nightly native builds pass again at $GITHUB_SHA. $RUN_URL"
+          fi
