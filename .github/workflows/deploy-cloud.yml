@@ -13,7 +13,8 @@
 # answers 401 anyway: set the repo variable CLOUD_ALLOW_APPLE_401=1 to make that a warning, and
 # remove it at launch.
 #
-# Needs two repo secrets (shared with deploy-website.yml):
+# Needs two secrets on the `production` environment (shared with deploy-website.yml; the
+# environment only deploys from main):
 #   CLOUDFLARE_API_TOKEN   a token with "Workers Scripts: Edit", "Workers Routes: Edit" on the
 #                          screentime.md zone, "D1: Edit" and "Workers R2 Storage: Edit"
 #   CLOUDFLARE_ACCOUNT_ID  the account that owns the screentime-md-cloud worker
