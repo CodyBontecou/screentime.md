@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 // Imported by URL so the root type check leaves website/worker.js to website/jsconfig.json.
-const { default: worker, isTimeMdLegacyPath } = await import(
-  new URL('../website/worker.js', import.meta.url).href
-);
+const { default: worker } = await import(new URL('../website/worker.js', import.meta.url).href);
 
-// Checks website/worker.js routing: legacy time.md paths, canonical host, real 404s.
+// Checks website/worker.js routing: canonical host, real 404s, nothing passed through to time.md.
 const assets = new Set(['/', '/privacy/', '/styles.css', '/robots.txt']);
 const env = {
   ASSETS: {
@@ -22,7 +20,7 @@ Object.defineProperty(globalThis, 'fetch', {
   writable: true,
   value: async (/** @type {Request} */ req) => {
     proxied.push(req.url);
-    return new Response('time.md', { status: 200 });
+    return new Response('upstream', { status: 200 });
   },
 });
 const go = (/** @type {string} */ u, method = 'GET') =>
@@ -47,19 +45,12 @@ assert.equal(r.headers.get('x-robots-tag'), 'noindex');
 assert.match(await r.text(), /noindex/);
 r = await go('https://screentime.md/nope', 'HEAD');
 assert.equal(r.status, 404);
-for (const p of ['/appcast.xml', '/api/activate', '/api/verify-trial', '/myself-claim.html']) {
-  for (const o of ['https://screentime.md', 'http://www.screentime.md']) {
-    r = await go(o + p + '?x=1');
-    assert.equal(r.status, 200, o + p);
-  }
+// Former time.md paths are plain 404s now; nothing is fetched from another origin.
+for (const p of ['/appcast.xml', '/api/activate', '/myself-claim.html']) {
+  r = await go('https://screentime.md' + p);
+  assert.equal(r.status, 404, p);
 }
-assert.deepEqual([...new Set(proxied)].sort(), [
-  'https://timemd.app/api/activate?x=1',
-  'https://timemd.app/api/verify-trial?x=1',
-  'https://timemd.app/appcast.xml?x=1',
-  'https://timemd.app/myself-claim.html?x=1',
-]);
+assert.deepEqual(proxied, []);
 r = await go('https://screentime.md/google51d51e96503b10f8.html');
 assert.equal(r.status, 200);
-assert.equal(isTimeMdLegacyPath('/apix'), false);
 console.log('website worker: ok');
