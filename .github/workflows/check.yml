@@ -44,8 +44,11 @@ jobs:
 
   desktop:
     name: Desktop app
-    # The desktop check compiles the Swift front-app helper.
-    runs-on: macos-latest
+    # The desktop check compiles the Swift front-app helper. It runs on the Mac mini's
+    # self-hosted runner (ci-runner account, label screentime-mini) because hosted macOS
+    # queues for hours at times. This repo is public, so PRs from forks stay on hosted
+    # macOS and never run code on the mini.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","screentime-mini"]') || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

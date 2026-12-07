@@ -6,6 +6,8 @@
     "directory": "./public",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "none",
+    // The worker redirects http/www and answers 404s itself, so it must see every request.
+    "run_worker_first": true,
   },
   // Worker routes run in front of the time-md Pages custom domain on this zone,
   // so time.md keeps answering until the route is live and after it is removed.
