@@ -1,7 +1,7 @@
 # Deploys website/ (the screentime.md Cloudflare Worker) when it changes on main, after the same
 # checks as `npm run check`. Run it by hand from the Actions tab to redeploy without a change.
 #
-# Needs two repo secrets:
+# Needs two secrets on the `production` environment (the environment only deploys from main):
 #   CLOUDFLARE_API_TOKEN   a token with "Workers Scripts: Edit" and "Workers Routes: Edit"
 #                          on the screentime.md zone
 #   CLOUDFLARE_ACCOUNT_ID  the account that owns the screentime-md-site worker
@@ -31,8 +31,10 @@ jobs:
       name: production
       url: https://screentime.md
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: lts/*
           cache: npm
