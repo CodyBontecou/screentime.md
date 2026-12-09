@@ -3,6 +3,7 @@
 #
 #   scripts/release-ios.sh              prebuild, archive, export the .ipa, upload it
 #   scripts/release-ios.sh --no-upload  stop after exporting the .ipa
+#   scripts/release-ios.sh --verify IPA only check the Family Controls entitlement of an existing .ipa
 #   scripts/release-ios.sh --unsigned   stop after an unsigned archive (CODE_SIGNING_ALLOWED=NO);
 #                                       checks that the release build compiles, needs no profiles
 #
@@ -24,16 +25,59 @@ fail() {
   exit 1
 }
 
+# Every signed bundle that uses Screen Time APIs must carry the Family Controls entitlement, or App
+# Review rejects the build (guideline 2.5.1). It is dropped when the App Store provisioning profile
+# lacks Apple's Family Controls distribution approval, so check the signature, not app.json.
+KEY=com.apple.developer.family-controls
+
+has_entitlement() {
+  local plist
+  plist=$(codesign -d --entitlements - --xml "$1" 2>/dev/null) || return 1
+  [ -n "$plist" ] || return 1
+  [ "$(/usr/libexec/PlistBuddy -c "Print :$KEY" /dev/stdin <<<"$plist" 2>/dev/null || true)" = true ]
+}
+
+# verify_ipa IPA : the app, and each Screen Time extension in it, must be signed with $KEY.
+verify_ipa() {
+  local ipa=$1 dir app appex point
+  [ -f "$ipa" ] || fail "no .ipa at $ipa"
+  dir=$(mktemp -d)
+  trap 'rm -rf "$dir"' RETURN
+  unzip -q "$ipa" -d "$dir" || fail "cannot unzip $ipa"
+  app=$(ls -d "$dir"/Payload/*.app 2>/dev/null | head -n 1 || true)
+  [ -n "$app" ] || fail "no .app in $ipa"
+  has_entitlement "$app" || fail "$(basename "$app") in $ipa is not signed with $KEY.
+The App Store provisioning profile lacks Family Controls. Request Family Controls distribution for
+tech.isolated.screentime in the Apple Developer portal, enable it on the App ID, download the
+regenerated App Store profile and build again."
+  echo "ok   $KEY in $(basename "$app")"
+  for appex in "$app"/PlugIns/*.appex; do
+    [ -d "$appex" ] || continue
+    point=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$appex/Info.plist" 2>/dev/null || true)
+    case "$point" in
+      com.apple.deviceactivity.* | com.apple.managedsettings.* | com.apple.family-controls.*)
+        has_entitlement "$appex" || fail "$(basename "$appex") ($point) in $ipa is not signed with $KEY"
+        echo "ok   $KEY in $(basename "$appex")"
+        ;;
+    esac
+  done
+}
+
 mode=upload
 case "${1:-}" in
   '') ;;
   --no-upload) mode=export ;;
   --unsigned) mode=unsigned ;;
-  -h | --help)
-    sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+  --verify)
+    [ $# -eq 2 ] || fail "usage: release-ios.sh --verify <path to .ipa>"
+    verify_ipa "$2"
     exit 0
     ;;
-  *) fail "unknown option $1 (use --no-upload, --unsigned or --help)" ;;
+  -h | --help)
+    sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  *) fail "unknown option $1 (use --no-upload, --unsigned, --verify <ipa> or --help)" ;;
 esac
 
 cd "$(dirname "$0")/.."
@@ -138,6 +182,7 @@ xcodebuild -exportArchive -archivePath "$archive" -exportPath "$OUT/export" \
   -exportOptionsPlist "$OUT/ExportOptions.plist"
 ipa=$(ls "$OUT"/export/*.ipa | head -n 1)
 [ -f "$ipa" ] || fail "export produced no .ipa in $OUT/export"
+verify_ipa "$ipa"
 if [ "$mode" = export ]; then
   echo "release-ios: $ipa (build $SCREENTIME_BUILD_NUMBER), not uploaded"
   exit 0

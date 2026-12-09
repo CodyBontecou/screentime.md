@@ -6,6 +6,7 @@
 scripts/release-ios.sh              # prebuild, archive, export the .ipa, upload to App Store Connect
 scripts/release-ios.sh --no-upload  # stop after the .ipa (.derived/release/export)
 scripts/release-ios.sh --unsigned   # unsigned archive only: checks that the release build compiles
+scripts/release-ios.sh --verify X.ipa  # check the Family Controls entitlement of an .ipa (also runs before every upload)
 ```
 
 The script:
