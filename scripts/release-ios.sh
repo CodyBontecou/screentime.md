@@ -30,11 +30,17 @@ fail() {
 # lacks Apple's Family Controls distribution approval, so check the signature, not app.json.
 KEY=com.apple.developer.family-controls
 
+# `codesign -d --entitlements :- X` prints the entitlements as raw plist XML on stdout. (Plain `-`
+# prefixes a binary blob header, which PlistBuddy cannot read.)
+plistbuddy() {
+  if [ -x /usr/libexec/PlistBuddy ]; then /usr/libexec/PlistBuddy "$@"; else PlistBuddy "$@"; fi
+}
+
 has_entitlement() {
   local plist
-  plist=$(codesign -d --entitlements - --xml "$1" 2>/dev/null) || return 1
+  plist=$(codesign -d --entitlements :- "$1" 2>/dev/null) || return 1
   [ -n "$plist" ] || return 1
-  [ "$(/usr/libexec/PlistBuddy -c "Print :$KEY" /dev/stdin <<<"$plist" 2>/dev/null || true)" = true ]
+  [ "$(plistbuddy -c "Print :$KEY" /dev/stdin <<<"$plist" 2>/dev/null || true)" = true ]
 }
 
 # verify_ipa IPA : the app, and each Screen Time extension in it, must be signed with $KEY.
@@ -53,7 +59,7 @@ regenerated App Store profile and build again."
   echo "ok   $KEY in $(basename "$app")"
   for appex in "$app"/PlugIns/*.appex; do
     [ -d "$appex" ] || continue
-    point=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$appex/Info.plist" 2>/dev/null || true)
+    point=$(plistbuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$appex/Info.plist" 2>/dev/null || true)
     case "$point" in
       com.apple.deviceactivity.* | com.apple.managedsettings.* | com.apple.family-controls.*)
         has_entitlement "$appex" || fail "$(basename "$appex") ($point) in $ipa is not signed with $KEY"

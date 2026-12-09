@@ -9,6 +9,9 @@ scripts/release-ios.sh --unsigned   # unsigned archive only: checks that the rel
 scripts/release-ios.sh --verify X.ipa  # check the Family Controls entitlement of an .ipa (also runs before every upload)
 ```
 
+`scripts/test-release-ios-verify.sh` tests `--verify` on any OS with stub `codesign`, `PlistBuddy` and
+`unzip`; `npm run check` (and so CI) runs it.
+
 The script:
 
 1. Refuses to run while any `EXPO_PUBLIC_*` switch that `client/env.js` reads (sample data, dev Pro,
