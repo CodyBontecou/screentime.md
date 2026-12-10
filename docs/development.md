@@ -6,7 +6,11 @@
 scripts/release-ios.sh              # prebuild, archive, export the .ipa, upload to App Store Connect
 scripts/release-ios.sh --no-upload  # stop after the .ipa (.derived/release/export)
 scripts/release-ios.sh --unsigned   # unsigned archive only: checks that the release build compiles
+scripts/release-ios.sh --verify X.ipa  # check the Family Controls entitlement of an .ipa (also runs before every upload)
 ```
+
+`scripts/test-release-ios-verify.sh` tests `--verify` on any OS with stub `codesign`, `PlistBuddy` and
+`unzip`; `npm run check` (and so CI) runs it.
 
 The script:
 
