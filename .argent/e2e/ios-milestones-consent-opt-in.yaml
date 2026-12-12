@@ -1,0 +1,43 @@
+# Anonymous setup counts, opt-in region (EEA, UK, Switzerland, unknown;
+# docs/analytics/app-milestones.md): nothing is recorded until the user allows it. The Welcome
+# step shows one compact row "Share anonymous setup counts to help improve screentime.md?" with
+# No thanks / Allow and no notice. No thanks removes the row and no notice replaces it; Get started
+# moves to the data step with sharing off (no AppMilestones log lines at all).
+#
+# Prerequisites: iOS simulator; a fresh install of a Debug build (reinstall the app first) built
+#   with RCT_METRO_PORT=8091, and Metro started from this repo with the opt-in region forced and
+#   sample data:
+#     EXPO_PUBLIC_SAMPLE_DATA=1 EXPO_PUBLIC_MILESTONES_REGION=opt-in npx expo start --port 8091 --clear
+# Side effects (sample database only): the "declined" choice is stored in the app; nothing is
+#   logged or posted. Leaves the app on the data step.
+# Coordinate exceptions: none (stray AXTextField in the recorder's pre-tap tree; taps converted to
+#   the ids `describe` showed at the tapped points, as in onboarding-first-note.yaml).
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Fresh install, opt-in region forced. Expect the Allow / No thanks prompt and no notice
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: milestones-allow }
+      timeout: 120000
+  - await: { idle: true }
+  - assert: { visible: { id: milestones-decline } }
+  - assert: { visible: { text: Share anonymous setup counts to help improve screentime.md? } }
+
+  - echo: Tap No thanks. Expect the prompt to disappear and no notice in its place
+  - tap: { id: milestones-decline }
+  - await:
+      hidden: { id: milestones-decline }
+      timeout: 5000
+  - await:
+      hidden: { text: Share anonymous setup counts to help improve screentime.md? }
+      timeout: 3000
+  - assert: { hidden: { text: Turn off in Export } }
+
+  - echo: Get started. Expect the data choices step
+  - tap: { id: onboarding-start }
+  - await:
+      visible: { id: include-apps }
+      timeout: 8000
+  - await: { idle: true }

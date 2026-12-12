@@ -10,6 +10,7 @@ import { syncIfDue } from '../../client/sync.js';
 import { endDemoIfData } from '../../client/demo.js';
 import { cloudOn } from '../../client/cloud.js';
 import { runNudges } from '../../client/nudges.js';
+import { startMilestones } from '../../client/milestones.js';
 import { color } from '../ui/kit.js';
 import { usePro, useSettings } from '../ui/hooks.js';
 
@@ -32,6 +33,8 @@ export default function RootLayout() {
     if (ready && lapsed && !openWhenLapsed.includes(path)) router.replace('/lapsed');
   }, [ready, lapsed, path]);
   useEffect(() => {
+    // Anonymous setup counts: resolve the consent region and send what an earlier launch queued.
+    startMilestones();
     const catchUp = async () => {
       // Demo turns itself off once real data is available (Usage Access granted in Settings).
       await endDemoIfData().catch(() => {});

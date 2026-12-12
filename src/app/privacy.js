@@ -2,6 +2,7 @@ import { Platform, Text } from 'react-native';
 import { router } from 'expo-router';
 import { Button, Card, Label, Screen, Title, s } from '../ui/kit.js';
 import { copy } from '../../client/platform.js';
+import { SharingSwitch } from '../ui/milestones.js';
 
 /** The privacy policy, the same as https://screentime.md/privacy/. */
 export default function PrivacyScreen() {
@@ -27,6 +28,21 @@ export default function PrivacyScreen() {
           are under your control, not ours.
         </Text>
       </Card>
+      <Label>Anonymous setup counts</Label>
+      <Card style={{ gap: 10 }}>
+        <Text style={s.body}>
+          The app can send anonymous counts of which setup steps are reached, such as “Screen Time
+          access: granted”, with the app version and platform. Never usage data: no apps, websites,
+          categories, minutes or device names. No identifiers, timestamps or cookies. Each step is
+          counted at most once per install, and the server keeps only daily totals per country.
+        </Text>
+        <Text style={s.body}>
+          In the EEA, the UK and Switzerland, or when the region is unknown, nothing is sent until
+          you allow it. Elsewhere it is on by default. Turning it off also deletes counts not yet
+          sent.
+        </Text>
+      </Card>
+      <SharingSwitch />
       <Label>screentime.md Cloud</Label>
       <Card style={{ gap: 10 }}>
         <Text style={s.body}>

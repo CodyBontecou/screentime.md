@@ -6,6 +6,7 @@ import { Badge, Banner, Button, color, mono, s, useLayout } from './kit.js';
 import { buy, loadOffers, restore } from '../../client/purchases.js';
 import { sampleMode } from '../../client/env.js';
 import { copy } from '../../client/platform.js';
+import { milestone } from '../../client/milestones.js';
 import { entitlement, subscribe } from '../../client/store.js';
 import { proActive, trialAdjective, trialSpan } from '../../core/plans.js';
 
@@ -61,24 +62,33 @@ export function notesPlace(st) {
 }
 
 /** Offers, the chosen plan (yearly by default) and the purchase and restore actions.
- * `onPro` runs once Pro is active, with the offer bought (null after a restore). */
-export function usePlans(/** @type {(offer:Offer|null)=>void|Promise<void>} */ onPro) {
+ * `onPro` runs once Pro is active, with the offer bought (null after a restore). `source` picks
+ * the setup counts: onboarding step 7 records `purchase_tap` (and onboarding records its own
+ * `onboarding_done`); the other paywalls record `paywall_tap` and `purchase_done`.
+ * @param {(offer:Offer|null)=>void|Promise<void>} onPro @param {'onboarding'|'paywall'} source */
+export function usePlans(onPro, source) {
   const [offers, setOffers] = useState(/** @type {Record<PlanId,Offer>|null} */ (null));
   const [plan, setPlan] = useState(/** @type {PlanId} */ ('yearly'));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // The offer whose payment is pending; Pro turns on when the store finishes it.
   const [waiting, setWaiting] = useState(/** @type {Offer|null} */ (null));
+  /** @param {Offer|null} bought */
+  const done = (bought) => {
+    if (source === 'paywall') milestone('purchase_done', bought?.id ?? 'restored');
+    return onPro(bought);
+  };
   useEffect(() => {
     if (!waiting) return;
     const check = () => {
       if (!proActive(entitlement(), Date.now())) return;
       setWaiting(null);
+      if (source === 'paywall') milestone('purchase_done', waiting.id);
       void onPro(waiting);
     };
     check();
     return subscribe(check);
-  }, [waiting, onPro]);
+  }, [waiting, onPro, source]);
   useEffect(() => {
     loadOffers()
       .then(setOffers)
@@ -87,12 +97,13 @@ export function usePlans(/** @type {(offer:Offer|null)=>void|Promise<void>} */ o
   const offer = offers?.[plan];
   const purchase = async () => {
     if (!offer?.available) return;
+    milestone(source === 'onboarding' ? 'purchase_tap' : 'paywall_tap', offer.id);
     setBusy(true);
     setError('');
     setWaiting(null);
     try {
       if ((await buy(offer)) === 'pending') setWaiting(offer);
-      else await onPro(offer);
+      else await done(offer);
     } catch (e) {
       if (!(e instanceof Error && e.message === 'cancelled'))
         setError(e instanceof Error ? e.message : 'The purchase failed.');
@@ -106,7 +117,7 @@ export function usePlans(/** @type {(offer:Offer|null)=>void|Promise<void>} */ o
     setWaiting(null);
     try {
       const ent = await restore();
-      if (proActive(ent, Date.now())) await onPro(null);
+      if (proActive(ent, Date.now())) await done(null);
       else setError(`No purchase was found for this ${copy.storeAccount}.`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Restore failed.');

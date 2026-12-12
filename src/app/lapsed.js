@@ -15,6 +15,7 @@ import {
 import { rangeLabel } from '../ui/time.js';
 import { lastPro } from '../../client/store.js';
 import { lapseReason } from '../../core/plans.js';
+import { milestone } from '../../client/milestones.js';
 
 /** The hard paywall after Pro ends (trial over, subscription expired or refunded). The tabs
  * are out of reach until Pro is back, and there is no close button. Notes already written stay;
@@ -23,7 +24,10 @@ export default function LapsedScreen() {
   const pro = usePro();
   const st = useSettings();
   const entries = useHistory();
-  const plans = usePlans(() => router.replace('/'));
+  const plans = usePlans(() => router.replace('/'), 'paywall');
+  useEffect(() => {
+    milestone('paywall_view', 'lapsed');
+  }, []);
   useEffect(() => {
     if (pro) router.replace('/');
   }, [pro]);
