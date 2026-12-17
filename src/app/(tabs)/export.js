@@ -30,6 +30,7 @@ import {
   useScheduleState,
   useSettings,
 } from '../../ui/hooks.js';
+import { SharingSwitch } from '../../ui/milestones.js';
 import { updatePrefs } from '../../../client/prefs.js';
 import { sampleMode } from '../../../client/env.js';
 import { combinedMarkdown } from '../../../core/combined.js';
@@ -82,12 +83,12 @@ export default function ExportScreen() {
 
   /** @param {'md'|'json'|'csv'} f */
   const toggleFormat = (f) => {
-    if (needsPro(f !== 'md')) return router.push('/paywall');
+    if (needsPro(f !== 'md')) return router.push('/paywall?from=export');
     updateSettings((x) => ({ ...x, formats: { ...x.formats, [f]: !x.formats[f] } }));
   };
   /** @param {import('../../../core/settings.js').DestinationKind} kind */
   const chooseDestination = async (kind) => {
-    if (needsPro(kind === 'endpoint')) return router.push('/paywall');
+    if (needsPro(kind === 'endpoint')) return router.push('/paywall?from=export');
     if ((kind === 'vault' || kind === 'files') && (dest.kind !== kind || !dest.folderId)) {
       try {
         const folder = await pickFolder();
@@ -130,7 +131,7 @@ export default function ExportScreen() {
       const entry = await runExport(dates, 'manual');
       setResult({ tone: entry.status === 'skipped' ? 'warn' : 'good', text: entry.message });
     } catch (error) {
-      if (error instanceof ProRequiredError) router.push('/paywall');
+      if (error instanceof ProRequiredError) router.push('/paywall?from=export');
       else
         setResult({
           tone: 'warn',
@@ -174,7 +175,7 @@ export default function ExportScreen() {
       >
         <Title>Export</Title>
         <Pressable
-          onPress={() => router.push(ent.pro ? '/pro' : '/paywall')}
+          onPress={() => router.push(ent.pro ? '/pro' : '/paywall?from=export')}
           accessibilityRole="button"
           testID="pro-chip"
           style={{ paddingBottom: 6 }}
@@ -186,7 +187,7 @@ export default function ExportScreen() {
       <Columns spans={[7, 5]}>
         <Col>
           <Pressable
-            onPress={() => router.push(ent.pro ? '/schedule' : '/paywall')}
+            onPress={() => router.push(ent.pro ? '/schedule' : '/paywall?from=schedule')}
             accessibilityRole="button"
             testID="schedule-row"
           >
@@ -558,6 +559,14 @@ export default function ExportScreen() {
           <View testID="export-footer" accessible accessibilityLabel={footer}>
             <Text style={[s.small, { textAlign: 'center' }]}>{footer}</Text>
           </View>
+          <Label>Privacy</Label>
+          <SharingSwitch />
+          <Button
+            kind="quiet"
+            label="Privacy policy"
+            onPress={() => router.push('/privacy')}
+            testID="export-privacy"
+          />
         </Col>
       </Columns>
     </Screen>

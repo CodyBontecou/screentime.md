@@ -19,3 +19,12 @@ const cloudBaseOverride = qaBuild ? (process.env.EXPO_PUBLIC_CLOUD_BASE ?? '') :
 export const devCloudBase = /^http:\/\/[a-z0-9-]+\.local(:\d+)?$/i.test(cloudBaseOverride)
   ? cloudBaseOverride
   : '';
+/** Anonymous setup counts (client/milestones.js): development, QA, sample and store-screenshot
+ * builds only log each batch and never POST. */
+export const milestonesLogOnly = qaBuild || sampleMode || storeShots;
+/** QA builds only: force the consent region instead of asking screentime.md/_i/region
+ * (EXPO_PUBLIC_MILESTONES_REGION=opt-in|opt-out). Without it a QA build never asks, so the first
+ * onboarding screen shows no sharing notice or prompt. */
+const regionOverride = qaBuild ? (process.env.EXPO_PUBLIC_MILESTONES_REGION ?? '') : '';
+export const milestonesRegion =
+  regionOverride === 'opt-in' || regionOverride === 'opt-out' ? regionOverride : null;

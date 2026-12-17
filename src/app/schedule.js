@@ -51,7 +51,7 @@ export default function ScheduleScreen() {
   const set = (change) => updateSettings((x) => ({ ...x, schedule: { ...x.schedule, ...change } }));
   /** @param {boolean} on */
   const toggle = async (on) => {
-    if (on && !ent.pro) return router.push('/paywall');
+    if (on && !ent.pro) return router.push('/paywall?from=schedule');
     setError('');
     try {
       setError(await setScheduleEnabled(on));

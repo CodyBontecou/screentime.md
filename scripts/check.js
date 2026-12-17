@@ -14,6 +14,7 @@ const tasks = [
   ['node', ['scripts/verify-demo.js']],
   ['node', ['scripts/verify-ipad.js']],
   ['node', ['scripts/verify-website.js']],
+  ['node', ['scripts/verify-milestones.js']],
   ['bash', ['scripts/test-release-ios-verify.sh']],
 ];
 const results = await Promise.all(
