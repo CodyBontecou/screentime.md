@@ -396,7 +396,8 @@ function Access({ onNext, only, status, onStatus }) {
             : 'iOS shows a Screen Time prompt. Choose Continue, then confirm with Face ID.'
         }
       >
-        {`Allow ${copy.usageAccess}`}
+        {/* App Review (5.1.1(iv)): before the iOS Screen Time prompt, no screen may ask to "Allow". */}
+        {Platform.OS === 'android' ? `Allow ${copy.usageAccess}` : copy.usageAccess}
       </Heading>
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <Card style={{ flex: 1, gap: 6 }}>
@@ -428,7 +429,9 @@ function Access({ onNext, only, status, onStatus }) {
                 ? 'Waiting…'
                 : state?.status === 'settings-opened'
                   ? 'Check again'
-                  : `Allow ${copy.usageAccess}`
+                  : Platform.OS === 'android'
+                    ? `Allow ${copy.usageAccess}`
+                    : 'Continue'
             }
             onPress={() => void ask(state?.status === 'settings-opened')}
             disabled={busy}
