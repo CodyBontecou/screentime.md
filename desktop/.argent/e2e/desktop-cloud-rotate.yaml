@@ -1,0 +1,75 @@
+# screentime.md Cloud on the Mac: start a group, change its key (Change key, confirm), see a new
+# recovery key and the card still syncing without error, then delete the group (Delete cloud data).
+#
+# Prerequisites, before EVERY run:
+#   1. A LOCAL sync server on 127.0.0.1:8797 that accepts test proofs, with the current
+#      schema.sql (it needs the `moved` table): in cloud/, `wrangler d1 execute
+#      screentime-md-cloud --local --file=schema.sql`, then
+#      `wrangler dev --local --port 8797 --ip 127.0.0.1 --var ALLOW_DEV_PROOF:1`.
+#   2. A data folder past first-run setup with cloud sync off:
+#      `rm -rf <qa root>/data-rotate && mkdir -p <qa root>/data-rotate &&
+#       echo '{"onboarded":true}' > <qa root>/data-rotate/settings.json`.
+# The launch args use the QA root /tmp/claude-501/qa; change them together with step 2 when
+# running elsewhere. --cloud-base points the app at the local server (test-only; the key is then
+# kept in the data folder), --dev-pro grants Pro.
+#
+# Uses "Start cloud sync" (a fresh group each run), not the seeded QA group: after a key change the
+# old group id stays retired on the server (410), so the seeded group could not be recreated.
+# Side effects: writes <qa root>/data-rotate (real front-app tracking of this Mac), creates a group
+# on the LOCAL server, moves it to a new key (the old id is retired there), and deletes it.
+# Never touches the real server, the real app's data or iCloud.
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: chromium
+steps:
+  - launch:
+      chromium:
+        path: ../..
+        args:
+          - --data-dir=/tmp/claude-501/qa/data-rotate
+          - --dev-pro
+          - --cloud-base=http://127.0.0.1:8797
+  - await: { visible: { id: nav-devices }, timeout: 15000 }
+  - await: { idle: true }
+
+  - echo: On Overview. Open Devices & sync; expect the screentime.md Cloud card, off
+  - tap: { id: nav-devices }
+  - await: { visible: { id: cloud-start }, timeout: 10000 }
+  - await: { idle: true }
+
+  - echo: Cloud card off. Start cloud sync; expect the recovery key and the card on
+  - tap: { id: cloud-start }
+  - await: { visible: { id: cloud-rotate }, timeout: 15000 }
+  - await: { visible: { id: cloud-recovery }, timeout: 5000 }
+  - await: { idle: true }
+
+  - echo: Cloud on, first recovery key shown. Dismiss it (I saved it); expect it gone
+  - tap: { text: I saved it }
+  - await: { hidden: { id: cloud-recovery }, timeout: 5000 }
+  # The card re-renders and its buttons move up; a tap during that is lost.
+  - await: { idle: true }
+
+  - echo: Recovery key hidden. Tap Change key; expect the confirmation
+  - tap: { id: cloud-rotate }
+  - await: { visible: { id: cloud-rotate-confirm }, timeout: 5000 }
+
+  - echo: Confirmation shown. Confirm Change key; expect a new recovery key and the card still on
+  - tap: { id: cloud-rotate-confirm }
+  - await: { visible: { id: cloud-recovery }, timeout: 15000 }
+  - await: { hidden: { id: cloud-rotate-confirm }, timeout: 5000 }
+  - tool: await-ui-element
+    args:
+      condition: text
+      selector:
+        identifier: cloud-last
+      expectedText: Last synced
+      timeoutMs: 10000
+  - await: { idle: true }
+
+  - echo: 'Key changed. Clean up: Delete cloud data (confirm); expect the card back to off'
+  - tap: { id: cloud-destroy }
+  - await: { visible: { id: cloud-destroy-confirm }, timeout: 5000 }
+  - tap: { id: cloud-destroy-confirm }
+  - await: { visible: { id: cloud-start }, timeout: 15000 }
+  - await: { hidden: { id: cloud-rotate }, timeout: 5000 }
