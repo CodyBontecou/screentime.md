@@ -1,8 +1,8 @@
 # screentime.md Cloud on the iPhone, key change: with cloud sync on (sample mode), Change key then
 # the confirmation shows a new recovery key, the card stays on and the sync screen shows no error.
 #
-# Prerequisites: iOS simulator; a FRESH install of a Debug build of tech.isolated.screentime
-#   (reinstall the app first: the test goes through onboarding itself), Metro started with
+# Prerequisites: iOS simulator; a Debug build of tech.isolated.screentime
+#   (fresh or already set up: the test does onboarding only if it is showing), Metro started with
 #   EXPO_PUBLIC_SAMPLE_DATA=1. Sample builds talk to an in-app stand-in for the sync server
 #   (client/sample-cloud.js), so no network, server or purchase is needed.
 # Side effects (sample database only): onboarding completed with a simulated yearly trial, one
@@ -12,51 +12,59 @@ version: 2
 requires:
   platform: ios
 steps:
-  - echo: Fresh install. Expect onboarding Welcome
+  - echo: Launch. A fresh install shows onboarding; an app a run already set up opens on Today
   - launch: tech.isolated.screentime
-  - await:
-      visible: { id: onboarding-start }
-      timeout: 90000
   - await: { idle: true }
-  - tap: { id: onboarding-start }
-  - await: { visible: { id: include-apps } }
-  - await: { idle: true }
-  - tap: { id: onboarding-continue }
-  - await: { visible: { id: onboarding-allow } }
-  - await: { idle: true }
-  - tap: { id: onboarding-allow }
-  - await: { visible: { text: Screen time access is allowed. } }
-  - tap: { id: onboarding-continue }
-  - await: { visible: { id: dest-endpoint } }
-  - await: { idle: true }
-  - tap: { id: onboarding-continue }
-  - await: { visible: { id: sync-option-cloud } }
-  - await: { idle: true }
-  - tap: { id: sync-option-cloud }
-  - await: { visible: { id: onboarding-sync-cloud } }
-  - tap: { id: onboarding-sync-cloud }
-  - await:
-      visible: { id: onboarding-save }
-      timeout: 15000
-  - await: { idle: true }
-  - tap: { id: onboarding-save }
-  - await:
-      visible: { text: 1 file written to On this iPhone }
-      timeout: 15000
-  - tap: { id: onboarding-continue }
-  - await: { visible: { id: plan-yearly }, timeout: 15000 }
-  - await: { idle: true }
-  - scroll-to: { target: { id: paywall-buy } }
-  - tap: { id: paywall-buy }
-  - await:
-      visible: { id: started-today }
-      timeout: 15000
-  - await: { idle: true }
-  - tap: { id: started-today }
-  - await:
-      visible: { id: today-total }
-      timeout: 20000
-  - await: { visible: { id: tab-export } }
+  - when: { visible: { id: onboarding-start } }
+    steps:
+      - await: { idle: true }
+      - tap: { id: onboarding-start }
+      - await: { visible: { id: include-apps } }
+      - await: { idle: true }
+      - tap: { id: onboarding-continue }
+      - await: { visible: { id: onboarding-allow } }
+      - await: { idle: true }
+      - tap: { id: onboarding-allow }
+      - await: { visible: { text: Screen time access is allowed. } }
+      - tap: { id: onboarding-continue }
+      - await: { visible: { id: dest-endpoint } }
+      - await: { idle: true }
+      - tap: { id: onboarding-continue }
+      - await: { visible: { id: sync-option-cloud } }
+      - await: { idle: true }
+      - tap: { id: sync-option-cloud }
+      - await: { visible: { id: onboarding-sync-cloud } }
+      - tap: { id: onboarding-sync-cloud }
+      - await:
+          visible: { id: onboarding-save }
+          timeout: 15000
+      - await: { idle: true }
+      - tap: { id: onboarding-save }
+      - await:
+          visible: { text: 1 file written to On this iPhone }
+          timeout: 15000
+      - tap: { id: onboarding-continue }
+      - await: { visible: { id: plan-yearly }, timeout: 15000 }
+      - await: { idle: true }
+      - scroll-to: { target: { id: paywall-buy } }
+      - tap: { id: paywall-buy }
+      - await:
+          visible: { id: started-today }
+          timeout: 15000
+      - await: { idle: true }
+      - tap: { id: started-today }
+      - await:
+          visible: { id: today-total }
+          timeout: 20000
+      - await: { visible: { id: tab-export } }
+      - await: { idle: true }
+  - echo: Left on the sync screen by an earlier run? Go back to Today
+  - when: { visible: { id: cloud-start } }
+    steps:
+      - tool: gesture-swipe
+        args: { fromX: 0, fromY: 0.5, toX: 0.8, toY: 0.5, durationMs: 300 }
+      - await: { visible: { id: screen-export } }
+  - await: { visible: { id: tab-export }, timeout: 30000 }
   - await: { idle: true }
 
   - echo: Today. Open Export, then Sync with your computer; expect cloud off
