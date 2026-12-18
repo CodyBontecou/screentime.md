@@ -77,7 +77,9 @@ steps:
       timeout: 20000
 
   - echo: Leave the screen and come back, which clears the recovery key from view
-  - tap: { id: tab-export }
+  - tool: gesture-swipe
+    args: { fromX: 0, fromY: 0.5, toX: 0.8, toY: 0.5, durationMs: 300 }
+  - await: { visible: { id: screen-export } }
   - await: { idle: true }
   - tap: { id: sync-row }
   - await: { visible: { id: cloud-link } }
