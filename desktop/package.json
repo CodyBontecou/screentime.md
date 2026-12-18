@@ -20,7 +20,7 @@
     "release:mas": "bash scripts/release-mas.sh"
   },
   "devDependencies": {
-    "@types/node": "22.20.7",
+    "@types/node": "26.6.11",
     "electron": "45.3.1",
     "electron-builder": "26.18.1",
     "prettier": "^3.9.9",
