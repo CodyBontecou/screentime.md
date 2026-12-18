@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Mac App Store · Safari extension</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Geist+Mono:wght@400;500&amp;display=swap"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          a {
+            color: #006bff;
+          }
+          a:hover {
+            color: #0059ec;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          position: relative;
+          width: 2880px;
+          height: 1800px;
+          overflow: hidden;
+          background: #fafafa;
+          color: #171717;
+          font-family: Geist, Inter, system-ui, sans-serif;
+          -webkit-font-smoothing: antialiased;
+        "
+      >
+        <div
+          aria-hidden="true"
+          style="
+            position: absolute;
+            inset: 0;
+            background-image:
+              linear-gradient(#ebebeb 1px, transparent 1px),
+              linear-gradient(90deg, #ebebeb 1px, transparent 1px);
+            background-size: 120px 120px;
+            -webkit-mask-image: radial-gradient(70% 70% at 70% 50%, #000, transparent);
+            mask-image: radial-gradient(70% 70% at 70% 50%, #000, transparent);
+            opacity: 0.7;
+          "
+        ></div>
+        <div
+          style="
+            position: absolute;
+            left: 140px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 840px;
+            z-index: 2;
+          "
+        >
+          <div
+            style="
+              display: flex;
+              align-items: center;
+              gap: 24.5px;
+              font-size: 49px;
+              font-weight: 600;
+              letter-spacing: -0.02em;
+            "
+          >
+            <img
+              src="/_blob/9ae37f385d87ef8cbd175b2066853715"
+              alt=""
+              style="
+                width: 91px;
+                height: 91px;
+                border-radius: 22%;
+                box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06);
+              "
+            />
+            <span>screentime.md for Safari</span>
+          </div>
+          <h1
+            style="
+              margin: 70px 0 0;
+              font-size: 98px;
+              line-height: 1.02;
+              font-weight: 700;
+              letter-spacing: -0.04em;
+            "
+          >
+            Time per site, <span style="color: #006bff">kept on your Mac</span>.
+          </h1>
+          <p
+            style="
+              margin: 49px 0 0;
+              font-size: 49px;
+              line-height: 1.35;
+              letter-spacing: -0.01em;
+              color: #4d4d4d;
+            "
+          >
+            Counts the active tab's domain and hands it to the screentime.md app. Private windows
+            are never tracked.
+          </p>
+          <div style="display: flex; flex-wrap: wrap; gap: 17.5px; margin-top: 63px">
+            <span
+              style="
+                font-family: 'Geist Mono', ui-monospace, monospace;
+                font-size: 29.8px;
+                padding: 14px 24.5px;
+                border-radius: 999px;
+                background: #ffffff;
+                border: 1px solid #ebebeb;
+              "
+              >Hostnames only</span
+            >
+            <span
+              style="
+                font-family: 'Geist Mono', ui-monospace, monospace;
+                font-size: 29.8px;
+                padding: 14px 24.5px;
+                border-radius: 999px;
+                background: #ffffff;
+                border: 1px solid #ebebeb;
+              "
+              >No account</span
+            >
+            <span
+              style="
+                font-family: 'Geist Mono', ui-monospace, monospace;
+                font-size: 29.8px;
+                padding: 14px 24.5px;
+                border-radius: 999px;
+                background: #ffffff;
+                border: 1px solid #ebebeb;
+              "
+              >Nothing goes to the internet</span
+            >
+          </div>
+        </div>
+        <div
+          style="
+            position: absolute;
+            left: 1120px;
+            top: 330px;
+            z-index: 1;
+            width: 1628px;
+            height: 1320px;
+            border-radius: 26.4px;
+            background: #ffffff;
+            overflow: hidden;
+            box-shadow:
+              0 0 0 1px rgba(0, 0, 0, 0.12),
+              0 52.8px 132px rgba(0, 0, 0, 0.18);
+          "
+        >
+          <div
+            aria-hidden="true"
+            style="
+              display: flex;
+              align-items: flex-end;
+              gap: 15.4px;
+              height: 88px;
+              padding: 0 30.8px;
+              background: #ececec;
+            "
+          >
+            <span
+              style="
+                align-self: center;
+                width: 24.2px;
+                height: 24.2px;
+                border-radius: 50%;
+                background: #d0d0d0;
+              "
+            ></span>
+            <span
+              style="
+                align-self: center;
+                width: 24.2px;
+                height: 24.2px;
+                border-radius: 50%;
+                background: #d0d0d0;
+              "
+            ></span>
+            <span
+              style="
+                align-self: center;
+                width: 24.2px;
+                height: 24.2px;
+                border-radius: 50%;
+                background: #d0d0d0;
+              "
+            ></span>
+            <span
+              style="
+                margin-left: 30.8px;
+                padding: 17.6px 132px 17.6px 30.8px;
+                border-radius: 19.8px 19.8px 0 0;
+                background: #ffffff;
+                font-size: 27.5px;
+                color: #444444;
+              "
+              >Documentation</span
+            >
+          </div>
+          <div
+            aria-hidden="true"
+            style="
+              display: flex;
+              align-items: center;
+              gap: 26.4px;
+              height: 96.8px;
+              padding: 0 30.8px;
+              border-bottom: 1px solid #ebebeb;
+            "
+          >
+            <span style="color: #aaaaaa; font-size: 39.6px; letter-spacing: 0.2em">‹ ›</span>
+            <span
+              style="
+                flex: 1;
+                padding: 15.4px 30.8px;
+                border-radius: 999px;
+                background: #f1f1f1;
+                font-size: 28.6px;
+                color: #333333;
+              "
+              >developer.apple.com</span
+            >
+            <span
+              style="
+                display: grid;
+                place-items: center;
+                width: 66px;
+                height: 66px;
+                border-radius: 17.6px;
+                background: #e3eeff;
+              "
+              ><img
+                src="/_blob/9ae37f385d87ef8cbd175b2066853715"
+                alt=""
+                style="width: 44px; border-radius: 22%"
+            /></span>
+          </div>
+          <div aria-hidden="true" style="padding: 79.2px 88px">
+            <div
+              style="
+                width: 60%;
+                height: 57.2px;
+                margin-bottom: 57.2px;
+                border-radius: 999px;
+                background: #e2e2e2;
+              "
+            ></div>
+            <div
+              style="
+                width: 90%;
+                height: 24.2px;
+                margin-bottom: 30.8px;
+                border-radius: 999px;
+                background: #eeeeee;
+              "
+            ></div>
+            <div
+              style="
+                width: 80%;
+                height: 24.2px;
+                margin-bottom: 30.8px;
+                border-radius: 999px;
+                background: #eeeeee;
+              "
+            ></div>
+            <div
+              style="
+                width: 85%;
+                height: 24.2px;
+                margin-bottom: 30.8px;
+                border-radius: 999px;
+                background: #eeeeee;
+              "
+            ></div>
+            <div
+              style="
+                width: 40%;
+                height: 39.6px;
+                margin: 66px 0 30.8px;
+                border-radius: 999px;
+                background: #e6e6e6;
+              "
+            ></div>
+            <div
+              style="
+                width: 90%;
+                height: 24.2px;
+                margin-bottom: 30.8px;
+                border-radius: 999px;
+                background: #eeeeee;
+              "
+            ></div>
+            <div
+              style="
+                width: 70%;
+                height: 24.2px;
+                margin-bottom: 30.8px;
+                border-radius: 999px;
+                background: #eeeeee;
+              "
+            ></div>
+            <div style="height: 330px; border-radius: 22px; background: #f3f3f3"></div>
+          </div>
+          <img
+            src="/_blob/a64b575b8a4850a3a579da13ca95e100"
+            alt="The screentime.md popup in Safari: 2h 18m today across six sites, linked to the desktop app"
+            style="
+              position: absolute;
+              right: 26.4px;
+              top: 176px;
+              width: 660px;
+              border-radius: 26.4px;
+              box-shadow:
+                0 0 0 1px rgba(0, 0, 0, 0.1),
+                0 35.2px 96.8px rgba(0, 0, 0, 0.22);
+            "
+          />
+        </div>
+      </div>
+    </x-dc>
+    <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2880,"height":1800}}'>
+      class Component extends DCLogic {
+        renderVals() {
+          return {};
+        }
+      }
+    </script>
+  </body>
+</html>

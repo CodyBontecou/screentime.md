@@ -2,8 +2,10 @@ import { Directory, File } from 'expo-file-system';
 import { Platform } from 'react-native';
 import * as Device from 'expo-device';
 import { pickFolder, resolve, writeText } from './folder.js';
+import { assertNoDemo } from '../core/demo.js';
 import { canReadOwn, readRange } from './usage.js';
 import { sampleMode } from './env.js';
+import { device } from './platform.js';
 import { saveSyncState, syncState } from './sync-state.js';
 import { ownAliases } from './names.js';
 import { ownModel, whoAmI } from './own.js';
@@ -120,7 +122,9 @@ function writeFile(dir, name, text) {
 async function ready() {
   const state = syncState();
   if (!state.folderId) throw new Error('Choose a sync folder first.');
-  if (sampleMode) throw new Error('Sync is off while showing sample data.');
+  // Sample data syncs only into the in-app stand-in for screentime.md Cloud (client/sample-cloud.js).
+  if (sampleMode && state.folderId !== cloudFolderId)
+    throw new Error('Sync is off while showing sample data.');
   // Without data access this phone still reads the other devices and shares its names; it just
   // has no day files of its own to write.
   return { ...state, folderId: state.folderId, own: await canReadOwn() };
@@ -133,11 +137,11 @@ async function readDay(date) {
   if (!day) return [];
   const end = new Date(Math.min(Date.parse(day.end), Date.now())).toISOString();
   const data = await readRange(day.start, end, true);
+  assertNoDemo([...data.apps, ...data.websites, ...data.running], 'written to the sync folder');
   return [...data.apps, ...data.websites, ...data.running];
 }
 
-export const chooseOwnMessage =
-  'Screen Time reports more than one iPhone on this account. Choose which one this is before it syncs its own time.';
+export const chooseOwnMessage = `Screen Time reports more than one ${device} on this account. Choose which one this is before it syncs its own time.`;
 
 /** Mark this phone's records across all the days read, deciding once which device it is.
  * @param {{date:string,records:import('../core/record.js').UsageRecord[]}[]} perDay */
@@ -279,7 +283,7 @@ export async function syncHistory(onProgress) {
     onProgress?.({ done: perDay.length, total: perDay.length, date: '' });
     const mine = markDays(perDay);
     if (mine.ambiguous) {
-      // Not knowing which iPhone this is, it writes nothing of its own and backfills later.
+      // Not knowing which device this is, it writes nothing of its own and backfills later.
       await write(state, [], now, false, false);
       saveSyncState({ lastError: chooseOwnMessage, viewOnly: false });
       await afterWrite();

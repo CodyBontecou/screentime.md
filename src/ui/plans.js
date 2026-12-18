@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Badge, Banner, Button, color, mono, s } from './kit.js';
+import { Badge, Banner, Button, color, mono, s, useLayout } from './kit.js';
 import { buy, loadOffers, restore } from '../../client/purchases.js';
 import { sampleMode } from '../../client/env.js';
 import { copy } from '../../client/platform.js';
+import { milestone } from '../../client/milestones.js';
+import { entitlement, subscribe } from '../../client/store.js';
 import { proActive, trialAdjective, trialSpan } from '../../core/plans.js';
 
 /** The paywall pieces shared by onboarding step 7, the lapsed paywall and the Pro screen's
@@ -60,12 +62,33 @@ export function notesPlace(st) {
 }
 
 /** Offers, the chosen plan (yearly by default) and the purchase and restore actions.
- * `onPro` runs once Pro is active, with the offer bought (null after a restore). */
-export function usePlans(/** @type {(offer:Offer|null)=>void|Promise<void>} */ onPro) {
+ * `onPro` runs once Pro is active, with the offer bought (null after a restore). `source` picks
+ * the setup counts: onboarding step 7 records `purchase_tap` (and onboarding records its own
+ * `onboarding_done`); the other paywalls record `paywall_tap` and `purchase_done`.
+ * @param {(offer:Offer|null)=>void|Promise<void>} onPro @param {'onboarding'|'paywall'} source */
+export function usePlans(onPro, source) {
   const [offers, setOffers] = useState(/** @type {Record<PlanId,Offer>|null} */ (null));
   const [plan, setPlan] = useState(/** @type {PlanId} */ ('yearly'));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The offer whose payment is pending; Pro turns on when the store finishes it.
+  const [waiting, setWaiting] = useState(/** @type {Offer|null} */ (null));
+  /** @param {Offer|null} bought */
+  const done = (bought) => {
+    if (source === 'paywall') milestone('purchase_done', bought?.id ?? 'restored');
+    return onPro(bought);
+  };
+  useEffect(() => {
+    if (!waiting) return;
+    const check = () => {
+      if (!proActive(entitlement(), Date.now())) return;
+      setWaiting(null);
+      if (source === 'paywall') milestone('purchase_done', waiting.id);
+      void onPro(waiting);
+    };
+    check();
+    return subscribe(check);
+  }, [waiting, onPro, source]);
   useEffect(() => {
     loadOffers()
       .then(setOffers)
@@ -74,11 +97,13 @@ export function usePlans(/** @type {(offer:Offer|null)=>void|Promise<void>} */ o
   const offer = offers?.[plan];
   const purchase = async () => {
     if (!offer?.available) return;
+    milestone(source === 'onboarding' ? 'purchase_tap' : 'paywall_tap', offer.id);
     setBusy(true);
     setError('');
+    setWaiting(null);
     try {
-      await buy(offer);
-      await onPro(offer);
+      if ((await buy(offer)) === 'pending') setWaiting(offer);
+      else await done(offer);
     } catch (e) {
       if (!(e instanceof Error && e.message === 'cancelled'))
         setError(e instanceof Error ? e.message : 'The purchase failed.');
@@ -89,9 +114,10 @@ export function usePlans(/** @type {(offer:Offer|null)=>void|Promise<void>} */ o
   const doRestore = async () => {
     setBusy(true);
     setError('');
+    setWaiting(null);
     try {
       const ent = await restore();
-      if (proActive(ent, Date.now())) await onPro(null);
+      if (proActive(ent, Date.now())) await done(null);
       else setError(`No purchase was found for this ${copy.storeAccount}.`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Restore failed.');
@@ -99,7 +125,8 @@ export function usePlans(/** @type {(offer:Offer|null)=>void|Promise<void>} */ o
       setBusy(false);
     }
   };
-  return { offers, plan, setPlan, offer, busy, error, purchase, restore: doRestore };
+  const pending = waiting ? 'Payment pending; Pro turns on when it completes.' : '';
+  return { offers, plan, setPlan, offer, busy, error, pending, purchase, restore: doRestore };
 }
 
 /** What Pro includes. Everything: there is no free tier. */
@@ -219,7 +246,7 @@ export function TrialTimeline({ offer }) {
 /** Error, the buy button with price and renewal terms, then Restore, Terms and Privacy.
  * @param {{plans:ReturnType<typeof usePlans>}} props */
 export function BuyFooter({ plans }) {
-  const { offer, busy, error } = plans;
+  const { offer, busy, error, pending } = plans;
   const terms = termsText(offer);
   const then = trialPriceText(offer);
   return (
@@ -230,6 +257,7 @@ export function BuyFooter({ plans }) {
           {error}
         </Banner>
       )}
+      {!!pending && <Banner testID="paywall-pending">{pending}</Banner>}
       <Button
         label={busy ? 'Working…' : ctaLabel(offer)}
         disabled={busy || !offer?.available}
@@ -270,6 +298,28 @@ export function BuyFooter({ plans }) {
           testID="paywall-privacy"
         />
       </View>
+    </View>
+  );
+}
+
+/**
+ * A paywall's two halves: the pitch (what Pro does) and the plans with the buy button. On a wide
+ * iPad they sit side by side, the plans on a card; on a phone they stack as before.
+ * @param {{pitch:React.ReactNode,plans:React.ReactNode}} props
+ */
+export function PaywallSplit({ pitch, plans }) {
+  const { columns } = useLayout({ inTabs: false });
+  if (!columns)
+    return (
+      <>
+        {pitch}
+        {plans}
+      </>
+    );
+  return (
+    <View style={{ flexDirection: 'row', gap: 40, alignItems: 'center' }}>
+      <View style={{ flex: 1, gap: 18 }}>{pitch}</View>
+      <View style={[s.card, { flex: 1, padding: 24, gap: 14, borderRadius: 20 }]}>{plans}</View>
     </View>
   );
 }

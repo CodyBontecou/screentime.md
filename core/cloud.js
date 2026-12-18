@@ -9,6 +9,7 @@
  * own files and pulls everyone else's, so a device still writes only its own files.
  *
  * Pure: hashing, AES-GCM, randomness, HTTP and file access come from the host. */
+import { assertNoDemoText } from './demo.js';
 
 /** Host primitives. `seal` returns ciphertext followed by the 16-byte GCM tag; `open` takes the
  * same and throws when the tag does not verify.
@@ -273,6 +274,7 @@ export async function cloudName(c, keys, path) {
 
 /** @param {CloudCrypto} c @param {CloudKeys} keys @param {string} path @param {string} text */
 export async function sealFile(c, keys, path, text) {
+  assertNoDemoText(text, 'uploaded to screentime.md Cloud');
   const hid = await cloudName(c, keys, path);
   return {
     hid,

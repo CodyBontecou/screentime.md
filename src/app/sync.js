@@ -128,13 +128,13 @@ function CloudSection({ busy, run, onProgress }) {
             label="Part of Pro: see plans"
             kind="outline"
             testID="cloud-pro"
-            onPress={() => router.push('/paywall')}
+            onPress={() => router.push('/paywall?from=sync')}
           />
         ) : (
           <>
             <Button
               label="Start cloud sync"
-              disabled={busy || sampleMode}
+              disabled={busy}
               testID="cloud-start"
               onPress={() => void start()}
             />
@@ -210,7 +210,7 @@ function CloudSection({ busy, run, onProgress }) {
             <Banner tone="warn">
               <Text>
                 {confirm === 'leave'
-                  ? 'This phone stops cloud sync and its files are removed from the cloud. Your other devices keep syncing.'
+                  ? 'This phone stops cloud sync and its files are removed from the cloud. Your other devices keep syncing. The sync key isn’t revoked: anyone who has it can still read new files. To shut them out, change the key from a device that stays.'
                   : confirm === 'rotate'
                     ? 'A new key replaces the current one and the recovery key. Removed devices, and anyone with the old key or recovery key, can’t read anything synced after this. Your other devices stop syncing until they join again with a code from this phone.'
                     : 'Every device’s synced files are deleted from screentime.md Cloud and the key stops working everywhere. Data on each device stays.'}
@@ -293,14 +293,20 @@ export default function SyncScreen() {
     setMessage(null);
     try {
       const r = await work();
-      setMessage({
-        tone: 'good',
-        text: r.text
-          ? r.text
-          : syncState().viewOnly
-            ? `Read your other devices from ${r.folder}. ${copy.noOwnData}`
-            : `Wrote ${r.written} ${r.written === 1 ? 'day' : 'days'} to ${r.folder}.`,
-      });
+      const after = syncState();
+      // Leaving the cloud clears the folder: don't name one that is no longer chosen.
+      setMessage(
+        !after.folderId
+          ? null
+          : {
+              tone: 'good',
+              text: r.text
+                ? r.text
+                : after.viewOnly
+                  ? `Read your other devices from ${r.folder}. ${copy.noOwnData}`
+                  : `Wrote ${r.written} ${r.written === 1 ? 'day' : 'days'} to ${r.folder}.`,
+            },
+      );
       void syncBackgroundTask().catch(() => {});
     } catch (error) {
       const text = error instanceof Error ? error.message : 'Sync failed.';

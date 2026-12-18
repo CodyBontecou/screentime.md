@@ -5,3 +5,4 @@ shared/
 build/native/
 .derived/
 build/embedded.provisionprofile
+build/development.provisionprofile

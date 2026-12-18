@@ -34,7 +34,23 @@ steps:
       visible: { id: stat-peak }
   - assert:
       visible: { id: day-donut }
+  - echo: Toggle the app list from Focused to Running time and back
+  - scroll-to:
+      target: { id: metric-running }
+  - tap:
+      id: metric-running
+  - await:
+      visible: { text: 'Running apps, every device' }
+      timeout: 5000
+  - tap:
+      id: metric-focused
+  - await:
+      visible: { text: 'Top apps, every device' }
+      timeout: 5000
   - echo: 'Switch to Week: expect period insights and the distribution donut'
+  - scroll-to:
+      target: { id: span-7 }
+      direction: up
   - tap:
       id: span-7
   - await:

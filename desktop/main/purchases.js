@@ -1,12 +1,16 @@
 import { inAppPurchase } from 'electron';
-import { planFor, productIds, trialLength } from '../shared/core/plans.js';
+import { readFile } from 'node:fs/promises';
+import { productIds, trialLength } from '../shared/core/plans.js';
+import { afterTransactions, parseReceipt, recheck } from './entitlement.js';
 
 /** @typedef {import('../shared/core/plans.js').Entitlement} Entitlement */
 
+const productIdsList = /** @type {string[]} */ (Object.values(productIds));
+
 /** Mac App Store purchases. The macOS app shares the iOS bundle id, so with Universal
  * Purchase in App Store Connect a Pro subscription bought on either works on both.
- * Electron's StoreKit bridge reports transactions but cannot validate receipts on device;
- * Pro is granted from purchased/restored transactions and re-checked by Restore. */
+ * Pro is granted from purchased/restored transactions; a subscription lasts until the expiry
+ * the App Store receipt gives (main/entitlement.js), re-checked at launch and daily. */
 export class Purchases {
   /** `saveTransaction` keeps the id of the purchase for screentime.md Cloud's server check.
    * @param {{entitlement:()=>Entitlement,save:(e:Entitlement)=>Promise<void>,saveTransaction:(id:string)=>Promise<void>,transactionId:()=>string,changed:()=>void}} options */
@@ -38,6 +42,7 @@ export class Purchases {
       });
       return;
     }
+    await this.check();
     if (!this.available) return;
     inAppPurchase.on(
       'transactions-updated',
@@ -80,26 +85,54 @@ export class Purchases {
     this.options.changed();
   }
 
+  /** The purchases in this Mac's App Store receipt, or null when there is none to read.
+   * @returns {Promise<import('./entitlement.js').ReceiptPurchase[]|null>} */
+  async receipt() {
+    if (!this.available) return null;
+    try {
+      return parseReceipt(await readFile(inAppPurchase.getReceiptURL()));
+    } catch {
+      return null;
+    }
+  }
+
+  /** At launch and daily: end a subscription past its expiry (plus the offline grace period),
+   * or extend it from renewals in the receipt. */
+  async check() {
+    const current = this.options.entitlement();
+    const next = recheck(current, await this.receipt(), Date.now());
+    if (JSON.stringify(next) === JSON.stringify(current)) return;
+    await this.options.save(next);
+    this.options.changed();
+  }
+
   /** @param {Electron.Transaction[]} transactions */
   async onTransactions(transactions) {
+    /** @type {{productId:string,state:'purchased'|'restored',date:number}[]} */
+    const done = [];
     for (const t of transactions) {
-      const plan = planFor(t.payment.productIdentifier);
-      if ((t.transactionState === 'purchased' || t.transactionState === 'restored') && plan) {
-        await this.options.save({
-          pro: true,
-          plan,
-          expiresAt: null,
-          trialEndsAt: null,
-          checkedAt: Date.now(),
+      if (t.transactionState === 'purchased' || t.transactionState === 'restored') {
+        done.push({
+          productId: t.payment.productIdentifier,
+          state: t.transactionState,
+          date: Date.parse(t.transactionDate),
         });
         const id = t.originalTransactionIdentifier || t.transactionIdentifier;
-        if (id) await this.options.saveTransaction(id);
+        if (id && productIdsList.includes(t.payment.productIdentifier))
+          await this.options.saveTransaction(id);
         this.error = null;
       } else if (t.transactionState === 'failed') {
         this.error = t.errorMessage || 'The purchase did not complete.';
       }
       if (t.transactionState !== 'purchasing' && t.transactionState !== 'deferred')
         inAppPurchase.finishTransactionByDate(t.transactionDate);
+    }
+    if (done.length) {
+      const before = this.options.entitlement();
+      const next = afterTransactions(before, done, await this.receipt(), Date.now());
+      await this.options.save(next);
+      if (!next.pro && done.every((t) => t.state === 'restored'))
+        this.error = 'The App Store has no current screentime.md Pro purchase for this Apple ID.';
     }
     this.options.changed();
   }

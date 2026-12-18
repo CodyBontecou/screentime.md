@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screentime_widget_label">இன்றைய திரை நேரம்</string>
+    <string name="screentime_widget_description">இன்றைய திரை நேரமும் முதன்மை வகையும்.</string>
+</resources>

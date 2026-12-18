@@ -194,7 +194,8 @@ export class Exporter {
       const runs = await this.run(work.days, true);
       await this.options.update((next) => {
         if (work.through !== null) next.export.state.handledThrough = work.through;
-        if (work.days.some((d) => d.reason === 'refresh')) next.export.state.lastRefreshAt = now;
+        // Today written as a partial note (a refresh or "include today") resets the interval.
+        if (work.days.some((d) => d.partial)) next.export.state.lastRefreshAt = now;
       });
       const failed = runs.filter((r) => !r.ok);
       if (failed.length && s.export.schedule.notifyOnFailure)

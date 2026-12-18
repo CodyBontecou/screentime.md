@@ -64,3 +64,6 @@ steps:
   - await:
       hidden: { id: cloud-last }
       timeout: 5000
+  - await:
+      hidden: { id: sync-message }
+      timeout: 5000

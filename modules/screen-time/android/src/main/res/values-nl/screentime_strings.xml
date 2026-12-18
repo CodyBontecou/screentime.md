@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screentime_widget_label">Schermtijd vandaag</string>
+    <string name="screentime_widget_description">De schermtijd van vandaag en de populairste categorie.</string>
+</resources>

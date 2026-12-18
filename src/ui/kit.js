@@ -1,6 +1,11 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Children, Fragment } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { router } from 'expo-router';
+import { setDemo } from '../../client/demo.js';
+import { demoBannerText } from '../../core/demo.js';
+import { useDemo } from './hooks.js';
 
 export const color = {
   ground: '#fafafa',
@@ -31,19 +36,147 @@ export const mono = {
   fontVariant: /** @type {['tabular-nums']} */ (['tabular-nums']),
 };
 
-/** @param {{children:React.ReactNode,scroll?:boolean,edges?:('top'|'bottom')[],testID?:string}} props */
-export function Screen({ children, scroll = true, edges = ['top'], testID }) {
+/** Width of the iPad sidebar that replaces the tab bar (see src/ui/sidebar.js). */
+export const SIDEBAR_WIDTH = 264;
+/** A single column never grows past this, so phone layouts don't stretch across an iPad. */
+export const READING_WIDTH = 680;
+/** Grid screens (the tabs on a wide iPad) stop growing here. */
+const GRID_WIDTH = 1120;
+
+/**
+ * How much room the screen has. `sidebar`: the window is iPad-wide (768 pt or more), so the tabs
+ * become a sidebar. `columns`: the content area beside it fits two columns of cards. Split View and
+ * Slide Over shrink the window, and the layout follows it back to the phone one.
+ * @param {{inTabs?:boolean}} [opts] `inTabs`: the screen sits beside the sidebar.
+ */
+export function useLayout({ inTabs = true } = {}) {
+  const { width, height } = useWindowDimensions();
+  const sidebar = width >= 768;
+  const content = width - (sidebar && inTabs ? SIDEBAR_WIDTH : 0);
+  return { sidebar, columns: content >= 720, width: content, landscape: width > height };
+}
+
+/**
+ * `grid`: the screen lays cards out with `Columns` on wide iPads, so it may use the full width.
+ * Other screens keep a centred reading column there.
+ * @param {{children:React.ReactNode,scroll?:boolean,edges?:('top'|'bottom')[],testID?:string,grid?:boolean,inTabs?:boolean}} props
+ */
+export function Screen({ children, scroll = true, edges = ['top'], testID, grid = false, inTabs }) {
+  const { sidebar, columns } = useLayout({ inTabs: inTabs ?? grid });
+  const wide = sidebar && (grid ? columns : true);
+  const frame = wide
+    ? {
+        width: '100%',
+        maxWidth: grid ? GRID_WIDTH : READING_WIDTH,
+        alignSelf: /** @type {const} */ ('center'),
+        paddingHorizontal: grid ? 32 : 24,
+        paddingTop: 24,
+      }
+    : null;
   return (
     <SafeAreaView style={s.screen} edges={edges} testID={testID}>
+      <DemoBanner />
       {scroll ? (
-        <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={[s.content, frame]} keyboardShouldPersistTaps="handled">
           {children}
         </ScrollView>
       ) : (
-        <View style={[s.content, { flex: 1 }]}>{children}</View>
+        <View style={[s.content, frame, { flex: 1 }]}>{children}</View>
       )}
     </SafeAreaView>
   );
+}
+
+/** Pinned above every screen while demo data is showing (client/demo.js): the numbers are
+ * fictional, and Exit demo returns to the real state. */
+function DemoBanner() {
+  const demo = useDemo();
+  if (!demo) return null;
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        backgroundColor: color.warnSoft,
+        borderBottomWidth: 1,
+        borderBottomColor: color.warn,
+      }}
+      testID="demo-banner"
+    >
+      <Text
+        style={{ flex: 1, fontSize: 14, fontWeight: '700', color: color.warnInk }}
+        accessibilityRole="alert"
+      >
+        {demoBannerText}
+      </Text>
+      <Pressable
+        onPress={() => {
+          setDemo(false);
+          router.replace('/');
+        }}
+        accessibilityRole="button"
+        testID="demo-exit"
+        hitSlop={8}
+        style={{
+          paddingHorizontal: 12,
+          paddingVertical: 6,
+          borderRadius: 8,
+          backgroundColor: color.warn,
+        }}
+      >
+        <Text style={{ fontSize: 14, fontWeight: '600', color: '#fff' }}>Exit demo</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/**
+ * Cards side by side on a wide iPad, stacked as on the phone otherwise. Each child is a column;
+ * `spans` gives their relative widths (like a 12-column grid: [4, 8]). Wrap several cards in `Col`
+ * to stack them inside one column. Falsy children are dropped, and a lone column takes the row.
+ * Spans follow the children as written, so a dropped child shifts nothing: spans[i] is child i.
+ * @param {{children:React.ReactNode,spans?:number[],align?:'start'|'stretch'}} props
+ */
+export function Columns({ children, spans, align = 'start' }) {
+  const { columns } = useLayout();
+  // forEach visits null and false too, so each child keeps its index into `spans`; empty ones
+  // (`{cond && <Card />}` when cond is false) leave no column.
+  /** @type {{node:React.ReactNode,i:number}[]} */
+  const items = [];
+  Children.forEach(children, (node, i) => {
+    if (node !== null && node !== undefined && typeof node !== 'boolean') items.push({ node, i });
+  });
+  if (!columns)
+    return (
+      <>
+        {items.map(({ node, i }) => (
+          <Fragment key={i}>{node}</Fragment>
+        ))}
+      </>
+    );
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        gap: 14,
+        alignItems: align === 'stretch' ? 'stretch' : 'flex-start',
+      }}
+    >
+      {items.map(({ node, i }) => (
+        <View key={i} style={{ flex: spans?.[i] ?? 1, minWidth: 0, gap: 14 }}>
+          {node}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** Several cards stacked inside one of `Columns`' columns. @param {{children:React.ReactNode}} props */
+export function Col({ children }) {
+  return <View style={{ gap: 14 }}>{children}</View>;
 }
 
 /** @param {{children:React.ReactNode,style?:import('react-native').StyleProp<import('react-native').ViewStyle>,padded?:boolean}} props */
@@ -102,8 +235,9 @@ export function Button({ label, onPress, disabled, kind = 'primary', testID, ico
   );
 }
 
-/** @template {string} T @param {{options:{value:T,label:string}[],value:T,onChange:(v:T)=>void,label:string}} props */
-export function Segmented({ options, value, onChange, label }) {
+/** `idPrefix` names each option's testID (`segment-<value>` by default).
+ * @template {string} T @param {{options:{value:T,label:string}[],value:T,onChange:(v:T)=>void,label:string,idPrefix?:string}} props */
+export function Segmented({ options, value, onChange, label, idPrefix = 'segment' }) {
   return (
     <View style={s.segmented} accessibilityRole="radiogroup" accessibilityLabel={label}>
       {options.map((o) => (
@@ -112,7 +246,7 @@ export function Segmented({ options, value, onChange, label }) {
           onPress={() => onChange(o.value)}
           accessibilityRole="radio"
           accessibilityState={{ checked: o.value === value }}
-          testID={`segment-${o.value}`}
+          testID={`${idPrefix}-${o.value}`}
           style={[s.segment, o.value === value && s.segmentOn]}
         >
           <Text style={[s.segmentText, o.value === value && { color: color.ink }]}>{o.label}</Text>

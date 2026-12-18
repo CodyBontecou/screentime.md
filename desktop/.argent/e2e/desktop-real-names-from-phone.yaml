@@ -21,7 +21,7 @@ steps:
           - --dev-pro
           - --notify-log=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-real/notify.log
   - echo: Real folder. A name set on an iPhone shows on the Mac. Overview, previous day
-  - await: { visible: { id: nav-overview }, timeout: 20000 }
+  - await: { visible: { id: sync-status }, timeout: 20000 }
   - await: { idle: true }
   - tap: { text: Previous day }
   - await: { visible: { text: Thumble }, timeout: 10000 }

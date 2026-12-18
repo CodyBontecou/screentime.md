@@ -1,0 +1,66 @@
+# Desktop first scheduled run (Health.md parity): a custom schedule (every 2 days from today at
+# 00:00, 2 days per run, include today) that was turned on just before today's 00:00 run. On start
+# the app must run it: one Markdown note each for the day before yesterday, yesterday and today
+# (partial), three Done "scheduled" runs in History, today's run marked handled, no failed days,
+# and the next run two days later at 12:00 AM.
+#
+# Prerequisites: none beyond a Mac with the desktop deps installed; the test builds its own
+#   fictional sample profile at /tmp/screentime-md-e2e/desktop-schedule-first-run (test Pro via
+#   --dev-pro). The run time is backdated by the setup script (enabledAt one minute before today's
+#   00:00), which is what the scheduler sees at a real first run.
+# Side effects: none outside /tmp/screentime-md-e2e/desktop-schedule-first-run (profile, sync
+#   folder and out/Screen Time/ notes).
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: chromium
+steps:
+  # The runner boots the first launch before step 1, so the profile is reset under a running
+  # app; the second launch starts a fresh app on the fresh profile and closes the first one.
+  - launch:
+      chromium:
+        path: ../../desktop
+        args:
+          - --data-dir=/tmp/screentime-md-e2e/desktop-schedule-first-run/data
+          - --notify-log=/tmp/screentime-md-e2e/desktop-schedule-first-run/notify.log
+          - --dev-pro
+  - echo: 'Setup: fresh sample profile with an export folder and a custom schedule (every 2 days
+      from today at 00:00, 2 days per run, include today) whose first run is due now'
+  - script:
+      path: scripts/desktop-schedule-first-run-setup.mjs
+      timeout: 120000
+  - launch:
+      chromium:
+        path: ../../desktop
+        args:
+          - --data-dir=/tmp/screentime-md-e2e/desktop-schedule-first-run/data
+          - --notify-log=/tmp/screentime-md-e2e/desktop-schedule-first-run/notify.log
+          - --dev-pro
+  - await:
+      visible: { id: nav-overview }
+      timeout: 20000
+  - await: { idle: true }
+
+  - echo: "Wait for the first run: expect the day before yesterday, yesterday and today (partial)
+      as Markdown files, 3 ok scheduled runs, today's run handled, no failed days"
+  - script:
+      path: scripts/desktop-schedule-first-run-check.mjs
+      timeout: 120000
+
+  - echo: 'Open Export: History lists the scheduled runs as Done; the schedule shows the next run'
+  - tap: { id: nav-export }
+  # Raw waits kept: the Next line starts below the fold, where the runner tree drops it.
+  - tool: await-ui-element
+    args:
+      condition: exists
+      selector:
+        identifier: sched-next
+      timeoutMs: 15000
+  - tool: await-ui-element
+    args:
+      condition: text
+      selector:
+        identifier: sched-next
+      expectedText: 12:00 AM
+  - scroll-to: { target: { text: · scheduled } }
+  - await: { visible: { text: · scheduled } }

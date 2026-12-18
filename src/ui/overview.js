@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { Card, color, mono, s, series, seriesOther } from './kit.js';
+import { Card, color, mono, s, series, seriesOther, useLayout } from './kit.js';
 import { formatMinutes, hourLabel } from '../../core/summary.js';
 import { donutArcs, sharePct } from '../../core/overview.js';
 
@@ -48,15 +48,17 @@ export function ChangeBadge({ pct, label, testID }) {
 
 /** @param {{tiles:{label:string,value:string,detail?:string,icon:string,tint:string,testID?:string}[]}} props */
 export function StatTiles({ tiles }) {
+  // A wide iPad has room for all four tiles in one row.
+  const { columns } = useLayout();
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+    <View style={{ flexDirection: 'row', flexWrap: columns ? 'nowrap' : 'wrap', gap: 8 }}>
       {tiles.map((t) => (
         <View
           key={t.label}
           testID={t.testID}
           accessible
           accessibilityLabel={`${t.label}, ${t.value}${t.detail ? `, ${t.detail}` : ''}`}
-          style={[s.card, { flexGrow: 1, flexBasis: '45%', padding: 12, gap: 6 }]}
+          style={[s.card, { flexGrow: 1, flexBasis: columns ? 0 : '45%', padding: 12, gap: 6 }]}
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <View

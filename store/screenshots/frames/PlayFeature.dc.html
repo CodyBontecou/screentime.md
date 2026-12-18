@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Google Play · feature graphic</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;display=swap"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          a {
+            color: #5aa2ff;
+          }
+          a:hover {
+            color: #8bbcff;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          position: relative;
+          width: 1024px;
+          height: 500px;
+          overflow: hidden;
+          background:
+            radial-gradient(60% 45% at 75% 78%, rgba(0, 107, 255, 0.38), transparent 70%),
+            radial-gradient(50% 35% at 10% 100%, rgba(90, 162, 255, 0.16), transparent 70%), #171717;
+          color: #ffffff;
+          font-family: Geist, Inter, system-ui, sans-serif;
+          -webkit-font-smoothing: antialiased;
+        "
+      >
+        <div
+          style="
+            position: absolute;
+            left: 64px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 600px;
+            z-index: 2;
+          "
+        >
+          <div
+            style="
+              display: flex;
+              align-items: center;
+              gap: 11px;
+              font-size: 23px;
+              font-weight: 600;
+              letter-spacing: -0.02em;
+            "
+          >
+            <img
+              src="/_blob/9ae37f385d87ef8cbd175b2066853715"
+              alt=""
+              style="
+                width: 43px;
+                height: 43px;
+                border-radius: 22%;
+                box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+              "
+            />
+            <span>screentime.md</span>
+          </div>
+          <h1
+            style="
+              margin: 33px 0 0;
+              font-size: 62px;
+              line-height: 1.02;
+              font-weight: 700;
+              letter-spacing: -0.04em;
+            "
+          >
+            Your screen time,<br /><span style="color: #5aa2ff">written down</span>.
+          </h1>
+        </div>
+        <div
+          style="
+            position: absolute;
+            left: 650px;
+            top: 60px;
+            z-index: 1;
+            width: 300px;
+            padding: 8px;
+            background: #050505;
+            border-radius: 33px;
+            box-shadow:
+              0 0 0 1px #3a3a3a,
+              0 18px 42px rgba(0, 0, 0, 0.5);
+          "
+        >
+          <img
+            src="/_blob/60a70b0311abdf609cd9ec5a5c9f8e5a"
+            alt="screentime.md Trends on a Pixel"
+            style="display: block; width: 100%; border-radius: 25px"
+          />
+        </div>
+      </div>
+    </x-dc>
+    <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1024,"height":500}}'>
+      class Component extends DCLogic {
+        renderVals() {
+          return {};
+        }
+      }
+    </script>
+  </body>
+</html>

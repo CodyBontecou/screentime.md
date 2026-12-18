@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import { requireOptionalNativeModule } from 'expo';
+import { demoOn } from './demo.js';
 import { widgetProps } from '../core/multi-device.js';
 
 /** iOS: the widget is built only when the app config turns it on (app.config.js,
@@ -31,7 +32,8 @@ function widget() {
  * Android: the widget's own preferences).
  * @param {{minutes:number|null,categories:{name:string,minutes:number}[],scope:string,now:Date}} input */
 export function updateWidget(input) {
-  if (!widgetEnabled) return;
+  // Demo data never reaches the widget (docs/demo-mode.md).
+  if (!widgetEnabled || demoOn()) return;
   const props = widgetProps(input);
   if (Platform.OS === 'android') {
     void screenTime?.setWidget?.(props).catch(() => {});

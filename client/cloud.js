@@ -4,7 +4,8 @@ import { fetch as expoFetch } from 'expo/fetch';
 import { Directory, File, Paths } from 'expo-file-system';
 import { getJSON, setJSON } from './db.js';
 import { currentEntitlement, purchaseProof } from './purchases.js';
-import { devCloudBase } from './env.js';
+import { devCloudBase, sampleMode } from './env.js';
+import { sampleCloudFetch } from './sample-cloud.js';
 import { syncState } from './sync-state.js';
 import {
   base32,
@@ -75,13 +76,15 @@ const expoCrypto = {
 
 /** @type {import('../core/cloud.js').FetchLike} */
 const fetchBytes = (url, init) =>
-  expoFetch(url, {
-    method: init.method,
-    headers: init.headers,
-    ...(init.body === undefined
-      ? {}
-      : { body: /** @type {import('expo/fetch').FetchRequestInit['body']} */ (init.body) }),
-  });
+  sampleMode
+    ? sampleCloudFetch(url, init)
+    : expoFetch(url, {
+        method: init.method,
+        headers: init.headers,
+        ...(init.body === undefined
+          ? {}
+          : { body: /** @type {import('expo/fetch').FetchRequestInit['body']} */ (init.body) }),
+      });
 
 export function cloudOn() {
   return syncState().folderId === cloudFolderId;
