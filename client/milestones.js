@@ -1,5 +1,5 @@
 import { AppState, Platform } from 'react-native';
-import Constants from 'expo-constants';
+import * as Application from 'expo-application';
 import { getJSON, setJSON } from './db.js';
 import { milestonesLogOnly, milestonesRegion } from './env.js';
 import { createRecorder } from './milestone-recorder.js';
@@ -29,7 +29,9 @@ const platform = Platform.OS === 'android' ? 'android' : Platform.OS === 'ios' ?
 export const milestones = createRecorder({
   delivery: platform === null ? 'disabled' : milestonesLogOnly ? 'logOnly' : 'production',
   platform: platform ?? 'ios',
-  version: Constants.expoConfig?.version,
+  // The installed build's own version (CFBundleShortVersionString / versionName). app.json's
+  // `version` stays 1.0 while Play releases set versionName at build time (-Pscreentime.versionName).
+  version: Application.nativeApplicationVersion,
   load: () => parseMilestoneState(getJSON(key, {})),
   save: (state) => setJSON(key, state),
   async send(body) {

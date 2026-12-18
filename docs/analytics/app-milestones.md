@@ -25,8 +25,10 @@ Content-Type: application/json
 
 - `consent`: `default` (opt-out region, the user hasn't turned it off) or `explicit` (the user chose Allow
   or turned the switch on).
-- `platform`: `ios` (iPhone and iPad) or `android`. `version`: the marketing version from `app.json`,
-  `MAJOR.MINOR[.PATCH]` only. A version with any suffix is never sent.
+- `platform`: `ios` (iPhone and iPad) or `android`. `version`: the installed build's marketing version
+  (`CFBundleShortVersionString` on iOS, `versionName` on Android, read with `expo-application`; Play
+  releases set it at build time, so it isn't `app.json`'s), `MAJOR.MINOR[.PATCH]` only. A version with
+  any suffix is never sent.
 - `events`: 1–20 milestones. A milestone is a `name` and a `label` (`""` when it has none).
 
 **Never sent or stored:** usage data of any kind (see above), install, device, account or advertising
