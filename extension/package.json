@@ -12,9 +12,9 @@
     "check": "node scripts/check.js"
   },
   "devDependencies": {
-    "@types/chrome": "^0.3.8",
+    "@types/chrome": "^0.3.10",
     "@types/node": "^22.20.7",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.2",
     "typescript": "~6.0.3"
   }
 }
