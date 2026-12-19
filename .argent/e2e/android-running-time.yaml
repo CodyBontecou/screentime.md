@@ -1,0 +1,86 @@
+# Android running time: an app playing in the background counts as running, not as focus.
+# Chrome plays a looping tone (media volume at 0) from a local page, goes to the background for
+# 75 s, and screentime.md's Today shows Chrome in the Running list (Focused / Running switch).
+# On Android an app counts as running while the screen is on and the app is visible or runs a
+# foreground service; Chrome's media playback runs one. No minutes are checked: they depend on the
+# phone's real usage today.
+#
+# Prerequisites: an Android phone or emulator (Android 10+, English locale) with Chrome and a
+#   build of tech.isolated.screentime (with Pro, e.g. EXPO_PUBLIC_DEV_PRO=1) that has finished
+#   onboarding and has Usage Access. python3 and adb on the host. The screen stays on and unlocked.
+#   Run: argent e2e run android-running-time --platform android --device <serial>
+# Last replayed 2026-12-03 on a Pixel 7 (Android 17).
+# Side effects: media volume set to 0 (not restored); a localhost:8765 tab left in Chrome; ~2 min
+#   of real usage recorded on the phone; a local server on 127.0.0.1:8765 and an adb reverse
+#   while the test runs (the shutdown script removes both and pauses the tone).
+# Coordinate exceptions: the Play tone tap. The page's content comes from Chrome's web view,
+#   which the runner's tree doesn't include, so no selector can reach the button; the raw check
+#   right after it proves the tap landed.
+version: 2
+requires:
+  platform: android
+steps:
+  - echo: 'Setup: media volume to 0; serve a looping-tone page to the phone at http://localhost:8765/'
+  - script:
+      path: scripts/android-running-time-setup.mjs
+  - echo: Restart Chrome and open the tone page. Expect its Play tone button
+  - launch: com.android.chrome
+  - tool: open-url
+    args:
+      url: http://localhost:8765/
+  # Web content (from Chrome DevTools) is only in the live tree, so these checks stay raw.
+  - tool: await-ui-element
+    args:
+      condition: visible
+      selector:
+        identifier: play
+      timeoutMs: 15000
+  - await: { idle: true }
+  - echo: Tap Play tone. Expect the page to say Playing
+  # Coordinate exception: the Play tone button, inside Chrome's web view (see the header).
+  - tap: { x: 0.353, y: 0.221 }
+  - tool: await-ui-element
+    args:
+      condition: text
+      selector:
+        identifier: s
+      expectedText: Playing
+      textMatch: equals
+  - echo: 'Go Home: Chrome keeps playing in the background (media foreground service) for 75 s'
+  - tool: button
+    args:
+      button: home
+  - await:
+      visible: { id: 'com.google.android.apps.nexuslauncher:id/workspace' }
+  - echo: After 75 s, restart screentime.md. Expect Today
+  - tool: restart-app
+    args:
+      bundleId: tech.isolated.screentime
+    delayMs: 75000
+  - await:
+      visible: { id: today-total }
+      timeout: 30000
+  - await: { idle: true }
+  - echo: Scroll to the Focused / Running switch and pick Running. Expect the Running apps list
+      with Chrome
+  - scroll-to:
+      target: { id: segment-running }
+  - tap: { id: segment-running }
+  - await:
+      visible: { text: Running apps }
+  - scroll-to:
+      target: { id: app-row-com.android.chrome }
+  - await:
+      visible: { id: app-row-com.android.chrome }
+  - echo: Back to Focused. Expect Top apps; the Running apps list goes away
+  - scroll-to:
+      target: { id: segment-focused }
+  - tap: { id: segment-focused }
+  - await:
+      hidden: { text: Running apps }
+  - await:
+      visible: { text: Top apps }
+shutdown:
+  - echo: 'Cleanup: pause the tone, remove the port forward, stop the local server'
+  - script:
+      path: scripts/android-running-time-cleanup.mjs
