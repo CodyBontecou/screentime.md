@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screentime_widget_label">Bugünkü ekran süresi</string>
+    <string name="screentime_widget_description">Bugünkü ekran süresi ve en çok kullanılan kategori.</string>
+</resources>

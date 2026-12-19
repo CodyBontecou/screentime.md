@@ -1,6 +1,6 @@
 # screentime.md
 
-Reads Screen Time on the phone and turns it into notes and files you keep: Markdown, JSON or CSV, written to an Obsidian vault, a Files folder, the app's own folder, or POSTed to your own endpoint. Exports run by hand or on a daily or weekly schedule. There is no account and no server.
+Reads Screen Time on the phone and turns it into notes and files you keep: Markdown, JSON or CSV, written to an Obsidian vault, a Files folder, the app's own folder, or POSTed to your own endpoint. Exports run by hand or on a daily or weekly schedule. There is no account, and data stays on your devices unless you export it or turn on screentime.md Cloud, which is end-to-end encrypted (docs/cloud-sync.md).
 
 ## The app
 
@@ -38,6 +38,7 @@ A free download with a hard paywall: there is no free tier. Without Pro the app 
 - `modules/screen-time/` — Screen Time (iOS, FamilyControls + DeviceActivity) and Usage Access (Android) native module.
 - `modules/export-folder/` — iOS bookmark bridge for picked folders.
 - `plugins/without-push.cjs` — removes the push entitlement; the app uses local notifications only.
+- `plugins/android-release-signing.cjs` — signs Android release builds with the Play upload key when `screentime.upload*` Gradle properties (or `SCREENTIME_UPLOAD_*` env) are set, debug key otherwise; `-Pscreentime.versionCode` / `-Pscreentime.versionName` override the version.
 
 ## Commands
 
@@ -59,12 +60,14 @@ working. The app writes widget data only when the build has the App Group.
 
 `website/` is the screentime.md site: static pages in `website/public` served by a Cloudflare Worker (`website/worker.js`) on `screentime.md/*` and `www.screentime.md/*`. Pushes to `main` that touch `website/` deploy it (`.github/workflows/deploy-website.yml`); to deploy by hand, `cd website && npx wrangler deploy`.
 
-The domain used to host time.md, and shipped time.md Mac builds still call `/appcast.xml`, `/api/*` and `/myself-claim*` here. Any path that is not a file in `website/public` is passed through to `https://timemd.app`, so keep those paths free. The e2e test `.argent/e2e/website-landing.yaml` covers the page against a local `wrangler dev --port 8787`.
+The domain used to host time.md, and shipped time.md Mac builds still call `/appcast.xml`, `/api/*` and `/myself-claim*` here. `/privacy/`, `/terms/` and `/support/` are screentime.md pages (the privacy policy, Terms of Use and support page the stores link to). Any other path that is not a file in `website/public` is passed through to `https://timemd.app`, so keep those paths free. The e2e test `.argent/e2e/website-landing.yaml` covers the page against a local `wrangler dev --port 8787`.
 
 ## Before release
 
-- Apple must approve the Family Controls entitlements (`com.apple.developer.family-controls`, `…app-and-website-usage`) for `tech.isolated.screentime`. Reading usage also needs iOS 26.4+ and EU eligibility.
+- Apple must approve the Family Controls entitlements (`com.apple.developer.family-controls`, `…app-and-website-usage`) for `tech.isolated.screentime`. Reading usage also needs EU eligibility.
+- The iPhone app requires iOS 26.4 or later (`ios.deploymentTarget` in `app.json`, which also applies to the widget extension), the first version that lets apps read Screen Time data.
 - The iPhone app is for EU users only: outside the EU, iOS approves Screen Time without data access, so the app can't read the phone. In App Store Connect, set Pricing and Availability to the 27 EU countries only (AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE) and leave "make available in new countries" off. Android, the Mac app and the browser extensions are not limited.
 - Create the products in App Store Connect / Play Console: `tech.isolated.screentime.pro.yearly` and `.pro.weekly` (one subscription group, 7-day free trial) and `tech.isolated.screentime.lifetime` (non-consumable). Prices come from the store.
 - Add a privacy policy URL in App Store Connect; the in-app Privacy screen states the same policy.
 - Android: the user turns on Usage Access in Settings; `authorize()` opens that screen.
+- Android releases go through `.github/workflows/android-play-release.yml` (isobot's Play release contract): it builds, signs and uploads to the internal track. The secrets and variables it needs on the `google-play` environment are listed at its top.

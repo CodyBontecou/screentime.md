@@ -27,7 +27,7 @@ steps:
   - await: { visible: { id: include-apps } }
   - await: { idle: true }
   - tap: { id: onboarding-continue }
-  - echo: Screen Time access. Allow, then Continue on the system alert
+  - echo: Screen Time access. Continue (the app button), then Continue on the system alert
   - await: { visible: { id: onboarding-allow } }
   - await: { idle: true }
   - tap: { id: onboarding-allow }

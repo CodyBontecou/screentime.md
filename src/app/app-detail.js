@@ -16,7 +16,7 @@ import {
 import { DayBars, Heatmap, UsageList } from '../ui/charts.js';
 import { AreaTrend, ChangeBadge, InsightStrip, StatTiles } from '../ui/overview.js';
 import { viewOptions } from '../ui/devices.js';
-import { useAliases, useCombined, useDays, usePrefs, useSyncState } from '../ui/hooks.js';
+import { useAliases, useCombined, useDays, useDemo, usePrefs, useSyncState } from '../ui/hooks.js';
 import { today } from '../../client/data.js';
 import { ownDevice } from '../../client/combined.js';
 import { sampleMode } from '../../client/env.js';
@@ -53,7 +53,8 @@ export default function AppDetailScreen() {
   const sync = useSyncState();
   const p = usePrefs();
   const names = useAliases();
-  const multi = sampleMode || !!sync.folderId;
+  const demo = useDemo();
+  const multi = sampleMode || (!!sync.folderId && !demo);
   const combined = useCombined(last, count * 2, multi);
   const phoneLabel = ownDevice().name;
   const { value: mode, options } = viewOptions(combined.data, p.view, phoneLabel);

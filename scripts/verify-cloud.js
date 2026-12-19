@@ -26,6 +26,7 @@ import {
 } from '../core/cloud.js';
 import { productIds } from '../core/plans.js';
 import worker from '../cloud/worker.js';
+import { schemaColumns, wranglerColumns } from './check-cloud-schema.js';
 
 /** End-to-end check of screentime.md Cloud: core/cloud.js against the real cloud/worker.js,
  * with node:sqlite standing in for D1 and a Map for R2. */
@@ -110,6 +111,21 @@ const statement = (sql, values = []) => ({
   sql,
   values,
 });
+// The deploy's schema check (scripts/check-cloud-schema.js) reads the same columns D1 has.
+const schemaSql = readFileSync(new URL('../cloud/schema.sql', import.meta.url), 'utf8');
+const expectedColumns = schemaColumns(schemaSql);
+assert.deepEqual(Object.keys(expectedColumns), ['groups', 'files', 'pairings']);
+assert.ok(
+  expectedColumns.groups?.includes('paid_until') && expectedColumns.groups.includes('purchase'),
+);
+for (const [table, columns] of Object.entries(expectedColumns)) {
+  const rows = sqlite.prepare(`pragma table_info(${table})`).all();
+  // As `wrangler d1 execute --json` prints them.
+  assert.deepEqual(wranglerColumns([{ results: rows, success: true }]), columns, table);
+}
+assert.deepEqual(wranglerColumns([{ results: [{ name: 'id' }] }]), ['id']);
+assert.deepEqual(wranglerColumns({ error: 'x' }), []);
+
 /** @type {Map<string,ArrayBuffer>} */
 const blobs = new Map();
 /** @type {Record<string,any>} */
@@ -295,11 +311,28 @@ const appleTx = {
     tx: { productId: productIds.weekly, originalTransactionId: '3000', expiresDate: now - day },
     renewals: [{ productId: productIds.weekly, expiresDate: now - 2 * day }],
   },
-  4000: { tx: { productId: productIds.lifetime, originalTransactionId: '4000' }, sandbox: true },
+  // Sandbox (TestFlight, App Review): counts for 7 days from the purchase.
+  4000: {
+    tx: { productId: productIds.lifetime, originalTransactionId: '4000', purchaseDate: now - day },
+    sandbox: true,
+  },
+  4100: {
+    tx: {
+      productId: productIds.lifetime,
+      originalTransactionId: '4100',
+      originalPurchaseDate: now - 8 * day,
+    },
+    sandbox: true,
+  },
   5000: {
     tx: { productId: productIds.lifetime, originalTransactionId: '5000', revocationDate: now },
   },
   6000: { tx: { productId: 'com.other.app.pro', originalTransactionId: '6000' } },
+  // Before the app is on the App Store, production answers 401 and the sandbox has the purchase.
+  8000: {
+    tx: { productId: productIds.lifetime, originalTransactionId: '8000', purchaseDate: now },
+    sandbox: true,
+  },
 };
 /** @type {Record<string,{kind:'sub'|'product',body:Record<string,unknown>}>} */
 const playTokens = {
@@ -324,6 +357,40 @@ const playTokens = {
   'token-lifetime-1': {
     kind: 'product',
     body: { purchaseState: 0, orderId: 'GPA.9999-0000-1111-22222' },
+  },
+  // License testers' purchases: free, so they count for 7 days from the purchase.
+  'token-lifetime-test-1': {
+    kind: 'product',
+    body: {
+      purchaseState: 0,
+      purchaseType: 0,
+      purchaseTimeMillis: String(now - day),
+      orderId: 'GPA.3333-0000-1111-22222',
+    },
+  },
+  'token-sub-test-1': {
+    kind: 'sub',
+    body: {
+      subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE',
+      latestOrderId: 'GPA.4444-2222-3333-44444',
+      startTime: new Date(now - 2 * day).toISOString(),
+      testPurchase: {},
+      lineItems: [
+        { productId: productIds.yearly, expiryTime: new Date(now + 100 * day).toISOString() },
+      ],
+    },
+  },
+  'token-sub-test-old-1': {
+    kind: 'sub',
+    body: {
+      subscriptionState: 'SUBSCRIPTION_STATE_ACTIVE',
+      latestOrderId: 'GPA.5555-2222-3333-44444',
+      startTime: new Date(now - 10 * day).toISOString(),
+      testPurchase: {},
+      lineItems: [
+        { productId: productIds.yearly, expiryTime: new Date(now + 100 * day).toISOString() },
+      ],
+    },
   },
 };
 /** @type {string[]} */
@@ -361,10 +428,15 @@ env.storeFetch = async (/** @type {string} */ url, /** @type {RequestInit} */ in
       'The App Store request is signed with the key',
     );
     const sandbox = u.hostname.includes('sandbox');
+    if (!sandbox && u.pathname.endsWith('/8000')) return reply({}, 401);
     const m = /^\/inApps\/v1\/(transactions|subscriptions)\/(\d+)$/.exec(u.pathname);
     const known = m ? appleTx[Number(m[2])] : undefined;
     if (!m || !known || !!known.sandbox !== sandbox) return reply({ errorCode: 4040010 }, 404);
-    const tx = { bundleId: 'tech.isolated.screentime', ...known.tx };
+    const tx = {
+      bundleId: 'tech.isolated.screentime',
+      environment: sandbox ? 'Sandbox' : 'Production',
+      ...known.tx,
+    };
     if (m[1] === 'transactions') return reply({ signedTransactionInfo: jws(tx) });
     return reply({
       data: [
@@ -416,6 +488,23 @@ async function freshGroup() {
 }
 /** @param {string} id */
 const applePurchase = (id) => ({ store: /** @type {const} */ ('apple'), transactionId: id });
+/** Start a group with this proof; the raw response and the group id. @param {unknown} proof */
+async function startGroup(proof) {
+  const k = await cloudKeys(c, newSyncKey(c));
+  const res = await worker.fetch(
+    new Request(`${base}/v1/groups`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ group: k.group, token: k.token, proof }),
+    }),
+    /** @type {any} */ (env),
+  );
+  return { res, group: k.group, keys: k };
+}
+/** @param {string} group @returns {number|null} */
+const paidUntilOf = (group) =>
+  /** @type {any} */ (sqlite.prepare('select paid_until from groups where id = ?').get(group))
+    ?.paid_until;
 
 // Without the server's secrets a real purchase can't be checked.
 await assert.rejects((await freshGroup()).join(applePurchase('1000')), /not set up/);
@@ -450,11 +539,41 @@ await assert.rejects(
 await (await freshGroup()).join(applePurchase('1000'));
 const yearly = await freshGroup();
 await yearly.join(applePurchase('2000'));
-await (await freshGroup()).join(applePurchase('4000'));
+const sandboxGroup = await startGroup(applePurchase('4000'));
+assert.equal(sandboxGroup.res.status, 201);
 assert.ok(
   storeCalls.some((u) => u.includes('sandbox') && u.endsWith('/4000')),
   'Sandbox fallback',
 );
+assert.equal(
+  paidUntilOf(sandboxGroup.group),
+  now + 6 * day,
+  'A sandbox lifetime counts for 7 days from its purchase, not forever',
+);
+assert.equal(sandboxGroup.res.headers.get('x-store-warning'), null);
+await assert.rejects(
+  (await freshGroup()).join(applePurchase('4100')),
+  /Test purchases count for 7 days/,
+  'A sandbox purchase older than 7 days does not count',
+);
+// Production's 401 falls back to the sandbox, but is reported (the deploy smoke test reads it).
+const fallback = await startGroup(applePurchase('8000'));
+assert.equal(fallback.res.status, 201);
+assert.equal(fallback.res.headers.get('x-store-warning'), 'apple-production-401');
+assert.equal(paidUntilOf(fallback.group), now + 7 * day, 'Capped after the fallback too');
+const bogus = await startGroup(applePurchase('98765432101'));
+assert.equal(bogus.res.status, 402, 'An unknown transaction is 402 (the smoke test sends one)');
+assert.equal(bogus.res.headers.get('x-store-warning'), null);
+// A test server can let sandbox purchases count in full.
+env.ALLOW_SANDBOX = '1';
+const allowed = await startGroup(applePurchase('4100'));
+assert.equal(allowed.res.status, 201);
+assert.equal(
+  paidUntilOf(allowed.group),
+  null,
+  'With ALLOW_SANDBOX, a sandbox lifetime is lifetime',
+);
+delete env.ALLOW_SANDBOX;
 await assert.rejects((await freshGroup()).join(applePurchase('3000')), /subscription has ended/);
 await assert.rejects((await freshGroup()).join(applePurchase('5000')), /refunded/);
 await assert.rejects((await freshGroup()).join(applePurchase('6000')), /not screentime\.md Pro/);
@@ -477,6 +596,17 @@ await assert.rejects(
   (await freshGroup()).join(play('token-unknown-1', productIds.yearly)),
   /does not know/,
 );
+// Play test purchases (license testers) count for 7 days from the purchase.
+const playTest = await startGroup(play('token-lifetime-test-1', productIds.lifetime));
+assert.equal(playTest.res.status, 201);
+assert.equal(paidUntilOf(playTest.group), now + 6 * day, 'A Play test lifetime is capped');
+const playTestSub = await startGroup(play('token-sub-test-1', productIds.yearly));
+assert.equal(playTestSub.res.status, 201);
+assert.equal(paidUntilOf(playTestSub.group), now + 5 * day, 'A Play test subscription is capped');
+await assert.rejects(
+  (await freshGroup()).join(play('token-sub-test-old-1', productIds.yearly)),
+  /Test purchases count for 7 days/,
+);
 
 // The server keeps when Pro ends and a keyed hash, never the purchase id itself.
 const groupRows = JSON.stringify(sqlite.prepare('select * from groups').all());
@@ -485,7 +615,7 @@ for (const raw of ['1000', '2000', 'GPA.', 'token-'])
 assert.equal(
   sqlite.prepare('select count(distinct purchase) as n from groups where purchase != ?').get('dev')
     ?.n,
-  5,
+  9,
 );
 
 // Three groups per purchase; a renewed Google subscription (order id `..N`) is the same purchase.
@@ -562,10 +692,153 @@ await assert.rejects(
   /Pro has ended/,
 );
 
+// Pairing codes: a few open ones per group, then 429 until one is used or expires. Offering the
+// same code again replaces it.
+setPaid(now + 300 * day);
+const pairingCount = () =>
+  /** @type {any} */ (
+    sqlite.prepare('select count(*) as n from pairings where group_id = ?').get(yearlyKeys.group)
+  ).n;
+const codes = [];
+for (let i = 0; i < 5; i++) {
+  const offer = await sealPairing(c, newPairingCode(c), newSyncKey(c));
+  codes.push(offer);
+  await owner.offer(offer);
+}
+await assert.rejects(
+  owner.offer(await sealPairing(c, newPairingCode(c), newSyncKey(c))),
+  /Too many open pairing codes/,
+  'Per-group cap on open pairing codes',
+);
+await owner.offer(/** @type {any} */ (codes[0]));
+assert.equal(pairingCount(), 5);
+sqlite
+  .prepare('update pairings set expires_at = ? where id = ?')
+  .run(now - 1, String(codes[0]?.id));
+await owner.offer(await sealPairing(c, newPairingCode(c), newSyncKey(c)));
+assert.equal(pairingCount(), 5, 'An expired code makes room (and is cleared)');
+
+// Test groups for the rest (not counted against a purchase's cap).
+env.ALLOW_DEV_PROOF = '1';
+
+// The group storage cap holds under concurrent uploads: totals move in the same statement that
+// checks them.
+const quotaKeys = await cloudKeys(c, newSyncKey(c));
+await cloudClient(fetch, base, quotaKeys).join(dev);
+sqlite
+  .prepare('update groups set bytes = ? where id = ?')
+  .run(256 * 1024 * 1024 - 10, quotaKeys.group);
+// A slow R2 put lets every upload pass the quick check before any of them commits.
+const put = env.BLOBS.put;
+env.BLOBS.put = async (/** @type {string} */ k, /** @type {ArrayBuffer} */ v) => {
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  return put(k, v);
+};
+const uploads = await Promise.all(
+  Array.from({ length: 6 }, (_, i) =>
+    worker.fetch(
+      new Request(`${base}/v1/files/${String(i).padStart(26, 'q')}`, {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${quotaKeys.group}.${quotaKeys.token}`, 'x-meta': 'm' },
+        body: new Uint8Array(4),
+      }),
+      /** @type {any} */ (env),
+    ),
+  ),
+);
+env.BLOBS.put = put;
+assert.deepEqual(
+  uploads.map((r) => r.status).sort(),
+  [200, 200, 507, 507, 507, 507],
+  'Only the uploads that fit go through',
+);
+const quotaRow = /** @type {any} */ (
+  sqlite.prepare('select bytes, files from groups where id = ?').get(quotaKeys.group)
+);
+assert.equal(quotaRow.bytes, 256 * 1024 * 1024 - 2, 'Never over the cap');
+assert.equal(quotaRow.files, 2);
+assert.equal(
+  [...blobs.keys()].filter((k) => k.startsWith(`${quotaKeys.group}/`)).length,
+  2,
+  'Refused uploads leave no blob behind',
+);
+// Replacing a file counts only the difference.
+const replace = await worker.fetch(
+  new Request(`${base}/v1/files/${'0'.padStart(26, 'q')}`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${quotaKeys.group}.${quotaKeys.token}`, 'x-meta': 'm' },
+    body: new Uint8Array(6),
+  }),
+  /** @type {any} */ (env),
+);
+assert.equal(replace.status, 200);
+assert.equal(
+  /** @type {any} */ (sqlite.prepare('select bytes from groups where id = ?').get(quotaKeys.group))
+    .bytes,
+  256 * 1024 * 1024,
+);
+
+// Retention: the hourly run deletes groups whose Pro ended more than 30 days ago, with their
+// files and blobs, and expired pairings. Lifetime groups and recent lapses stay.
+const oldLapse = await cloudKeys(c, newSyncKey(c));
+const recentLapse = await cloudKeys(c, newSyncKey(c));
+await cloudClient(fetch, base, oldLapse).join(dev);
+await cloudClient(fetch, base, recentLapse).join(dev);
+const oldDevice = device('mac-7');
+oldDevice.files.set('devices/mac-7/2026-11-30.json', '{"m":7}');
+await pass(oldDevice, oldLapse);
+await cloudClient(fetch, base, oldLapse).offer(
+  await sealPairing(c, newPairingCode(c), newSyncKey(c)),
+);
+assert.ok([...blobs.keys()].some((k) => k.startsWith(`${oldLapse.group}/`)));
+const setPaidOf = (/** @type {string} */ group, /** @type {number} */ until) =>
+  sqlite.prepare('update groups set paid_until = ? where id = ?').run(until, group);
+setPaidOf(oldLapse.group, now - 31 * day);
+setPaidOf(recentLapse.group, now - 29 * day);
+const expiredPairing = /** @type {any} */ (codes[1]);
+sqlite.prepare('update pairings set expires_at = ? where id = ?').run(now - 1, expiredPairing.id);
+const livePairings = pairingCount() - 1;
+const groupsBefore = /** @type {any} */ (sqlite.prepare('select count(*) as n from groups').get())
+  .n;
+await worker.scheduled({ scheduledTime: now }, /** @type {any} */ (env));
+const exists = (/** @type {string} */ group) =>
+  !!sqlite.prepare('select 1 from groups where id = ?').get(group);
+assert.ok(!exists(oldLapse.group), 'A group lapsed over 30 days ago is deleted');
+assert.ok(![...blobs.keys()].some((k) => k.startsWith(`${oldLapse.group}/`)), 'With its blobs');
+assert.equal(
+  /** @type {any} */ (
+    sqlite.prepare('select count(*) as n from files where group_id = ?').get(oldLapse.group)
+  ).n,
+  0,
+);
+assert.equal(
+  /** @type {any} */ (
+    sqlite.prepare('select count(*) as n from pairings where group_id = ?').get(oldLapse.group)
+  ).n,
+  0,
+);
+assert.ok(exists(recentLapse.group), 'A group lapsed 29 days ago stays');
+assert.ok(exists(sandboxGroup.group) && exists(allowed.group), 'Current and lifetime groups stay');
+assert.ok(
+  !sqlite.prepare('select 1 from pairings where id = ?').get(expiredPairing.id),
+  'Expired pairings are deleted',
+);
+assert.equal(pairingCount(), livePairings, 'Open pairings stay');
+assert.equal(
+  /** @type {any} */ (sqlite.prepare('select count(*) as n from groups').get()).n,
+  groupsBefore - 1,
+);
+
+delete env.ALLOW_DEV_PROOF;
+
 // Rate limits on group creation and pairing claims.
 env.RATE = { limit: async () => ({ success: false }) };
 await assert.rejects((await freshGroup()).join(applePurchase('4000')), /Too many requests/);
 await assert.rejects(joinWithCode(c, fetch, base, newPairingCode(c)), /429/);
+await assert.rejects(
+  owner.offer(await sealPairing(c, newPairingCode(c), newSyncKey(c))),
+  /Too many requests/,
+);
 await cloudClient(fetch, base, yearlyKeys).join(null);
 delete env.RATE;
 

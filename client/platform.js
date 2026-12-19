@@ -3,17 +3,19 @@ import { Platform } from 'react-native';
 /** Words that differ between the iPhone and Android builds. Kept in one place so screens stay
  * the same and only the nouns change. */
 const android = Platform.OS === 'android';
+/** The Apple device noun: "iPad" on an iPad, otherwise "iPhone". */
+export const device = Platform.OS === 'ios' && Platform.isPad ? 'iPad' : 'iPhone';
 
 export const copy = {
   /** "This iPhone" / "This phone": this device's own series. */
-  thisPhone: android ? 'This phone' : 'This iPhone',
+  thisPhone: android ? 'This phone' : `This ${device}`,
   /** The app's own export folder as a destination. */
-  onThisPhone: android ? 'In the app' : 'On this iPhone',
+  onThisPhone: android ? 'In the app' : `On this ${device}`,
   documentsHint: android
     ? 'Kept inside screentime.md. Pick a folder to open notes in other apps.'
     : "The app's own folder in Files. Change it any time.",
-  documentsPath: android ? 'In the app › Screen Time' : 'Files › On My iPhone › screentime.md',
-  documentsRoot: android ? 'In the app' : 'On this iPhone',
+  documentsPath: android ? 'In the app › Screen Time' : `Files › On My ${device} › screentime.md`,
+  documentsRoot: android ? 'In the app' : `On this ${device}`,
   folderHint: android
     ? 'Any folder, including synced ones. Works with any Markdown app.'
     : 'iCloud Drive or any folder. Works with any Markdown app.',
@@ -32,26 +34,35 @@ export const copy = {
     : 'Format JSON, data Visits, saved to a folder in Files',
   /** Where the endpoint token lives. */
   secretStore: android ? 'Android Keystore' : 'Keychain',
+  /** Android blocks cleartext HTTP (target SDK 36); iOS allows it on the local network. */
+  localHttp: !android,
+  endpointRule: android
+    ? 'Use an https URL. Android allows only https, also on a local network.'
+    : 'Use an https URL (http works only on a local network).',
   store: android ? 'Google Play' : 'the App Store',
   storeTitle: android ? 'Google Play' : 'The App Store',
   /** The store account purchases belong to. */
   storeAccount: android ? 'Google account' : 'Apple ID',
+  /** The paywall's Terms link: Apple's standard EULA on the App Store, our own terms on Play. */
+  termsUrl: android
+    ? 'https://screentime.md/terms'
+    : 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/',
   manageSubscriptions: android
     ? 'Google Play › Payments & subscriptions › Subscriptions'
     : 'Settings › Apple ID › Subscriptions',
   /** Why a view-only phone writes no days of its own. */
   noOwnData: android
     ? "This phone doesn't have Usage Access, so it writes no days."
-    : "This iPhone can't share its own Screen Time, so it writes no days.",
+    : `This ${device} can't share its own Screen Time, so it writes no days.`,
   noOwnDataConnected: android
     ? "This phone doesn't have Usage Access, so it shows your other devices."
-    : "This iPhone can't share its own Screen Time, so it shows your other devices.",
+    : `This ${device} can't share its own Screen Time, so it shows your other devices.`,
   noOwnDataExport: android
     ? "All devices. This phone doesn't have Usage Access, so exports hold your other devices."
-    : "All devices. This iPhone can't share its own Screen Time, so exports hold your other devices.",
+    : `All devices. This ${device} can't share its own Screen Time, so exports hold your other devices.`,
   viewOnlyRow: android
     ? 'View only: Usage Access is off for this phone'
-    : 'View only: this iPhone has no Screen Time data access',
+    : `View only: this ${device} has no Screen Time data access`,
   usageAccess: android ? 'Usage Access' : 'Screen Time access',
   /** What the access screen says the app reads. */
   reads: android

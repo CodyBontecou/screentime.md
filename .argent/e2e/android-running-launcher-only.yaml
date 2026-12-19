@@ -1,0 +1,46 @@
+# Android running time counts only apps with a launcher icon.
+# Regression: Pixel's com.google.android.apps.setupwizard.searchselector (a system component with
+# no launcher icon) keeps a foreground service up all day, so it topped the Running list with the
+# phone's whole screen-on time (1h 26m on 2026-12-03). The test switches Today to Running and checks
+# that its row is gone while the list itself renders (screentime.md's own row, which runs during the
+# test). On a phone without that component the hidden check passes trivially.
+#
+# Prerequisites: an Android phone or emulator (Android 10+, English locale) with a build of
+#   tech.isolated.screentime (with Pro, e.g. EXPO_PUBLIC_DEV_PRO=1) that has finished onboarding
+#   and has Usage Access. To exercise the regression: a Pixel whose screen was on today.
+#   Run: argent e2e run android-running-launcher-only --platform android --device <serial>
+# Last replayed 2026-12-03 on a Pixel 7 (Android 17).
+# Side effects: none beyond the app's own usage while the test runs; the switch is set back to
+#   Focused at the end.
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: android
+steps:
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: today-total }
+      timeout: 30000
+  - await: { idle: true }
+  - echo: Pick Running. Expect the Running apps list, without the setup-wizard search selector
+  - scroll-to:
+      target: { id: segment-running }
+  - tap: { id: segment-running }
+  - scroll-to:
+      target: { text: Running apps }
+  - await:
+      visible: { text: Running apps }
+  - scroll-to:
+      target: { id: app-row-tech.isolated.screentime }
+  - await:
+      visible: { id: app-row-tech.isolated.screentime }
+  - await:
+      hidden: { id: app-row-com.google.android.apps.setupwizard.searchselector }
+  - echo: Back to Focused. The Running apps list goes away
+  - scroll-to:
+      target: { id: segment-focused }
+  - tap: { id: segment-focused }
+  - await:
+      hidden: { text: Running apps }
+  - await:
+      visible: { text: Top apps }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screentime_widget_label">Waktu layar hari ini</string>
+    <string name="screentime_widget_description">Waktu layar hari ini dan kategori teratas.</string>
+</resources>

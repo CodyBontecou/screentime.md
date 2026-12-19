@@ -37,7 +37,9 @@ steps:
       timeout: 10000
   - await: { idle: true }
   - await: { hidden: { id: tab-export } }
-  - await: { text: { in: { id: paywall-buy }, contains: Subscribe } }
+  # No trial after a used one: the button itself shows the price, with no trial line under it.
+  - await: { text: { in: { id: paywall-buy }, contains: 'Subscribe · Sample price/year' } }
+  - await: { hidden: { id: paywall-trial-price } }
   - await: { visible: { text: 'Missed days catch up, up to 7 days back.' } }
 
   - echo: Relaunch. The app opens to the lapsed paywall, not the tabs

@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld('screentime', {
   exportNow: call('st:exportNow'),
   buy: call('st:buy'),
   restore: call('st:restore'),
+  loadProducts: call('st:loadProducts'),
   openData: call('st:openData'),
   openExportFolder: call('st:openExportFolder'),
   deleteData: call('st:deleteData'),

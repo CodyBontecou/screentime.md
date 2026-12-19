@@ -1,6 +1,17 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { Badge, Banner, Button, Card, Screen, Title, color, s } from '../../ui/kit.js';
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  Columns,
+  Screen,
+  Title,
+  color,
+  s,
+  useLayout,
+} from '../../ui/kit.js';
 import { useHistory, useScheduleState, useSettings } from '../../ui/hooks.js';
 import { runExport } from '../../../client/exporter.js';
 import { saveScheduleState, scheduleState } from '../../../client/store.js';
@@ -33,6 +44,9 @@ export default function HistoryScreen() {
   const [message, setMessage] = useState('');
   const failedDays = Object.keys(state.failed).length;
   const lastRun = entries.find((e) => e.kind !== 'refresh')?.at ?? null;
+  // A wide iPad shows the list and the chosen run side by side; a phone opens runs in place.
+  const { columns } = useLayout();
+  const shown = columns ? (entries.find((e) => e.id === open) ?? entries[0] ?? null) : null;
 
   /** @param {import('../../../client/store.js').HistoryEntry} entry */
   const retry = async (entry) => {
@@ -51,8 +65,27 @@ export default function HistoryScreen() {
     }
   };
 
+  /** What a run did, under its row on a phone or in the detail pane on an iPad.
+   * @param {import('../../../client/store.js').HistoryEntry} e */
+  const details = (e) => (
+    <View style={{ gap: 8 }}>
+      <Text style={{ fontSize: 13, lineHeight: 19, color: color.text2 }}>{e.message}</Text>
+      <Text style={s.small}>{whenLabel(e.at)}</Text>
+      {e.status === 'failed' && (
+        <View style={{ alignSelf: 'flex-start' }}>
+          <Button
+            kind="outline"
+            label={retrying === e.id ? 'Retrying…' : 'Retry now'}
+            disabled={retrying !== null}
+            onPress={() => void retry(e)}
+          />
+        </View>
+      )}
+    </View>
+  );
+
   return (
-    <Screen testID="screen-history">
+    <Screen testID="screen-history" grid>
       <Title>History</Title>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Summary label="Last run" value={lastRun ? whenLabel(lastRun) : '—'} />
@@ -72,52 +105,68 @@ export default function HistoryScreen() {
       </View>
       {!!message && <Banner tone="warn">{message}</Banner>}
       {entries.length ? (
-        <Card padded={false}>
-          {entries.map((e, i) => (
-            <View key={e.id} style={{ borderTopWidth: i ? 1 : 0, borderTopColor: color.faint }}>
-              <Pressable
-                onPress={() => setOpen(open === e.id ? null : e.id)}
-                accessibilityRole="button"
-                accessibilityState={{ expanded: open === e.id }}
-                testID={`history-${i}`}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 }}
-              >
-                <Badge tone={tones[e.status]}>{labels[e.status]}</Badge>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={{ fontSize: 15, fontWeight: '500', color: color.ink }}>
-                    {rangeLabel(e.dates)}
+        <Columns spans={[5, 7]}>
+          <Card padded={false}>
+            {entries.map((e, i) => (
+              <View key={e.id} style={{ borderTopWidth: i ? 1 : 0, borderTopColor: color.faint }}>
+                <Pressable
+                  onPress={() => setOpen(columns ? e.id : open === e.id ? null : e.id)}
+                  accessibilityRole="button"
+                  accessibilityState={
+                    columns ? { selected: shown?.id === e.id } : { expanded: open === e.id }
+                  }
+                  testID={`history-${i}`}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    padding: 14,
+                    backgroundColor: shown?.id === e.id ? color.accentSoft : undefined,
+                  }}
+                >
+                  <Badge tone={tones[e.status]}>{labels[e.status]}</Badge>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={{ fontSize: 15, fontWeight: '500', color: color.ink }}>
+                      {rangeLabel(e.dates)}
+                    </Text>
+                    <Text style={s.small} numberOfLines={1}>
+                      {kinds[e.kind]} ·{' '}
+                      {e.formats.map((f) => (f === 'md' ? 'Markdown' : f.toUpperCase())).join(', ')}{' '}
+                      → {e.destination}
+                    </Text>
+                  </View>
+                  <Text style={s.small}>
+                    {new Date(e.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                   </Text>
-                  <Text style={s.small} numberOfLines={1}>
-                    {kinds[e.kind]} ·{' '}
-                    {e.formats.map((f) => (f === 'md' ? 'Markdown' : f.toUpperCase())).join(', ')} →{' '}
-                    {e.destination}
-                  </Text>
+                </Pressable>
+                {!columns && open === e.id && (
+                  <View style={{ paddingHorizontal: 14, paddingBottom: 12 }}>{details(e)}</View>
+                )}
+              </View>
+            ))}
+          </Card>
+          {shown && (
+            <View testID="history-detail">
+              <Card style={{ gap: 12 }}>
+                <View
+                  style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}
+                  accessible
+                  accessibilityLabel={`${kinds[shown.kind]}, ${rangeLabel(shown.dates)}, ${labels[shown.status]}`}
+                  testID="history-detail-head"
+                >
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={s.small}>{kinds[shown.kind]}</Text>
+                    <Text style={{ fontSize: 22, fontWeight: '700', color: color.ink }}>
+                      {rangeLabel(shown.dates)}
+                    </Text>
+                  </View>
+                  <Badge tone={tones[shown.status]}>{labels[shown.status]}</Badge>
                 </View>
-                <Text style={s.small}>
-                  {new Date(e.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
-                </Text>
-              </Pressable>
-              {open === e.id && (
-                <View style={{ paddingHorizontal: 14, paddingBottom: 12, gap: 8 }}>
-                  <Text style={{ fontSize: 13, lineHeight: 19, color: color.text2 }}>
-                    {e.message}
-                  </Text>
-                  <Text style={s.small}>{whenLabel(e.at)}</Text>
-                  {e.status === 'failed' && (
-                    <View style={{ alignSelf: 'flex-start' }}>
-                      <Button
-                        kind="outline"
-                        label={retrying === e.id ? 'Retrying…' : 'Retry now'}
-                        disabled={retrying !== null}
-                        onPress={() => void retry(e)}
-                      />
-                    </View>
-                  )}
-                </View>
-              )}
+                {details(shown)}
+              </Card>
             </View>
-          ))}
-        </Card>
+          )}
+        </Columns>
       ) : (
         <Card style={{ gap: 6 }}>
           <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>No exports yet</Text>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screentime_widget_label">آج کا اسکرین ٹائم</string>
+    <string name="screentime_widget_description">آج کا اسکرین ٹائم اور سرفہرست زمرہ۔</string>
+</resources>

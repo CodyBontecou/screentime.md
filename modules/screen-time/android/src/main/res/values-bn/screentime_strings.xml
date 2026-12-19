@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screentime_widget_label">আজকের স্ক্রিন টাইম</string>
+    <string name="screentime_widget_description">আজকের স্ক্রিন টাইম এবং শীর্ষ ক্যাটাগরি।</string>
+</resources>
