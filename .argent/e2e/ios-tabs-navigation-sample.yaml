@@ -29,10 +29,10 @@ steps:
   - echo: Stack push (Pro screen) and back
   - tap: { id: pro-chip }
   - await:
-      visible: { text: Free trial active }
+      visible: { id: screen-pro }
       timeout: 15000
   - await: { idle: true }
-  - tap: { id: tab-export }
+  - tap: { text: Back }
   - await: { visible: { id: pro-chip } }
 
   - echo: History tab
