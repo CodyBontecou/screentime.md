@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 // Imported by URL so the root type check leaves website/worker.js to website/jsconfig.json.
@@ -56,7 +57,10 @@ r = await go('https://screentime.md/google51d51e96503b10f8.html');
 assert.equal(r.status, 200);
 // The mock above stands in for env.ASSETS; in production it only exists if wrangler.jsonc
 // names the binding (without it every asset request threw and the site answered 500).
-const wrangler = readFileSync(new URL('../website/wrangler.jsonc', import.meta.url), 'utf8');
+const wrangler = readFileSync(
+  fileURLToPath(new URL('../website/wrangler.jsonc', import.meta.url).href),
+  'utf8',
+);
 assert.match(
   wrangler,
   /"binding":\s*"ASSETS"/,

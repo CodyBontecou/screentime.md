@@ -11,6 +11,7 @@ import { addDays } from '../../client/data.js';
 import { dateKey } from '../../core/days.js';
 import { proActive } from '../../core/plans.js';
 import { loadPlaces, placeSettings } from '../../client/places.js';
+import { milestones } from '../../client/milestones.js';
 
 let version = 0;
 subscribe(() => {
@@ -58,6 +59,10 @@ export function usePlaceSettings() {
 export function useDemo() {
   useStore();
   return demoOn();
+}
+/** Anonymous setup counts: whether sharing is on and what onboarding's first screen shows. */
+export function useMilestoneSharing() {
+  return useSyncExternalStore(milestones.subscribe, milestones.view);
 }
 /** This phone can't provide data, so demo may be offered. False until checked, and never while
  * real data is available. Checked again when the app returns to the foreground. */
