@@ -1,0 +1,25 @@
+# Checks that the Android Debug build with the updated native modules launches to the main tabs
+# in sample mode and that tab navigation works.
+#
+# Prerequisites: Android emulator, Debug build, Metro reachable (`adb reverse tcp:8081 tcp:8081`),
+#   started with EXPO_PUBLIC_SAMPLE_DATA=1 EXPO_PUBLIC_SKIP_ONBOARDING=1. Works on a fresh install.
+# Side effects: none (read-only navigation).
+version: 2
+requires:
+  platform: android
+steps:
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: today-total }
+      timeout: 90000
+  - await: { idle: true }
+  - tap: { id: tab-trends }
+  - await:
+      visible: { id: trends-insight-total }
+      timeout: 20000
+  - tap: { id: tab-export }
+  - await: { visible: { id: dest-files } }
+  - tap: { id: tab-today }
+  - await:
+      visible: { id: today-total }
+      timeout: 15000
