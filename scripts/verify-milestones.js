@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
@@ -73,7 +74,10 @@ test('the contract: names and labels match the wire patterns', () => {
 });
 
 test('the contract doc lists exactly the names and labels the app sends', () => {
-  const doc = readFileSync(new URL('../docs/analytics/app-milestones.md', import.meta.url), 'utf8');
+  const doc = readFileSync(
+    fileURLToPath(new URL('../docs/analytics/app-milestones.md', import.meta.url).href),
+    'utf8',
+  );
   /** @type {Record<string,string[]>} */
   const table = {};
   for (const m of doc.matchAll(/^\|\s*`([a-z0-9_]+)`\s*\|([^|]*)\|/gm)) {
@@ -398,7 +402,7 @@ test('no screen-time data can reach a milestone: every call site uses a fixed la
     'client/background.js',
   ];
   for (const f of files) {
-    const src = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+    const src = readFileSync(fileURLToPath(new URL(`../${f}`, import.meta.url).href), 'utf8');
     for (const m of src.matchAll(/milestones?(?:\.record)?\(\s*'([a-z_]+)'/g))
       assert.ok((m[1] ?? '') in milestoneLabels, `${f}: ${m[1]}`);
     assert.doesNotMatch(
