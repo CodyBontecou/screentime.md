@@ -115,7 +115,7 @@ function CloudSection({ busy, run, onProgress }) {
             label="Part of Pro: see plans"
             kind="outline"
             testID="cloud-pro"
-            onPress={() => router.push('/paywall')}
+            onPress={() => router.push('/paywall?from=sync')}
           />
         ) : (
           <>

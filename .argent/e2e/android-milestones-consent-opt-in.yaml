@@ -1,0 +1,44 @@
+# Anonymous setup counts, opt-in region (EEA, UK, Switzerland, unknown;
+# docs/analytics/app-milestones.md): nothing is recorded until the user allows it. The Welcome
+# step shows one compact row "Share anonymous setup counts to help improve screentime.md?" with
+# No thanks / Allow and no notice. Allow removes the row; Get started moves to the data step.
+#
+# Prerequisites: an Android emulator with a Debug build of tech.isolated.screentime and Metro
+#   started from this repo with the opt-in region forced and sample data:
+#     EXPO_PUBLIC_SAMPLE_DATA=1 EXPO_PUBLIC_MILESTONES_REGION=opt-in npx expo start --port 8091 --clear
+#   (the APK built with -PreactNativeDevServerPort=8091; `adb reverse tcp:8091 tcp:8091`). Reset
+#   before each run: adb shell pm clear tech.isolated.screentime
+# Side effects (sample database only): the "allowed" choice is stored in the app. Only
+#   onboarding_step data is logged (Metro: "[AppMilestones] not sent, log-only:
+#   {"consent":"explicit",...}"); welcome appeared before the decision and is not recorded.
+#   Nothing is posted. Leaves the app on the data step.
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: android
+steps:
+  - echo: Start screentime.md with cleared data and the opt-in region forced. Expect Welcome with
+      the Allow / No thanks prompt and no notice
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: milestones-allow }
+      timeout: 120000
+  - await: { idle: true }
+  - assert: { visible: { id: milestones-decline } }
+  - assert: { visible: { text: Share anonymous setup counts to help improve screentime.md? } }
+
+  - echo: Tap Allow. Expect the prompt to disappear (sharing on, consent explicit)
+  - tap: { id: milestones-allow }
+  - await:
+      hidden: { id: milestones-allow }
+      timeout: 5000
+  - await:
+      hidden: { text: Share anonymous setup counts to help improve screentime.md? }
+      timeout: 3000
+
+  - echo: Get started. Expect the data choices step
+  - tap: { id: onboarding-start }
+  - await:
+      visible: { id: include-pickups }
+      timeout: 8000
+  - await: { idle: true }
