@@ -33,20 +33,30 @@ import { readText, writeAtomic } from './store.js';
 /** @typedef {import('./store.js').Folder} Folder */
 
 const subtle = webcrypto.subtle;
+/** Copy into an ArrayBuffer-backed array, which is what WebCrypto's types accept. @param {Uint8Array} b */
+const buf = (b) => new Uint8Array(b);
 /** @type {import('../shared/core/cloud.js').CloudCrypto} */
 export const nodeCrypto = {
   sha256: async (d) => new Uint8Array(createHash('sha256').update(d).digest()),
   random: (n) => new Uint8Array(randomBytes(n)),
   async seal(key, nonce, plain, aad) {
-    const k = await subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt']);
+    const k = await subtle.importKey('raw', buf(key), 'AES-GCM', false, ['encrypt']);
     return new Uint8Array(
-      await subtle.encrypt({ name: 'AES-GCM', iv: nonce, additionalData: aad }, k, plain),
+      await subtle.encrypt(
+        { name: 'AES-GCM', iv: buf(nonce), additionalData: buf(aad) },
+        k,
+        buf(plain),
+      ),
     );
   },
   async open(key, nonce, sealed, aad) {
-    const k = await subtle.importKey('raw', key, 'AES-GCM', false, ['decrypt']);
+    const k = await subtle.importKey('raw', buf(key), 'AES-GCM', false, ['decrypt']);
     return new Uint8Array(
-      await subtle.decrypt({ name: 'AES-GCM', iv: nonce, additionalData: aad }, k, sealed),
+      await subtle.decrypt(
+        { name: 'AES-GCM', iv: buf(nonce), additionalData: buf(aad) },
+        k,
+        buf(sealed),
+      ),
     );
   },
   encode: (t) => new TextEncoder().encode(t),
