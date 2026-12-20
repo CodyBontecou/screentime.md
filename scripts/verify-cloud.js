@@ -728,6 +728,25 @@ assert.equal(pairingCount(), 5, 'An expired code makes room (and is cleared)');
 // Test groups for the rest (not counted against a purchase's cap).
 env.ALLOW_DEV_PROOF = '1';
 
+// Another group offering an id that is open in a different group can't overwrite it.
+const thief = await cloudKeys(c, newSyncKey(c));
+await cloudClient(fetch, base, thief).join(dev);
+const stolen = await sealPairing(c, newPairingCode(c), newSyncKey(c));
+const target = /** @type {any} */ (codes[1]);
+const blobBefore = /** @type {any} */ (
+  sqlite.prepare('select blob from pairings where id = ?').get(target.id)
+).blob;
+await assert.rejects(
+  cloudClient(fetch, base, thief).offer({ ...stolen, id: target.id }),
+  /409|already in use/,
+  "Another group's pairing id is never overwritten",
+);
+const kept = /** @type {any} */ (
+  sqlite.prepare('select blob, group_id from pairings where id = ?').get(target.id)
+);
+assert.equal(kept.blob, blobBefore);
+assert.equal(kept.group_id, yearlyKeys.group);
+
 // The group storage cap holds under concurrent uploads: totals move in the same statement that
 // checks them.
 const quotaKeys = await cloudKeys(c, newSyncKey(c));
