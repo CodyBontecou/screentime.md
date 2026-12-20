@@ -23,12 +23,14 @@ import {
 import {
   useCombined,
   useDays,
+  useDemo,
   useEntitlement,
   usePlaceSettings,
   usePrefs,
   useScheduleState,
   useSettings,
 } from '../../ui/hooks.js';
+import { SharingSwitch } from '../../ui/milestones.js';
 import { updatePrefs } from '../../../client/prefs.js';
 import { sampleMode } from '../../../client/env.js';
 import { combinedMarkdown } from '../../../core/combined.js';
@@ -39,7 +41,7 @@ import { runExport, ProRequiredError } from '../../../client/exporter.js';
 import { syncState } from '../../../client/sync.js';
 import { endpointToken, setEndpointToken } from '../../../client/endpoint.js';
 import { markdown } from '../../../core/format.js';
-import { nextOccurrence } from '../../../core/schedule.js';
+import { cadenceLabel, nextOccurrence } from '../../../core/schedule.js';
 import { validEndpoint } from '../../../core/settings.js';
 import { whenLabel } from '../../ui/time.js';
 import { wheredayIcon } from '../../ui/places.js';
@@ -62,7 +64,9 @@ export default function ExportScreen() {
   const preview = useDays(yesterday, 1);
   const p = usePrefs();
   const places = usePlaceSettings();
-  const canAll = sampleMode || !!sync.folderId;
+  // Demo data is previewed here but never written, and never mixed with other devices.
+  const demo = useDemo();
+  const canAll = !demo && (sampleMode || !!sync.folderId);
   const viewOnly = canAll && sync.viewOnly && !sampleMode;
   const scope = viewOnly ? 'all' : canAll ? p.exportScope : 'phone';
   const combinedPreview = useCombined(yesterday, 1, scope === 'all');
@@ -79,12 +83,12 @@ export default function ExportScreen() {
 
   /** @param {'md'|'json'|'csv'} f */
   const toggleFormat = (f) => {
-    if (needsPro(f !== 'md')) return router.push('/paywall');
+    if (needsPro(f !== 'md')) return router.push('/paywall?from=export');
     updateSettings((x) => ({ ...x, formats: { ...x.formats, [f]: !x.formats[f] } }));
   };
   /** @param {import('../../../core/settings.js').DestinationKind} kind */
   const chooseDestination = async (kind) => {
-    if (needsPro(kind === 'endpoint')) return router.push('/paywall');
+    if (needsPro(kind === 'endpoint')) return router.push('/paywall?from=export');
     if ((kind === 'vault' || kind === 'files') && (dest.kind !== kind || !dest.folderId)) {
       try {
         const folder = await pickFolder();
@@ -120,13 +124,14 @@ export default function ExportScreen() {
     }
   };
   const run = async () => {
+    if (demo) return;
     setBusy(true);
     setResult(null);
     try {
       const entry = await runExport(dates, 'manual');
       setResult({ tone: entry.status === 'skipped' ? 'warn' : 'good', text: entry.message });
     } catch (error) {
-      if (error instanceof ProRequiredError) router.push('/paywall');
+      if (error instanceof ProRequiredError) router.push('/paywall?from=export');
       else
         setResult({
           tone: 'warn',
@@ -170,7 +175,7 @@ export default function ExportScreen() {
       >
         <Title>Export</Title>
         <Pressable
-          onPress={() => router.push(ent.pro ? '/pro' : '/paywall')}
+          onPress={() => router.push(ent.pro ? '/pro' : '/paywall?from=export')}
           accessibilityRole="button"
           testID="pro-chip"
           style={{ paddingBottom: 6 }}
@@ -182,7 +187,7 @@ export default function ExportScreen() {
       <Columns spans={[7, 5]}>
         <Col>
           <Pressable
-            onPress={() => router.push(ent.pro ? '/schedule' : '/paywall')}
+            onPress={() => router.push(ent.pro ? '/schedule' : '/paywall?from=schedule')}
             accessibilityRole="button"
             testID="schedule-row"
           >
@@ -202,7 +207,7 @@ export default function ExportScreen() {
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
                   {settings.schedule.enabled
-                    ? `Scheduled · ${settings.schedule.repeat === 'weekly' ? 'Weekly' : 'Daily'}`
+                    ? `Scheduled · ${settings.schedule.repeat === 'weekly' ? 'Weekly' : settings.schedule.repeat === 'daily' ? 'Daily' : cadenceLabel(settings.schedule)}`
                     : 'Scheduled exports'}
                 </Text>
                 <Text style={s.small}>
@@ -485,8 +490,8 @@ export default function ExportScreen() {
                   accessibilityLabel="Bearer token"
                   style={inputStyle}
                 />
-                {!!dest.endpoint && !validEndpoint(dest.endpoint) && (
-                  <Text style={[s.small, { color: color.warn }]}>Use an https URL.</Text>
+                {!!dest.endpoint && !validEndpoint(dest.endpoint, copy.localHttp) && (
+                  <Text style={[s.small, { color: color.warn }]}>{copy.endpointRule}</Text>
                 )}
                 <Text style={s.small}>
                   Each day is sent as one complete JSON snapshot; resending a day should replace it.
@@ -539,15 +544,29 @@ export default function ExportScreen() {
           )}
 
           {result && <Banner tone={result.tone === 'good' ? 'good' : 'warn'}>{result.text}</Banner>}
+          {demo && (
+            <Banner tone="warn" testID="export-demo-note">
+              This preview is built from demo data. Nothing is written to your folder, sent to your
+              endpoint or synced while demo is on.
+            </Banner>
+          )}
           <Button
             label={busy ? 'Exporting…' : cta}
             onPress={() => void run()}
-            disabled={busy || (!formatsOn.length && dest.kind !== 'endpoint')}
+            disabled={demo || busy || (!formatsOn.length && dest.kind !== 'endpoint')}
             testID="export-run"
           />
           <View testID="export-footer" accessible accessibilityLabel={footer}>
             <Text style={[s.small, { textAlign: 'center' }]}>{footer}</Text>
           </View>
+          <Label>Privacy</Label>
+          <SharingSwitch />
+          <Button
+            kind="quiet"
+            label="Privacy policy"
+            onPress={() => router.push('/privacy')}
+            testID="export-privacy"
+          />
         </Col>
       </Columns>
     </Screen>

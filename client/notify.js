@@ -22,9 +22,23 @@ export async function notifyFailure(body) {
   const { granted } = await Notifications.getPermissionsAsync();
   if (!granted) return;
   await Notifications.scheduleNotificationAsync({
-    content: { title: 'Screen time export needs attention', body },
+    content: { title: 'Screen time export needs attention', body, data: { action: retryAction } },
     trigger: null,
   });
+}
+
+const retryAction = 'retry-failed';
+/** Call `retry` when the user taps a failure notification (also one that opened the app).
+ * @param {()=>void} retry @returns {{remove:()=>void}} */
+export function onRetryTap(retry) {
+  /** @param {Notifications.NotificationResponse|null} r */
+  const handle = (r) => {
+    if (r?.notification.request.content.data?.action !== retryAction) return;
+    void Notifications.clearLastNotificationResponseAsync().catch(() => {});
+    retry();
+  };
+  handle(Notifications.getLastNotificationResponse());
+  return Notifications.addNotificationResponseReceivedListener(handle);
 }
 
 const reminderKey = 'trial-reminder';

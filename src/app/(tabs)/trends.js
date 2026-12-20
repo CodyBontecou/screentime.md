@@ -18,11 +18,13 @@ import {
   useAliases,
   useCombined,
   useDays,
+  useDemo,
   usePlaceSettings,
   usePlaces,
   usePrefs,
   useSyncState,
 } from '../../ui/hooks.js';
+import { DemoOffer } from '../../ui/demo.js';
 import { PlaceCard, PlaceDays, PlacesPromo, placeColors } from '../../ui/places.js';
 import { openWhereday, updatePlaceSettings } from '../../../client/places.js';
 import { placeTotals, sumPlaceTotals } from '../../../core/places.js';
@@ -63,7 +65,9 @@ export default function TrendsScreen() {
   const sync = useSyncState();
   const p = usePrefs();
   const names = useAliases();
-  const multi = sampleMode || !!sync.folderId;
+  const demo = useDemo();
+  // Demo data is never mixed with the other devices in the sync folder.
+  const multi = sampleMode || (!!sync.folderId && !demo);
   const combined = useCombined(last, 7, multi);
   const { value: mode, options } = viewOptions(combined.data, p.view, ownDevice().name);
   const hasWeb = supportedTypes().includes('websites') || mode !== 'phone';
@@ -284,6 +288,7 @@ export default function TrendsScreen() {
       {options.length > 0 && (
         <DeviceSwitcher value={mode} options={options} onChange={(v) => updatePrefs({ view: v })} />
       )}
+      <DemoOffer empty={status === 'error' || (ready && weekMinutes === null)} />
       {multi && <SyncWarnings data={combined.data} lastError={sync.lastError} />}
       {status === 'error' && (
         <Banner tone={options.length ? 'info' : 'warn'}>

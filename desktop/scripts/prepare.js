@@ -16,7 +16,10 @@ cpSync(join(root, '..', 'core'), shared, {
 
 const source = join(root, 'native', 'frontmost.swift');
 const binary = join(root, 'build', 'native', 'frontmost');
-if (!existsSync(binary) || statSync(binary).mtimeMs < statSync(source).mtimeMs) {
+// The helper is macOS-only (swiftc, lipo). Elsewhere (a Linux CI runner) only the shared core is
+// prepared; packaging the Mac app happens on a Mac.
+if (process.platform !== 'darwin') console.log('skipped the native helper: not macOS');
+else if (!existsSync(binary) || statSync(binary).mtimeMs < statSync(source).mtimeMs) {
   mkdirSync(dirname(binary), { recursive: true });
   const archs = ['arm64', 'x86_64'].map((arch) => {
     const out = `${binary}-${arch}`;
@@ -28,4 +31,4 @@ if (!existsSync(binary) || statSync(binary).mtimeMs < statSync(source).mtimeMs) 
   execFileSync('lipo', ['-create', ...archs, '-output', binary], { stdio: 'inherit' });
   for (const a of archs) rmSync(a);
 }
-console.log('prepared shared core and native helper');
+console.log('prepared shared core');

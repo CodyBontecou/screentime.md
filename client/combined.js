@@ -1,10 +1,10 @@
 import { Platform } from 'react-native';
-import { canReadOwn, readRange } from './usage.js';
+import { canReadOwn, readRange, storePhoneName } from './usage.js';
 import { readOtherDevices } from './devices.js';
 import { syncState } from './sync-state.js';
 import { aliases } from './names.js';
 import { prefs } from './prefs.js';
-import { sampleMode } from './env.js';
+import { sampleMode, storeShots } from './env.js';
 import { localDays, localHourSlots } from '../core/days.js';
 import { combineDay } from '../core/combined.js';
 import { aliasRecords, markOwn } from '../core/multi-device.js';
@@ -24,7 +24,9 @@ export function ownDevice() {
   const s = syncState();
   return {
     id: s.deviceId ?? 'this-phone',
-    name: sampleMode ? prefs().ownDeviceName || 'Sample iPhone' : s.deviceName || copy.thisPhone,
+    name: sampleMode
+      ? prefs().ownDeviceName || (storeShots ? storePhoneName : 'Sample iPhone')
+      : s.deviceName || copy.thisPhone,
     platform: /** @type {'ios'|'android'} */ (Platform.OS === 'android' ? 'android' : 'ios'),
     kind: /** @type {const} */ ('phone'),
   };

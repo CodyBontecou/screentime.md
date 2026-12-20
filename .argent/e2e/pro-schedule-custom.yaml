@@ -1,0 +1,73 @@
+# Custom schedule options (parity with Health.md): Custom repeat (every N days → every 3 weeks
+# from today), days per run (follows the cadence, a manual value, then "Match the schedule"),
+# Include today, and the Refresh today interval (30 minutes). Export and Pro status then show the
+# new cadence and refresh interval.
+# Prerequisites: iOS simulator; Debug build on Metro started with EXPO_PUBLIC_SAMPLE_DATA=1;
+#   onboarding-first-note then pro-schedule-export have just passed (History tab open, simulated
+#   trial, daily schedule on at 6:15 AM with default options).
+# Side effects (sample database only): the schedule becomes every 3 weeks from today at 6:15 AM,
+#   21 days per run plus today, refresh today on every 30 minutes. Nothing is exported.
+# Coordinate exceptions: none. The recorder could not resolve most taps from its pre-tap tree
+#   (it reported a stray AXTextField); each was converted to the id or label `describe` showed at
+#   the tapped point.
+version: 2
+requires:
+  platform: ios
+executionPrerequisite: >-
+  screentime.md Debug build with EXPO_PUBLIC_SAMPLE_DATA=1 Metro; onboarding-first-note then
+  pro-schedule-export have just passed, so the History tab is open, Pro (simulated trial) is
+  active and the daily schedule is on at 6:15 AM with default options.
+steps:
+  - echo: On History. Open Export, then the schedule
+  - tap: { id: tab-export }
+  # Export keeps its scroll position, so the schedule row can be above the fold.
+  - scroll-to: { target: { id: schedule-row }, direction: up }
+  - await: { visible: { id: schedule-row } }
+  - await: { idle: true }
+  - tap: { id: schedule-row }
+  - await: { visible: { id: schedule-repeat-custom } }
+  - await: { idle: true }
+
+  - echo: On the schedule (daily 6:15). Choose Custom; expect every 2 days starting today
+  - tap: { id: schedule-repeat-custom }
+  - await: { visible: { text: Every 2 days at 6:15 } }
+
+  - echo: Switch to weeks and step to every 3 weeks; expect 21 days per run
+  - tap: { id: schedule-unit-week }
+  - await: { visible: { text: Every 2 weeks at 6:15 } }
+  - tap: { id: schedule-every-more }
+  - await: { visible: { text: The previous 21 days. Matches the schedule. } }
+
+  - echo: One fewer day per run (20), then Match the schedule restores 21
+  - tap: { id: schedule-days-less }
+  - await: { visible: { text: Match the schedule } }
+  - await: { visible: { text: The previous 20 days. } }
+  - tap: { text: Match the schedule }
+  - await: { hidden: { text: Match the schedule } }
+  - await: { visible: { text: The previous 21 days. Matches the schedule. } }
+
+  - echo: Turn on Include today; expect "The previous 21 days and today"
+  - tap: { id: schedule-include-today }
+  - await: { visible: { text: The previous 21 days and today. Matches the schedule. } }
+
+  - echo: Turn on Refresh today's note and pick every 30 minutes
+  - tap: { id: schedule-refresh-today }
+  - await: { exists: { id: schedule-refresh-30 } }
+  # The interval picker opens at the bottom edge, where a tap lands in the home-indicator zone;
+  # scroll until the footer button is in view so the picker sits mid-screen.
+  - scroll-to: { target: { text: Re-check background access } }
+  - tap: { id: schedule-refresh-30 }
+  - await: { visible: { text: Rewrites today every 30 minutes or so } }
+
+  - echo: Back to Export, then Pro status; expect every 3 weeks and refresh every 30 minutes
+  - scroll-to: { target: { id: schedule-toggle }, direction: up }
+  - tap: { id: schedule-back }
+  # Export keeps its scroll position, so the Pro chip can be above the fold.
+  - scroll-to: { target: { id: pro-chip }, direction: up }
+  - await: { visible: { id: pro-chip } }
+  - await: { idle: true }
+  - await: { visible: { text: Scheduled · Every 3 weeks } }
+  - tap: { id: pro-chip }
+  - await: { visible: { text: every 3 weeks at 6:15 } }
+  - await: { idle: true }
+  - await: { visible: { text: About every 30 minutes } }

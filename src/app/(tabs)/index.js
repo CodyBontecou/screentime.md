@@ -28,11 +28,13 @@ import {
   useAliases,
   useCombined,
   useDays,
+  useDemo,
   usePlaceSettings,
   usePlaces,
   usePrefs,
   useSyncState,
 } from '../../ui/hooks.js';
+import { DemoOffer } from '../../ui/demo.js';
 import {
   HourPlaces,
   PlaceCard,
@@ -62,7 +64,7 @@ import { formatMinutes, hourLabel } from '../../../core/summary.js';
 import { combinedView, deviceView, seriesView } from '../../../core/multi-device.js';
 import { goalStatus } from '../../../core/insights.js';
 import { changePct, overviewInsights, peakHour, shareSlices } from '../../../core/overview.js';
-import { sampleMode } from '../../../client/env.js';
+import { sampleMode, storeShots } from '../../../client/env.js';
 
 export default function TodayScreen() {
   const date = today();
@@ -72,7 +74,9 @@ export default function TodayScreen() {
   const sync = useSyncState();
   const p = usePrefs();
   const names = useAliases();
-  const multi = sampleMode || !!sync.folderId;
+  const demo = useDemo();
+  // Demo data is never mixed with the other devices in the sync folder.
+  const multi = sampleMode || (!!sync.folderId && !demo);
   const combined = useCombined(date, 7, multi);
   const [picked, setPicked] = useState(/** @type {number|null} */ (null));
   /** Top apps by time in front, or by time open (focused or not). */
@@ -453,7 +457,8 @@ export default function TodayScreen() {
           </Text>
         )}
       </View>
-      {sampleMode && <Banner>Sample data — these numbers are fictional.</Banner>}
+      {sampleMode && !storeShots && <Banner>Sample data — these numbers are fictional.</Banner>}
+      <DemoOffer empty={status === 'error' || (ready && view.minutes === null)} />
       {multi && <SyncWarnings data={combined.data} lastError={sync.lastError} />}
       {options.length > 0 && (
         <DeviceSwitcher

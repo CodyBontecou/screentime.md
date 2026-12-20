@@ -1,0 +1,110 @@
+# Demo mode on a phone that can't share Screen Time (App Review outside the EU, docs/demo-mode.md).
+# Onboarding Screen Time step → "See it with demo data" → Today and Trends populated under the
+# "Demo data, not your usage" banner → Export preview with the write button disabled → Exit demo
+# returns to setup → finish setup → empty Today offers demo → demo again → Exit demo → empty state.
+# Prerequisites: iOS simulator (reports no Screen Time data access, like a non-EU reviewer); a
+#   fresh install of a Debug build; Metro started WITHOUT EXPO_PUBLIC_SAMPLE_DATA, with
+#   EXPO_PUBLIC_DEV_PRO=1 only so the finished setup has Pro (demo itself never grants Pro; without
+#   Pro it shows Today and Trends only). Run: argent e2e run demo-mode-no-data --platform ios
+#   --device <simulator udid>
+# Side effects: onboarding completed in the real (not sample) database, the daily schedule on.
+#   Nothing is written to the export folder: the demo preview is never written.
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Fresh install. Expect onboarding Welcome
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: onboarding-start }
+      timeout: 90000
+  - await: { idle: true }
+  - tap: { id: onboarding-start }
+  - await: { visible: { id: include-apps } }
+  - await: { idle: true }
+  - tap: { id: onboarding-continue }
+
+  - echo: Screen Time step. The simulator has no data access, so demo is offered
+  - await: { visible: { id: onboarding-allow } }
+  - await: { idle: true }
+  - tap: { id: onboarding-allow }
+  - await:
+      visible: { id: onboarding-demo }
+      timeout: 15000
+  - tap: { id: onboarding-demo }
+
+  - echo: Today is populated and labelled
+  - await:
+      visible: { id: demo-banner }
+      timeout: 20000
+  - await:
+      visible: { id: today-total }
+      timeout: 20000
+  - await: { visible: { text: 'Demo data, not your usage' } }
+  - await: { visible: { text: Exit demo } }
+  - await: { idle: true }
+
+  - echo: Trends is populated and still labelled
+  - tap: { id: tab-trends }
+  - await:
+      visible: { id: trends-insight-total }
+      timeout: 15000
+  - await: { visible: { id: demo-banner } }
+
+  - echo: Export shows the preview, with writing disabled and explained
+  - tap: { id: tab-export }
+  - await: { visible: { id: schedule-row }, timeout: 15000 }
+  - scroll-to: { target: { id: export-preview } }
+  - await: { visible: { id: export-preview } }
+  - scroll-to: { target: { id: export-demo-note } }
+  - await: { visible: { id: export-demo-note } }
+  - await: { visible: { id: demo-banner } }
+
+  - echo: Exit demo. Setup is still ahead
+  - tap: { id: demo-exit }
+  - await:
+      visible: { id: onboarding-start }
+      timeout: 15000
+  - await: { idle: true }
+
+  - echo: Finish setup without data (the onboarding order is unchanged)
+  - tap: { id: onboarding-start }
+  - await: { visible: { id: include-apps } }
+  - tap: { id: onboarding-continue }
+  - await: { visible: { id: onboarding-allow } }
+  - await: { idle: true }
+  - tap: { id: onboarding-allow }
+  - await: { visible: { id: onboarding-skip-access }, timeout: 15000 }
+  - tap: { id: onboarding-skip-access }
+  - await: { visible: { id: dest-documents } }
+  - await: { idle: true }
+  - tap: { id: onboarding-continue }
+  - await: { visible: { id: onboarding-skip-sync } }
+  - await: { idle: true }
+  - tap: { id: onboarding-skip-sync }
+  - await: { visible: { id: first-note-sample }, timeout: 15000 }
+  - tap: { id: onboarding-continue }
+  - await: { visible: { id: onboarding-finish }, timeout: 15000 }
+  - tap: { id: onboarding-finish }
+  - await: { visible: { id: started-today }, timeout: 15000 }
+  - tap: { id: started-today }
+
+  - echo: Empty Today offers demo
+  - await:
+      visible: { id: demo-offer-start }
+      timeout: 20000
+  - tap: { id: demo-offer-start }
+  - await:
+      visible: { id: demo-banner }
+      timeout: 15000
+  - await:
+      visible: { id: today-total }
+      timeout: 20000
+
+  - echo: Exit demo. Expect the real, empty Today again
+  - tap: { id: demo-exit }
+  - await:
+      visible: { id: demo-offer-start }
+      timeout: 15000
+  - await: { idle: true }

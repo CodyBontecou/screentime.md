@@ -6,6 +6,10 @@ const qaBuild = __DEV__ || process.env.EXPO_PUBLIC_ALLOW_SAMPLE === '1';
 export const sampleMode = qaBuild && process.env.EXPO_PUBLIC_SAMPLE_DATA === '1';
 /** Sample data with a second fictional iPhone on the account (QA for "Which iPhone is this?"). */
 export const sampleTwoPhones = sampleMode && process.env.EXPO_PUBLIC_SAMPLE_TWO_IPHONES === '1';
+/** Sample data for store screenshots (EXPO_PUBLIC_STORE_SHOTS=1 with EXPO_PUBLIC_SAMPLE_DATA=1):
+ * plausible app, site and device names, and no "fictional" banner on Today. The numbers are still
+ * the fictional sample ones (store/screenshots/README.md). */
+export const storeShots = sampleMode && process.env.EXPO_PUBLIC_STORE_SHOTS === '1';
 /** QA builds only, set at bundle time like EXPO_PUBLIC_SAMPLE_DATA (never in store builds): Pro
  * without a purchase (EXPO_PUBLIC_DEV_PRO=1), like the desktop app's --dev-pro. */
 export const devPro = qaBuild && process.env.EXPO_PUBLIC_DEV_PRO === '1';
@@ -15,3 +19,12 @@ const cloudBaseOverride = qaBuild ? (process.env.EXPO_PUBLIC_CLOUD_BASE ?? '') :
 export const devCloudBase = /^http:\/\/[a-z0-9-]+\.local(:\d+)?$/i.test(cloudBaseOverride)
   ? cloudBaseOverride
   : '';
+/** Anonymous setup counts (client/milestones.js): development, QA, sample and store-screenshot
+ * builds only log each batch and never POST. */
+export const milestonesLogOnly = qaBuild || sampleMode || storeShots;
+/** QA builds only: force the consent region instead of asking screentime.md/_i/region
+ * (EXPO_PUBLIC_MILESTONES_REGION=opt-in|opt-out). Without it a QA build never asks, so the first
+ * onboarding screen shows no sharing notice or prompt. */
+const regionOverride = qaBuild ? (process.env.EXPO_PUBLIC_MILESTONES_REGION ?? '') : '';
+export const milestonesRegion =
+  regionOverride === 'opt-in' || regionOverride === 'opt-out' ? regionOverride : null;

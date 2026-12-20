@@ -15,7 +15,8 @@
 #   builds don't declare it. Metro must run without EXPO_PUBLIC_DEV_PRO (the paywall is the check).
 #   The Play products don't exist yet, so the paywall's button reads "Plans unavailable"; once they
 #   do, the last check changes and the test can continue through a test purchase.
-# Last replayed 2026-12-01 on a Pixel 7 (Android 17): 35/35 steps.
+# Last replayed 2026-12-01 on a Pixel 7 (Android 17): 35/35 steps; 2026-12-03 on an Android 15
+#   emulator without a Google account (Metro on its own port: -PreactNativeDevServerPort).
 # Side effects (app data only): Usage Access turned on for screentime.md; onboarding completed;
 #   one Markdown note for yesterday written to the app's private Exports/Screen Time folder; one
 #   History entry. Onboarding is not completed (it completes only with Pro). Reads this device's real usage; no numbers are checked or stored in the test.
@@ -36,19 +37,24 @@ steps:
   - await: { visible: { id: include-pickups } }
   - await: { idle: true }
 
-  - echo: Continue. Expect the Allow Usage Access step
+  - echo: Continue. Expect the Allow Usage Access step with the prominent disclosure of how usage
+      data is used
   - tap: { id: onboarding-continue }
   - await: { visible: { id: onboarding-allow } }
+  - await:
+      text: { in: { id: usage-disclosure }, contains: used only to build your notes }
   - await: { idle: true }
 
   - echo: Allow Usage Access. Expect Android's App usage data page for screentime.md itself
   - tap: { id: onboarding-allow }
-  - await: { visible: { text: Permit access to app usage data } }
+  # Android 17 labels the switch "Permit access to app usage data", Android 15 "Permit usage
+  # access"; match the word they share.
+  - await: { visible: { text: Permit } }
   - await: { idle: true }
 
   - echo: Turn on "Permit access to app usage data", then press Back. Expect screentime.md to
       notice access on its own (no Check again tap)
-  - tap: { text: Permit access to app usage data }
+  - tap: { text: Permit }
   - tool: button
     args:
       button: back
@@ -83,8 +89,10 @@ steps:
 
   - echo: Continue. Expect the hard paywall; no Play products yet, so no price and no way past it
   - tap: { id: onboarding-continue }
+  # The paywall's button, not a plan card: with no Google account (a fresh emulator) Play lists no
+  # products and no plan cards are drawn.
   - await:
-      visible: { id: plan-yearly }
+      visible: { id: paywall-buy }
       timeout: 15000
   - await: { idle: true }
   - scroll-to: { target: { id: paywall-buy } }

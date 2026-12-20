@@ -18,11 +18,11 @@ steps:
           - --data-dir=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-real/data
           - --dev-pro
           - --notify-log=/private/tmp/claude-501/-Users-codybontecou-dev-myself-md/6acc5d85-d575-43fb-a41d-142b16e1a72f/scratchpad/st-real/notify.log
-  - echo: Devices & sync lists the view-only iPhone from its settings file
-  - await: { visible: { id: nav-devices }, timeout: 20000 }
+  - echo: Sync & export shows the view-only iPhone from its settings file
+  - await: { visible: { id: sync-status }, timeout: 20000 }
   - await: { idle: true }
-  - tap: { id: nav-devices }
+  - tap: { id: sync-status }
   - await: { visible: { id: sync-card }, timeout: 15000 }
   - await: { idle: true }
   - await: { visible: { text: iPhone 13 Pro Max }, timeout: 15000 }
-  - await: { visible: { text: 'Reads only: no Screen Time data access' } }
+  - await: { visible: { text: 'View only · seen' } }

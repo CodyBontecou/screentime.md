@@ -10,6 +10,12 @@ const tasks = [
   ['tsc', ['-p', 'cloud/jsconfig.json']],
   ['node', ['scripts/verify-core.js']],
   ['node', ['scripts/verify-cloud.js']],
+  ['node', ['scripts/verify-purchases.js']],
+  ['node', ['scripts/verify-demo.js']],
+  ['node', ['scripts/verify-ipad.js']],
+  ['node', ['scripts/verify-website.js']],
+  ['node', ['scripts/verify-milestones.js']],
+  ['bash', ['scripts/test-release-ios-verify.sh']],
 ];
 const results = await Promise.all(
   tasks.map(
@@ -17,7 +23,12 @@ const results = await Promise.all(
       /** @type {Promise<{name:string,code:number|null,output:string}>} */ (
         new Promise((resolve) => {
           const name = [command, ...args].join(' ');
-          const bin = command === 'node' ? process.execPath : `node_modules/.bin/${command}`;
+          const bin =
+            command === 'node'
+              ? process.execPath
+              : command === 'bash'
+                ? 'bash'
+                : `node_modules/.bin/${command}`;
           const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
           let output = '';
           child.stdout.on('data', (/** @type {Buffer} */ d) => (output += d));

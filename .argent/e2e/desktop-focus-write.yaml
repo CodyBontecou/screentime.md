@@ -39,7 +39,7 @@ steps:
           - --dev-pro
   - echo: App started on the test profile; expect the Overview
   - await:
-      visible: { id: nav-overview }
+      visible: { id: sync-status }
       timeout: 20000
   - await: { idle: true }
   - echo: "Switch the front app twice ~20 s apart; each switch must reach this Mac's day file within 8 s"

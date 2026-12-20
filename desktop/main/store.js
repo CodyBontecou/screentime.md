@@ -62,8 +62,10 @@ export function defaultDesktopSettings(id, name) {
     tracking: {
       idleMinutes: 2,
       countMedia: true,
-      startAtLogin: true,
-      // Off: no menu bar item, tracking runs with nothing on screen.
+      // Off until the user turns it on (setup or Tracking): registering a login item before
+      // consent shows macOS's "login item added" notice on first launch.
+      startAtLogin: false,
+      // Off: no menu bar item; the Dock icon then stays while tracking runs.
       menuBar: true,
       excludedApps: [],
       excludedDomains: [],
@@ -82,7 +84,13 @@ export function defaultDesktopSettings(id, name) {
         repeat: 'daily',
         minuteOfDay: 9 * 60,
         weekday: 1,
+        every: 2,
+        unit: 'day',
+        anchor: null,
+        lookbackDays: null,
+        includeToday: false,
         refreshToday: false,
+        refreshMinutes: 120,
         retryFailed: true,
         notifyOnFailure: true,
       },

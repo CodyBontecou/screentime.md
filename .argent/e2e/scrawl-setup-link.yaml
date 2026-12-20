@@ -1,0 +1,42 @@
+# Scrawl setup links in a ScrawlKit development build (docs/scrawl.md): opening
+# screentimescrawl://scrawl?reset=1 while the app runs is taken by ScrawlKit (SceneDelegate) and
+# kept from the router (src/app/+native-intent.js), so the app stays where it was instead of
+# showing Unmatched Route, and keeps working.
+#
+# Prerequisites: iOS simulator; Debug build prebuilt with SCREENTIME_SCRAWL=1, onboarding not done
+#   (fresh install); Metro started with EXPO_PUBLIC_SAMPLE_DATA=1. If the simulator never opened a
+#   screentimescrawl link before, iOS asks "Open in screentime.md?" once: choose Open by hand
+#   before the first run (that alert is outside the app's tree, so the test can't tap it).
+# Side effects: Scrawl pairing on the simulator is cleared (reset link; nothing is sent); the
+#   onboarding moves to its second step (nothing saved until onboarding finishes).
+# Not covered here: a link that cold-starts the app (checked by hand: it opens Welcome), and
+#   recording/sending, which needs a paired device and a microphone.
+# Coordinate exceptions: none. The recorder resolved the Get started tap to a stray AXTextField,
+#   as in onboarding-first-note; it is the id `describe` showed at the tapped point.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Restart the Scrawl build (not onboarded). Expect onboarding Welcome
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: onboarding-start }
+      timeout: 90000
+  - await: { idle: true }
+
+  - echo: Open the Scrawl reset link while the app runs. Expect ScrawlKit to take it and the app to stay on Welcome (no Unmatched Route)
+  # The link itself is what's under test, not a shortcut for in-app navigation.
+  - tool: open-url
+    args:
+      url: screentimescrawl://scrawl?reset=1
+  - await:
+      visible: { id: onboarding-start }
+      timeout: 10000
+  - await: { idle: true }
+
+  - echo: Still on Welcome. Get started still works
+  - tap: { id: onboarding-start }
+  - await:
+      visible: { id: include-apps }
+      timeout: 10000
+  - await: { idle: true }

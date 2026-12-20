@@ -1,5 +1,13 @@
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Platform, Pressable, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  AppState,
+  Platform,
+  Pressable,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Svg, { Rect } from 'react-native-svg';
@@ -29,6 +37,7 @@ import { setScheduleEnabled, syncBackgroundTask } from '../../client/background.
 import { chooseSyncFolder, syncIfDue, syncState } from '../../client/sync.js';
 import { prefs, updatePrefs } from '../../client/prefs.js';
 import { sampleMode } from '../../client/env.js';
+import { startDemo } from '../../client/demo.js';
 import { dateTitle } from '../../core/format.js';
 import { formatMinutes, hourLabel } from '../../core/summary.js';
 import { nextOccurrence } from '../../core/schedule.js';
@@ -44,12 +53,16 @@ import {
   usePlans,
 } from '../ui/plans.js';
 import { copy } from '../../client/platform.js';
+import { WelcomeSharing } from '../ui/milestones.js';
+import { milestone, milestones } from '../../client/milestones.js';
 
 /** @typedef {import('../../client/purchases.js').Offer} Offer */
 /** The saved first note, shown again on the paywall.
  * @typedef {{path:string,minutes:string,pickups:string,unknown:string,sample:boolean}} SavedNote */
 
 const steps = 7;
+/** Anonymous setup counts: each step's label (docs/analytics/app-milestones.md). */
+const stepLabels = ['welcome', 'data', 'access', 'destination', 'sync', 'first_note', 'paywall'];
 
 export default function Onboarding() {
   const params = useLocalSearchParams();
@@ -64,6 +77,7 @@ export default function Onboarding() {
   /** Pro is active (trial, purchase or restore): finish setup and turn the schedule on, as
    * onboarding promised a note every morning. @param {Offer|null} offer */
   const finish = async (offer) => {
+    milestone('onboarding_done', offer?.id ?? 'restored');
     updateSettings((x) => ({ ...x, onboarded: true }));
     const warning = await setScheduleEnabled(true).catch((e) =>
       e instanceof Error ? e.message : String(e),
@@ -72,6 +86,10 @@ export default function Onboarding() {
     void syncIfDue({ foreground: true }).catch(() => {});
     setStarted({ offer, warning });
   };
+  useEffect(() => {
+    // Step 3 opened on its own (from Today, after setup) is not onboarding.
+    if (!only) milestone('onboarding_step', stepLabels[step - 1] ?? '');
+  }, [step, only]);
   const next = () => (only ? router.back() : setStep((n) => Math.min(steps, n + 1)));
   const back = () => (only ? router.back() : setStep((n) => Math.max(1, n - 1)));
   if (started)
@@ -218,9 +236,12 @@ function Welcome({ onNext }) {
       setBusy(false);
     }
   };
+  // On short phones (iPhone SE: 667 pt) the setup counts prompt under Restore must still fit on the
+  // first screen, so the spacing tightens there.
+  const short = useWindowDimensions().height < 700;
   return (
-    <View style={{ gap: 26, paddingTop: 24 }}>
-      <AppMark size={56} />
+    <View style={{ gap: short ? 16 : 26, paddingTop: short ? 8 : 24 }}>
+      <AppMark size={short ? 44 : 56} />
       <Heading body={copy.welcome}>Your screen time, written down every day</Heading>
       <View style={{ gap: 14 }}>
         <Point
@@ -237,7 +258,7 @@ function Welcome({ onNext }) {
       </View>
       {sampleMode && <Banner>Sample data build — every number is fictional.</Banner>}
       {!!message && <Banner tone={message.tone}>{message.text}</Banner>}
-      <View style={{ gap: 6, paddingTop: 12 }}>
+      <View style={{ gap: 6, paddingTop: short ? 4 : 12 }}>
         <Button
           label="Get started"
           icon="arrow-forward"
@@ -254,6 +275,7 @@ function Welcome({ onNext }) {
           onPress={() => void doRestore()}
           testID="onboarding-restore"
         />
+        <WelcomeSharing />
       </View>
     </View>
   );
@@ -349,10 +371,10 @@ function Access({ onNext, only, status, onStatus }) {
       const result = await requestUsageAccess(again);
       setState(result);
       onStatus(result.status);
-    } catch (e) {
+    } catch {
       setState({
         status: 'denied',
-        message: e instanceof Error ? e.message : 'Access was not granted.',
+        message: 'Screen time access was not granted. Try again.',
       });
       onStatus('denied');
     } finally {
@@ -360,6 +382,13 @@ function Access({ onNext, only, status, onStatus }) {
     }
   };
   const granted = state?.status === 'authorized';
+  // This phone can't provide data: show fictional demo data (client/demo.js) in the app, before
+  // the paywall. Setup is unchanged; Exit demo comes back to it.
+  const demo = async () => {
+    if (!(await startDemo())) return;
+    milestone('demo_start');
+    router.replace('/');
+  };
   // Android grants Usage Access in Settings, outside the app: check again on the way back.
   const waiting = state?.status === 'settings-opened';
   useEffect(() => {
@@ -390,7 +419,8 @@ function Access({ onNext, only, status, onStatus }) {
             : 'iOS shows a Screen Time prompt. Choose Continue, then confirm with Face ID.'
         }
       >
-        {`Allow ${copy.usageAccess}`}
+        {/* App Review (5.1.1(iv)): before the iOS Screen Time prompt, no screen may ask to "Allow". */}
+        {Platform.OS === 'android' ? `Allow ${copy.usageAccess}` : copy.usageAccess}
       </Heading>
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <Card style={{ flex: 1, gap: 6 }}>
@@ -400,16 +430,23 @@ function Access({ onNext, only, status, onStatus }) {
         <Card style={{ flex: 1, gap: 6 }}>
           <Text style={{ fontSize: 13, fontWeight: '600', color: color.ink }}>We never</Text>
           <Text style={{ fontSize: 13, lineHeight: 19, color: color.text2 }}>
-            Block apps, see what's on screen, or send data anywhere you didn't pick.
+            Block apps, see what's on screen, or send your usage anywhere you didn't pick.
           </Text>
         </Card>
       </View>
+      <Text style={s.small} testID="usage-disclosure">
+        {`Your ${Platform.OS === 'android' ? 'app usage' : 'Screen Time'} data is used only to build your notes. It stays on this phone unless you turn on screentime.md Cloud, which is end-to-end encrypted.`}
+      </Text>
       {state && <Banner tone={granted ? 'good' : 'warn'}>{state.message}</Banner>}
       <View style={{ gap: 6 }}>
         {granted || state?.status === 'limited' || state?.status === 'unavailable' ? (
           <Button
             label={only ? 'Done' : 'Continue'}
-            onPress={onNext}
+            onPress={() => {
+              if (!only)
+                milestone('usage_access', granted ? 'granted' : (state?.status ?? 'unavailable'));
+              onNext();
+            }}
             testID="onboarding-continue"
           />
         ) : (
@@ -419,18 +456,32 @@ function Access({ onNext, only, status, onStatus }) {
                 ? 'Waiting…'
                 : state?.status === 'settings-opened'
                   ? 'Check again'
-                  : `Allow ${copy.usageAccess}`
+                  : Platform.OS === 'android'
+                    ? `Allow ${copy.usageAccess}`
+                    : 'Continue'
             }
             onPress={() => void ask(state?.status === 'settings-opened')}
             disabled={busy}
             testID="onboarding-allow"
           />
         )}
+        {!granted && !!state && !sampleMode && (
+          <Button
+            kind="outline"
+            label="See it with demo data"
+            onPress={() => void demo()}
+            testID="onboarding-demo"
+          />
+        )}
         {!granted && (
           <Button
             kind="quiet"
             label="Skip for now"
-            onPress={onNext}
+            onPress={() => {
+              // Skipped after the OS said no (or Settings was opened and left off) counts as denied.
+              if (!only) milestone('usage_access', state ? 'denied' : 'skipped');
+              onNext();
+            }}
             testID="onboarding-skip-access"
           />
         )}
@@ -530,7 +581,14 @@ function Destination({ onNext }) {
         </Text>
       </Card>
       {!!error && <Banner tone="warn">{error}</Banner>}
-      <Button label="Continue" onPress={onNext} testID="onboarding-continue" />
+      <Button
+        label="Continue"
+        onPress={() => {
+          milestone('destination', kind);
+          onNext();
+        }}
+        testID="onboarding-continue"
+      />
     </View>
   );
 }
@@ -642,12 +700,20 @@ function SyncStep({ onNext }) {
       {!!error && <Banner tone="warn">{error}</Banner>}
       <View style={{ gap: 6 }}>
         {state.folderId ? (
-          <Button label="Continue" onPress={onNext} testID="onboarding-continue" />
+          <Button
+            label="Continue"
+            onPress={() => {
+              milestone('sync_choice', 'folder');
+              onNext();
+            }}
+            testID="onboarding-continue"
+          />
         ) : cloud ? (
           <Button
             label="Use screentime.md Cloud"
             onPress={() => {
               updatePrefs({ cloudChosen: true });
+              milestone('sync_choice', 'cloud');
               onNext();
             }}
             testID="onboarding-sync-cloud"
@@ -666,6 +732,7 @@ function SyncStep({ onNext }) {
             label="Skip, I only use this phone"
             onPress={() => {
               updatePrefs({ cloudChosen: false });
+              milestone('sync_choice', 'skipped');
               onNext();
             }}
             testID="onboarding-skip-sync"
@@ -700,6 +767,7 @@ function FirstNote({ onNext, sample, saved, onSaved }) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
+    milestones.record('first_note', sample ? 'sample' : 'real');
     if (sample) {
       setData(sampleDay(date));
       return;
@@ -735,6 +803,7 @@ function FirstNote({ onNext, sample, saved, onSaved }) {
         updateSettings((x) => ({ ...x, destination: { ...x.destination, kind: 'documents' } }));
       updateSettings((x) => ({ ...x, formats: { ...x.formats, md: true } }));
       const entry = await runExport([date], 'first', endpoint ? { destination: target } : {});
+      milestone('first_note_result', 'saved');
       setMessage(
         endpoint ? `${entry.message} Your endpoint takes over once its URL is set.` : entry.message,
       );
@@ -824,7 +893,14 @@ function FirstNote({ onNext, sample, saved, onSaved }) {
       {!!message && <Banner tone="good">{message}</Banner>}
       {!!error && <Banner tone="warn">{error}</Banner>}
       {sample || saved ? (
-        <Button label="Continue" onPress={onNext} testID="onboarding-continue" />
+        <Button
+          label="Continue"
+          onPress={() => {
+            if (!saved) milestone('first_note_result', 'skipped');
+            onNext();
+          }}
+          testID="onboarding-continue"
+        />
       ) : (
         <Button
           label={busy ? 'Saving…' : 'Save my first note'}
@@ -837,7 +913,10 @@ function FirstNote({ onNext, sample, saved, onSaved }) {
         <Button
           kind="quiet"
           label="Continue without saving"
-          onPress={onNext}
+          onPress={() => {
+            milestone('first_note_result', 'skipped');
+            onNext();
+          }}
           testID="onboarding-skip-save"
         />
       )}
@@ -861,9 +940,30 @@ function Mini({ label, value }) {
 function Paywall({ note, onPro }) {
   const st = useSettings();
   const pro = usePro();
-  const plans = usePlans(onPro);
+  const plans = usePlans(onPro, 'onboarding');
   const [busy, setBusy] = useState(false);
   const at = clock(st.schedule.minuteOfDay);
+  // What step 7 offered once the store answered, for the default (yearly) plan: a trial, a plain
+  // subscription, no plans (store unavailable), or nothing to buy because Pro is already active.
+  const yearly = plans.offers?.yearly;
+  const offered = pro
+    ? 'pro_active'
+    : plans.error && !plans.offers
+      ? 'unavailable'
+      : !yearly
+        ? ''
+        : !yearly.available
+          ? 'unavailable'
+          : yearly.trial
+            ? 'trial'
+            : 'subscribe';
+  // Only the first answer: a purchase on this step turns Pro on, which is not what was offered.
+  const reported = useRef(false);
+  useEffect(() => {
+    if (!offered || reported.current) return;
+    reported.current = true;
+    milestone('paywall_offer', offered);
+  }, [offered]);
   const body =
     st.destination.kind === 'endpoint'
       ? `Yesterday's screen time goes to your endpoint at ${at}, once you set its URL in Export. No tapping.`

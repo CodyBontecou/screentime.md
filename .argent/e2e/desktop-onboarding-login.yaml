@@ -1,0 +1,49 @@
+# Desktop first-run setup: a fresh install starts with "Start at login" off (no login item, so
+# macOS shows no "login item added" notice before the user agreed), and the setup switch turns it
+# on only when tapped. The login item itself is registered only after setup in the packaged app
+# (unit-tested in desktop/scripts/test.js); this dev run never registers one.
+#
+# Prerequisites: none (builds its own empty profile). Run:
+#   argent e2e run desktop-onboarding-login --platform chromium
+# Side effects: rewrites /tmp/screentime-md-e2e/desktop-onboarding-login (empty profile; the app
+#   records this Mac's front app into it while open). No real data dir, login item or sync
+#   folder is touched.
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: chromium
+steps:
+  # The runner boots the first launch before step 1, so the profile is removed under a running
+  # app; the second launch starts a fresh app on the empty profile.
+  - launch:
+      chromium:
+        path: ../../desktop
+        args:
+          - --data-dir=/tmp/screentime-md-e2e/desktop-onboarding-login/data
+  - echo: 'Fresh install: remove the profile'
+  - script:
+      path: scripts/desktop-onboarding-login-reset.mjs
+  - launch:
+      chromium:
+        path: ../../desktop
+        args:
+          - --data-dir=/tmp/screentime-md-e2e/desktop-onboarding-login/data
+  - echo: 'First-run setup opens on Welcome; Get started goes to the tracking step'
+  - await:
+      visible: { id: setup-start }
+      timeout: 20000
+  - await: { idle: true }
+  - tap:
+      id: setup-start
+  - await:
+      visible: { id: setup-login }
+      timeout: 10000
+  - await: { idle: true }
+  - echo: 'Start at login is off by default and setup is not finished'
+  - script:
+      path: scripts/desktop-onboarding-login-check.mjs
+  - echo: 'Turn Start at login on: the choice is saved'
+  - tap:
+      id: setup-login
+  - script:
+      path: scripts/desktop-onboarding-login-check-on.mjs

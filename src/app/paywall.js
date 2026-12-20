@@ -1,5 +1,6 @@
+import { useEffect } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Screen, color } from '../ui/kit.js';
 import {
@@ -10,11 +11,19 @@ import {
   TrialTimeline,
   usePlans,
 } from '../ui/plans.js';
+import { milestone } from '../../client/milestones.js';
+
+/** Where the paywall was opened from (`/paywall?from=…`), as setup counts label it. */
+const entryPoints = ['export', 'schedule', 'sync', 'pro'];
 
 /** Plans, opened from the Pro screen (switch plan, or Lifetime). It can be closed: the hard
  * paywalls are onboarding step 7 and the lapsed screen (src/app/lapsed.js). */
 export default function PaywallScreen() {
-  const plans = usePlans(() => router.replace('/pro'));
+  const plans = usePlans(() => router.replace('/pro'), 'paywall');
+  const { from } = useLocalSearchParams();
+  useEffect(() => {
+    if (typeof from === 'string' && entryPoints.includes(from)) milestone('paywall_view', from);
+  }, [from]);
   return (
     <Screen testID="screen-paywall" edges={['top', 'bottom']} grid inTabs={false}>
       <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>

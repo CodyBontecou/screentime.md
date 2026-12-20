@@ -3,8 +3,8 @@ import { Platform } from 'react-native';
 /** Words that differ between the iPhone and Android builds. Kept in one place so screens stay
  * the same and only the nouns change. */
 const android = Platform.OS === 'android';
-/** An iPad runs the iPhone build (`supportsTablet`), so iOS copy names the device it is on. */
-const device = Platform.OS === 'ios' && Platform.isPad ? 'iPad' : 'iPhone';
+/** The Apple device noun: "iPad" on an iPad, otherwise "iPhone". */
+export const device = Platform.OS === 'ios' && Platform.isPad ? 'iPad' : 'iPhone';
 
 export const copy = {
   /** "This iPhone" / "This phone": this device's own series. */
@@ -36,6 +36,11 @@ export const copy = {
     : 'Format JSON, data Visits, saved to a folder in Files',
   /** Where the endpoint token lives. */
   secretStore: android ? 'Android Keystore' : 'Keychain',
+  /** Android blocks cleartext HTTP (target SDK 36); iOS allows it on the local network. */
+  localHttp: !android,
+  endpointRule: android
+    ? 'Use an https URL. Android allows only https, also on a local network.'
+    : 'Use an https URL (http works only on a local network).',
   store: android ? 'Google Play' : 'the App Store',
   storeTitle: android ? 'Google Play' : 'The App Store',
   /** The store account purchases belong to. */

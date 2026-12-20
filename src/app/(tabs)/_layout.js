@@ -1,6 +1,6 @@
 import { Redirect, Tabs } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { usePro, useSettings } from '../../ui/hooks.js';
+import { useDemo, usePro, useSettings } from '../../ui/hooks.js';
 import { color, useLayout } from '../../ui/kit.js';
 import { Sidebar } from '../../ui/sidebar.js';
 
@@ -19,9 +19,14 @@ export default function TabsLayout() {
   const pro = usePro();
   // A wide iPad gets a sidebar in place of the bottom tab bar (Split View narrows it back).
   const { sidebar } = useLayout();
-  if (!settings.onboarded) return <Redirect href="/onboarding" />;
+  // Demo (client/demo.js) shows fictional data before the paywall: without Pro, only Today and
+  // Trends, and only until setup is finished (a lapsed phone still meets the paywall).
+  const demo = useDemo();
+  const beforeSetup = demo && !settings.onboarded;
+  const demoOnly = beforeSetup && !pro;
+  if (!settings.onboarded && !beforeSetup) return <Redirect href="/onboarding" />;
   // A hard paywall: the tabs need Pro. Without it the app opens to the lapsed paywall.
-  if (!pro) return <Redirect href="/lapsed" />;
+  if (!pro && !beforeSetup) return <Redirect href="/lapsed" />;
   return (
     <Tabs
       {...(sidebar ? { tabBar: (/** @type {any} */ props) => <Sidebar {...props} /> } : {})}
@@ -55,6 +60,7 @@ export default function TabsLayout() {
           title: 'Export',
           tabBarIcon: icon('download-outline'),
           tabBarButtonTestID: 'tab-export',
+          ...(demoOnly ? { href: null } : {}),
         }}
       />
       <Tabs.Screen
@@ -63,6 +69,7 @@ export default function TabsLayout() {
           title: 'History',
           tabBarIcon: icon('reload-outline'),
           tabBarButtonTestID: 'tab-history',
+          ...(demoOnly ? { href: null } : {}),
         }}
       />
     </Tabs>

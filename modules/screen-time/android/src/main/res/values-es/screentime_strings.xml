@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screentime_widget_label">Tiempo de pantalla hoy</string>
+    <string name="screentime_widget_description">Tiempo de pantalla de hoy y categoría principal.</string>
+</resources>
