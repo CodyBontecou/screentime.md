@@ -1,0 +1,92 @@
+# Anonymous setup counts, opt-out region (docs/analytics/app-milestones.md): the Welcome step shows
+# the one-line notice ("... Turn off in Export.") and no Allow / No thanks prompt; onboarding runs
+# to the step 7 paywall (sample data, no Screen Time access: view only); its Privacy link shows
+# "Share anonymous setup counts" on by default, and turning it off shows "Off. Nothing is recorded
+# or sent." (choice declined, unsent queue deleted).
+#
+# Prerequisites: iOS simulator; a fresh install of a Debug build (reinstall the app first: the
+#   test expects onboarding) built with RCT_METRO_PORT=8091, and Metro started from this repo with
+#   the opt-out region forced and sample data:
+#     EXPO_PUBLIC_SAMPLE_DATA=1 EXPO_PUBLIC_MILESTONES_REGION=opt-out npx expo start --port 8091 --clear
+# Side effects (sample database only): onboarding steps 1-6 passed (Screen Time access skipped,
+#   sync skipped, first note not saved); sharing declined in the app. Milestones are only logged by
+#   the Debug build (Metro log: "[AppMilestones] not sent, log-only: {"consent":"default",...}");
+#   nothing is posted. Leaves the app on the Privacy screen.
+# Coordinate exceptions: none. As in onboarding-first-note.yaml, the recorder could not resolve
+#   most taps from its pre-tap tree (a stray AXTextField); each was converted to the id that
+#   `describe` showed at the tapped point. The notice is matched by its text because iOS doesn't
+#   expose a Text's testID to the accessibility tree.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Fresh install, opt-out region forced. Expect Welcome with the one-line setup counts notice
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: onboarding-start }
+      timeout: 120000
+  - await: { idle: true }
+  - await:
+      visible: { text: Anonymous setup counts help improve screentime.md. Turn off in Export. }
+      timeout: 8000
+
+  - echo: Get started. Expect the data choices step
+  - tap: { id: onboarding-start }
+  - await:
+      visible: { id: include-apps }
+      timeout: 8000
+  - await: { idle: true }
+  - tap: { id: onboarding-continue }
+
+  - echo: Screen Time access step. Skip it
+  - await:
+      visible: { id: onboarding-skip-access }
+      timeout: 8000
+  - await: { idle: true }
+  - tap: { id: onboarding-skip-access }
+
+  - echo: Destination step. Keep On this iPhone and continue
+  - await:
+      visible: { id: dest-endpoint }
+      timeout: 8000
+  - await: { idle: true }
+  - tap: { id: onboarding-continue }
+
+  - echo: Sync step. Skip it
+  - await:
+      visible: { id: onboarding-skip-sync }
+      timeout: 8000
+  - await: { idle: true }
+  - tap: { id: onboarding-skip-sync }
+
+  - echo: First note. Continue without saving
+  - await:
+      visible: { id: onboarding-skip-save }
+      timeout: 20000
+  - await: { idle: true }
+  - tap: { id: onboarding-skip-save }
+
+  - echo: Step 7 paywall. Open Privacy. Expect the setup counts switch, on by default
+  - await:
+      visible: { id: plan-yearly }
+      timeout: 15000
+  - await: { idle: true }
+  - scroll-to: { target: { id: paywall-privacy } }
+  - tap: { id: paywall-privacy }
+  - await:
+      visible: { text: ANONYMOUS SETUP COUNTS }
+      timeout: 8000
+  - await: { idle: true }
+  - scroll-to: { target: { id: milestones-sharing } }
+  - await:
+      visible: { text: Counts which setup steps are reached. No personal data or identifiers. }
+      timeout: 5000
+
+  - echo: Turn the switch off. Expect the off hint (sharing declined, queue deleted)
+  - tap: { id: milestones-sharing }
+  - await:
+      visible: { text: Off. Nothing is recorded or sent. }
+      timeout: 5000
+  - await:
+      hidden: { text: Counts which setup steps are reached. No personal data or identifiers. }
+      timeout: 3000

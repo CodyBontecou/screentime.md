@@ -3,10 +3,6 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <script>
-      // Older time.md builds open screentime.md/#portal for license help.
-      if (location.hash === '#portal') location.replace('https://timemd.app/#portal');
-    </script>
     <title>screentime.md · Your Screen Time, written down</title>
     <meta
       name="description"
@@ -281,13 +277,16 @@ source: screentime.md
 
       <section id="privacy" class="dark">
         <div class="wrap split privacy">
-          <h2>Nothing leaves your devices unless you send it.</h2>
+          <h2>Your screen time never leaves your devices unless you send it.</h2>
           <ul>
             <li>No account. There is nothing to sign in to.</li>
             <li>Optional Cloud sync is end-to-end encrypted: the server never has your key.</li>
             <li>Export history keeps dates and file counts, never your usage.</li>
             <li>An endpoint token is stored in the Keychain.</li>
             <li>Hours with no records say "unknown". We never fill them with zero.</li>
+            <li>
+              The phone apps can send anonymous setup counts, never usage. Turn them off in the app.
+            </li>
             <li><a href="/privacy/">Read the privacy policy</a></li>
           </ul>
         </div>

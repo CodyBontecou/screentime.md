@@ -6,7 +6,7 @@
     <title>Privacy · screentime.md</title>
     <meta
       name="description"
-      content="screentime.md has no account. Screen Time data stays on your devices unless you export it or turn on end-to-end encrypted screentime.md Cloud."
+      content="screentime.md has no account. Screen Time data stays on your devices unless you export it or turn on end-to-end encrypted screentime.md Cloud. The apps can send anonymous setup counts, which you can turn off."
     />
     <link rel="canonical" href="https://screentime.md/privacy/" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -37,7 +37,7 @@
       <h1>Privacy</h1>
       <p class="fine">
         Applies to the screentime.md apps, browser extensions and screentime.md Cloud. Updated
-        December 3, 2026.
+        December 12, 2026.
       </p>
 
       <h2>On your devices by default</h2>
@@ -77,6 +77,36 @@
         your own devices through a sync folder (for example iCloud Drive, Dropbox, OneDrive or
         Syncthing), that service's own privacy terms apply to those files.
       </p>
+
+      <h2 id="app-setup-counts">Anonymous setup counts</h2>
+      <p>
+        The iPhone, iPad and Android apps can send anonymous counts of which setup steps are
+        reached, so we can see where setup gets stuck. They never contain usage data: no apps,
+        websites, categories, minutes, pickups, dates or device names.
+      </p>
+      <ul>
+        <li>
+          Each count is a fixed step name and outcome, for example "onboarding step: destination" or
+          "Screen Time access: granted", with the app version, the platform and whether you allowed
+          it or it was on by default. Each step is sent at most once per install.
+        </li>
+        <li>
+          No install, device, account or advertising identifier, no timestamps and no cookies are
+          sent. The server (<code>screentime.md/_i/</code>, run on Cloudflare) adds the country from
+          Cloudflare and keeps only a daily total per step, platform, version, country and consent
+          type, for 400 days. It does not store your IP address or user agent.
+        </li>
+        <li>
+          In the EEA, the UK and Switzerland, or when the app can't tell your region, nothing is
+          recorded or sent until you tap Allow during setup or turn it on. Elsewhere it is on by
+          default and setup says so.
+        </li>
+        <li>
+          Turn it off any time in the app under Export › Privacy › "Share anonymous setup counts".
+          Turning it off also deletes counts not yet sent.
+        </li>
+        <li>The desktop apps and browser extensions do not send setup counts.</li>
+      </ul>
 
       <h2>screentime.md Cloud</h2>
       <p>
@@ -125,6 +155,10 @@
         <li>Export history: dates, formats and file counts, never usage values.</li>
         <li>An endpoint token, if you add one, in the Keychain (iOS) or Keystore (Android).</li>
         <li>The Cloud sync key, if you use Cloud, in the Keychain (iPhone and Mac).</li>
+        <li>
+          Your setup counts choice, the region rule, which steps were already counted and any not
+          yet sent.
+        </li>
       </ul>
 
       <h2>Purchases</h2>
