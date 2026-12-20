@@ -157,7 +157,7 @@ export default function ProScreen() {
         </Card>
       )}
       {!!message && <Banner>{message}</Banner>}
-      {!ent.pro && <Button label="See plans" onPress={() => router.replace('/paywall')} />}
+      {!ent.pro && <Button label="See plans" onPress={() => router.replace('/paywall?from=pro')} />}
       {ent.pro && ent.plan !== 'lifetime' && (
         <Button
           kind="outline"
@@ -168,7 +168,11 @@ export default function ProScreen() {
         />
       )}
       {ent.pro && ent.plan === 'yearly' && (
-        <Button kind="quiet" label="Switch to Lifetime" onPress={() => router.push('/paywall')} />
+        <Button
+          kind="quiet"
+          label="Switch to Lifetime"
+          onPress={() => router.push('/paywall?from=pro')}
+        />
       )}
       <Button
         kind="quiet"

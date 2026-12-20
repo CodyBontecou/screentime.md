@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { createHash, createHmac, generateKeyPairSync, randomBytes, webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -31,6 +32,7 @@ import { schemaColumns, wranglerColumns } from './check-cloud-schema.js';
 /** End-to-end check of screentime.md Cloud: core/cloud.js against the real cloud/worker.js,
  * with node:sqlite standing in for D1 and a Map for R2. */
 
+/** @type {any} */
 const subtle = webcrypto.subtle;
 /** @type {import('../core/cloud.js').CloudCrypto} */
 const c = {
@@ -101,7 +103,9 @@ assert.equal(await openMeta(c, other, a.hid, a.meta), null, 'Another group canno
 
 // The worker, with D1 and R2 stand-ins.
 const sqlite = new DatabaseSync(':memory:');
-sqlite.exec(readFileSync(new URL('../cloud/schema.sql', import.meta.url), 'utf8'));
+sqlite.exec(
+  readFileSync(fileURLToPath(new URL('../cloud/schema.sql', import.meta.url).href), 'utf8'),
+);
 /** @param {string} sql @param {unknown[]} values @returns {any} */
 const statement = (sql, values = []) => ({
   bind: (/** @type {unknown[]} */ ...v) => statement(sql, v),
@@ -112,7 +116,10 @@ const statement = (sql, values = []) => ({
   values,
 });
 // The deploy's schema check (scripts/check-cloud-schema.js) reads the same columns D1 has.
-const schemaSql = readFileSync(new URL('../cloud/schema.sql', import.meta.url), 'utf8');
+const schemaSql = readFileSync(
+  fileURLToPath(new URL('../cloud/schema.sql', import.meta.url).href),
+  'utf8',
+);
 const expectedColumns = schemaColumns(schemaSql);
 assert.deepEqual(Object.keys(expectedColumns), ['groups', 'files', 'pairings']);
 assert.ok(

@@ -36,7 +36,10 @@ export function wranglerColumns(output) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const dir = process.argv[2];
   if (!dir) throw new Error('Usage: node scripts/check-cloud-schema.js <dir>');
-  const schema = readFileSync(new URL('../cloud/schema.sql', import.meta.url), 'utf8');
+  const schema = readFileSync(
+    fileURLToPath(new URL('../cloud/schema.sql', import.meta.url).href),
+    'utf8',
+  );
   let missing = 0;
   for (const [table, columns] of Object.entries(schemaColumns(schema))) {
     const have = wranglerColumns(JSON.parse(readFileSync(join(dir, `${table}.json`), 'utf8')));

@@ -9,6 +9,7 @@ import { syncState } from './sync-state.js';
 import { nudgesOn } from './prefs.js';
 import { runNudges } from './nudges.js';
 import { hasPro } from './purchases.js';
+import { milestones } from './milestones.js';
 
 const task = 'screentime-scheduled-export';
 /** @type {Promise<void>|null} */
@@ -94,6 +95,9 @@ async function runOnce(now, options) {
     );
     if (!ok && s.schedule.notifyOnFailure && !(error instanceof ProRequiredError))
       await notifyFailure(message(error)).catch(() => {});
+    // Anonymous setup count: the install's first scheduled note (sent on the next launch).
+    if (ok && complete.some((d) => d.reason !== 'retry'))
+      milestones.record('first_scheduled_export');
   }
   let lastRefreshAt = state.lastRefreshAt;
   if (partial.length) {
