@@ -728,6 +728,25 @@ assert.equal(pairingCount(), 5, 'An expired code makes room (and is cleared)');
 // Test groups for the rest (not counted against a purchase's cap).
 env.ALLOW_DEV_PROOF = '1';
 
+// Another group offering an id that is open in a different group can't overwrite it.
+const thief = await cloudKeys(c, newSyncKey(c));
+await cloudClient(fetch, base, thief).join(dev);
+const stolen = await sealPairing(c, newPairingCode(c), newSyncKey(c));
+const target = /** @type {any} */ (codes[1]);
+const blobBefore = /** @type {any} */ (
+  sqlite.prepare('select blob from pairings where id = ?').get(target.id)
+).blob;
+await assert.rejects(
+  cloudClient(fetch, base, thief).offer({ ...stolen, id: target.id }),
+  /409|already in use/,
+  "Another group's pairing id is never overwritten",
+);
+const kept = /** @type {any} */ (
+  sqlite.prepare('select blob, group_id from pairings where id = ?').get(target.id)
+);
+assert.equal(kept.blob, blobBefore);
+assert.equal(kept.group_id, yearlyKeys.group);
+
 // The group storage cap holds under concurrent uploads: totals move in the same statement that
 // checks them.
 const quotaKeys = await cloudKeys(c, newSyncKey(c));
@@ -835,6 +854,55 @@ assert.equal(
   /** @type {any} */ (sqlite.prepare('select count(*) as n from groups').get()).n,
   groupsBefore - 1,
 );
+
+// A group with more files than one request deletes: the first DELETE answers `done:false` and
+// leaves the group, destroy() asks again until it is gone, and a purge run takes one budget.
+{
+  const bigKeys = await cloudKeys(c, newSyncKey(c));
+  const big = cloudClient(fetch, base, bigKeys);
+  await big.join(dev);
+  const total = 10 * 500 + 1;
+  const insert = sqlite.prepare(
+    "insert into files (group_id, hid, meta, size, seq, deleted, updated_at) values (?, ?, 'm', 1, 1, 0, 0)",
+  );
+  for (let i = 0; i < total; i++) {
+    insert.run(bigKeys.group, `h${i}`);
+    blobs.set(`${bigKeys.group}/h${i}`, new ArrayBuffer(1));
+  }
+  const bigBlobs = () => [...blobs.keys()].filter((k) => k.startsWith(`${bigKeys.group}/`)).length;
+  const first = await worker.fetch(
+    new Request(`${base}/v1/group`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${bigKeys.group}.${bigKeys.token}` },
+    }),
+    /** @type {any} */ (env),
+  );
+  assert.deepEqual(await first.json(), { ok: true, done: false });
+  assert.equal(bigBlobs(), 1, 'One request deletes a bounded number of blobs');
+  assert.ok(exists(bigKeys.group), 'The group stays until the last request');
+
+  // Purge: the same bounded budget for the whole run, finished by the next one.
+  for (let i = 0; i < total - 1; i++) blobs.set(`${bigKeys.group}/h${i}`, new ArrayBuffer(1));
+  sqlite.prepare('update files set deleted = 0 where group_id = ?').run(bigKeys.group);
+  setPaidOf(bigKeys.group, now - 31 * day);
+  await worker.scheduled({ scheduledTime: now }, /** @type {any} */ (env));
+  assert.equal(bigBlobs(), 1, 'A purge run deletes a bounded number of blobs');
+  assert.ok(exists(bigKeys.group));
+  await worker.scheduled({ scheduledTime: now }, /** @type {any} */ (env));
+  assert.ok(!exists(bigKeys.group) && bigBlobs() === 0, 'The next run finishes the group');
+
+  // destroy() loops until done.
+  const again = await cloudKeys(c, newSyncKey(c));
+  const bigAgain = cloudClient(fetch, base, again);
+  await bigAgain.join(dev);
+  for (let i = 0; i < total; i++) {
+    insert.run(again.group, `h${i}`);
+    blobs.set(`${again.group}/h${i}`, new ArrayBuffer(1));
+  }
+  await bigAgain.destroy();
+  assert.ok(!exists(again.group));
+  assert.equal([...blobs.keys()].filter((k) => k.startsWith(`${again.group}/`)).length, 0);
+}
 
 delete env.ALLOW_DEV_PROOF;
 

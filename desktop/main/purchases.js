@@ -23,6 +23,9 @@ export class Purchases {
      * purchase without showing what it costs. */
     this.loaded = false;
     this.loading = false;
+    /** True when the receipt lists an earlier subscription: the App Store gives an intro offer
+     * once per subscription group, so this Apple ID can't get the free trial again. */
+    this.trialUsed = false;
     this.available = process.mas === true && inAppPurchase.canMakePayments();
     /** @type {string|null} */
     this.error = null;
@@ -74,6 +77,7 @@ export class Purchases {
               : null,
         };
       }
+      await this.updateTrialUsed();
       this.loaded = Object.values(productIds).every((id) => !!this.products[id]?.price);
       if (!this.loaded) this.error = 'Prices could not be loaded from the App Store.';
     } catch (error) {
@@ -83,6 +87,13 @@ export class Purchases {
       this.loading = false;
     }
     this.options.changed();
+  }
+
+  /** Remember whether the receipt shows a subscription already bought; keeps the old answer
+   * when the receipt can't be read. */
+  async updateTrialUsed() {
+    const list = await this.receipt();
+    if (list) this.trialUsed = list.some((p) => p.plan !== 'lifetime');
   }
 
   /** The purchases in this Mac's App Store receipt, or null when there is none to read.
@@ -128,6 +139,7 @@ export class Purchases {
         inAppPurchase.finishTransactionByDate(t.transactionDate);
     }
     if (done.length) {
+      await this.updateTrialUsed();
       const before = this.options.entitlement();
       const next = afterTransactions(before, done, await this.receipt(), Date.now());
       await this.options.save(next);
@@ -165,7 +177,11 @@ export class Purchases {
       available: this.available,
       loaded: this.loaded,
       loading: this.loading,
-      products: this.products,
+      products: this.trialUsed
+        ? Object.fromEntries(
+            Object.entries(this.products).map(([id, p]) => [id, { ...p, trial: null }]),
+          )
+        : this.products,
       error: this.error,
       ids: productIds,
     };
