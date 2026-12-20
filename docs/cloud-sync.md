@@ -123,7 +123,7 @@ R2 holds blobs at `<group>/<hid>`.
 | PUT    | `/v1/files/<hid>`         | bearer | sealed bytes, header `x-meta: <sealed path>` → `{version}`             |
 | GET    | `/v1/files/<hid>`         | bearer | → sealed bytes                                                         |
 | DELETE | `/v1/files/<hid>`         | bearer | → tombstone                                                            |
-| DELETE | `/v1/group`               | bearer | → every blob, row and pairing of the group                             |
+| DELETE | `/v1/group`               | bearer | → every blob, row and pairing; `{done:false}` means call again         |
 | POST   | `/v1/group/proof`         | bearer | `{proof}` → `{paidUntil}`; renews the group's Pro                      |
 | POST   | `/v1/pairings`            | bearer | `{id, blob}` → 201, expires in 15 minutes; 429 with 5 open             |
 | POST   | `/v1/pairings/<id>/claim` | none   | → `{blob}` once, then 404                                              |
