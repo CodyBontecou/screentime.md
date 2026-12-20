@@ -42,6 +42,8 @@ const limits = {
   retentionMs: 30 * 86400000,
   // Groups deleted per scheduled run, to stay within a run's subrequests; the next run goes on.
   purgePerRun: 5,
+  // Batches of 500 blobs one delete request or purge step handles (2 subrequests each).
+  deleteBatches: 10,
 };
 const idPattern = /^[0-9a-z]{26}$/;
 const tokenPattern = /^[0-9a-z]{52}$/;
@@ -309,10 +311,13 @@ async function deleteFile(group, hid, env) {
   return json({ ok: true });
 }
 
-/** Everything of the group: blobs, index, pairings, the group itself.
- * @param {string} group @param {Env} env */
-async function deleteGroup(group, env) {
-  for (;;) {
+/** Everything of the group: blobs, index, pairings, the group itself. A request deletes at most
+ * `limits.deleteBatches` batches of blobs, to stay within the Worker's subrequest limit; when
+ * files remain it answers `{done:false}` and the caller asks again.
+ * @param {string} group @param {Env} env @returns {Promise<boolean>} whether the group is gone */
+async function deleteGroupStep(group, env) {
+  for (let batch = 0; ; batch++) {
+    if (batch >= limits.deleteBatches) return false;
     /** @type {{results:{ hid: string }[]}} */
     const { results } = await env.DB.prepare(
       'select hid from files where group_id = ? and deleted = 0 limit 500',
@@ -332,7 +337,12 @@ async function deleteGroup(group, env) {
     env.DB.prepare('delete from pairings where group_id = ?').bind(group),
     env.DB.prepare('delete from groups where id = ?').bind(group),
   ]);
-  return json({ ok: true });
+  return true;
+}
+
+/** @param {string} group @param {Env} env */
+async function deleteGroup(group, env) {
+  return json({ ok: true, done: await deleteGroupStep(group, env) });
 }
 
 /** @param {Request} request @param {string} group @param {Env} env */
@@ -369,7 +379,7 @@ export async function purge(env, now) {
   )
     .bind(now - limits.retentionMs, limits.purgePerRun)
     .all();
-  for (const { id } of results) await deleteGroup(id, env);
+  for (const { id } of results) await deleteGroupStep(id, env);
   return { groups: results.length };
 }
 
