@@ -76,6 +76,9 @@ The phone app's equivalent is `EXPO_PUBLIC_DEV_PRO=1` (`client/env.js`). Like th
 `EXPO_PUBLIC_*` QA switches there, it only works in a development build (`__DEV__`) or a bundle built
 with `EXPO_PUBLIC_ALLOW_SAMPLE=1`, so a store build ignores it.
 
+`EXPO_PUBLIC_SKIP_ONBOARDING=1` (with `EXPO_PUBLIC_SAMPLE_DATA=1`) starts a fresh install with setup
+finished and Pro on, so e2e tests reach the tabs. Leave it unset for tests that run onboarding.
+
 ### Profiles and test switches
 
 A development build uses the real profile (`~/Library/Application Support/screentime.md`) and its
