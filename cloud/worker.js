@@ -361,12 +361,23 @@ async function offerPairing(request, group, env) {
   const [, added] = await env.DB.batch([
     env.DB.prepare('delete from pairings where expires_at < ?').bind(now),
     env.DB.prepare(
-      `insert or replace into pairings (id, group_id, blob, expires_at)
+      `insert into pairings (id, group_id, blob, expires_at)
        select ?1, ?2, ?3, ?4 where (select count(*) from pairings
          where group_id = ?2 and id != ?1 and expires_at >= ?5) < ?6
+       on conflict (id) do update set blob = excluded.blob, expires_at = excluded.expires_at
+         where pairings.group_id = excluded.group_id
        returning id`,
     ).bind(id, group, blob, now + limits.pairingMs, now, limits.pairingsPerGroup),
   ]);
+  if (!added?.results.length) {
+    // The id may belong to another group's open pairing, which is never overwritten.
+    const taken = await env.DB.prepare(
+      'select 1 as taken from pairings where id = ? and group_id != ?',
+    )
+      .bind(id, group)
+      .first();
+    if (taken) return fail(409, 'Pairing code already in use.');
+  }
   if (!added?.results.length)
     return fail(429, 'Too many open pairing codes. Use one or wait 15 minutes.');
   return json({ ok: true }, 201);
