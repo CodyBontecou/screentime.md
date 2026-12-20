@@ -307,6 +307,9 @@ export async function refreshEntitlement() {
             trial && trial.productId === sub.productId && now - trial.at < trialMs
               ? trial.at + trialMs
               : null,
+          ...(trial && trial.productId === sub.productId && now - trial.at < trialMs
+            ? { trialDays: trial.days ?? trialDays }
+            : {}),
           checkedAt: now,
         }
       : { ...freeEntitlement(), checkedAt: now };
