@@ -42,7 +42,8 @@ const limits = {
   retentionMs: 30 * 86400000,
   // Groups deleted per scheduled run, to stay within a run's subrequests; the next run goes on.
   purgePerRun: 5,
-  // Batches of 500 blobs one delete request or purge step handles (2 subrequests each).
+  // Batches of 500 blobs one delete request or whole purge run handles (2 subrequests each, so
+  // about 20 plus a few: within the Workers free plan's 50 subrequests).
   deleteBatches: 10,
 };
 const idPattern = /^[0-9a-z]{26}$/;
@@ -314,10 +315,13 @@ async function deleteFile(group, hid, env) {
 /** Everything of the group: blobs, index, pairings, the group itself. A request deletes at most
  * `limits.deleteBatches` batches of blobs, to stay within the Worker's subrequest limit; when
  * files remain it answers `{done:false}` and the caller asks again.
- * @param {string} group @param {Env} env @returns {Promise<boolean>} whether the group is gone */
-async function deleteGroupStep(group, env) {
-  for (let batch = 0; ; batch++) {
-    if (batch >= limits.deleteBatches) return false;
+ * @param {string} group @param {Env} env
+ * @param {{batches:number}} [budget] batches left, shared by the groups of one run
+ * @returns {Promise<boolean>} whether the group is gone */
+async function deleteGroupStep(group, env, budget = { batches: limits.deleteBatches }) {
+  for (;;) {
+    if (budget.batches <= 0) return false;
+    budget.batches--;
     /** @type {{results:{ hid: string }[]}} */
     const { results } = await env.DB.prepare(
       'select hid from files where group_id = ? and deleted = 0 limit 500',
@@ -379,7 +383,12 @@ export async function purge(env, now) {
   )
     .bind(now - limits.retentionMs, limits.purgePerRun)
     .all();
-  for (const { id } of results) await deleteGroupStep(id, env);
+  // One budget for the whole run, so it stays within the subrequest limit however many groups.
+  const budget = { batches: limits.deleteBatches };
+  for (const { id } of results) {
+    if (budget.batches <= 0) break;
+    await deleteGroupStep(id, env, budget);
+  }
   return { groups: results.length };
 }
 
