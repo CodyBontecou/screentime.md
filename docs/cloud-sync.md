@@ -164,8 +164,9 @@ R2 holds blobs at `<group>/<hid>`.
 Bearer: `Authorization: Bearer <group>.<token>`. Versions are a per-group sequence, so a listing
 from a cursor never misses a write. Limits: 8 MB per file, 256 MB and 20,000 files per group.
 `proof` is `{store:'apple',transactionId}`, `{store:'google',productId,purchaseToken}` or, on a
-local test server only, `{store:'dev'}`. 410: the group moved to a new key. 402: no current Pro purchase (or it has ended); 403: the
-purchase already has 3 groups; 429: rate limited; 503: the store keys are not set.
+local test server only, `{store:'dev'}`. 410: the group moved to a new key. 402: no current Pro
+purchase (or it has ended); 403: the purchase already has 3 groups; 429: rate limited; 503: the
+store keys are not set.
 
 Deploy (once):
 
