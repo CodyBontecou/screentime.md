@@ -42,6 +42,9 @@ const limits = {
   retentionMs: 30 * 86400000,
   // Groups deleted per scheduled run, to stay within a run's subrequests; the next run goes on.
   purgePerRun: 5,
+  // Batches of 500 blobs one delete request or whole purge run handles (2 subrequests each, so
+  // about 20 plus a few: within the Workers free plan's 50 subrequests).
+  deleteBatches: 10,
 };
 const idPattern = /^[0-9a-z]{26}$/;
 const tokenPattern = /^[0-9a-z]{52}$/;
@@ -356,10 +359,16 @@ async function deleteFile(group, hid, env) {
   return json({ ok: true });
 }
 
-/** Everything of the group: blobs, index, pairings, the group itself.
- * @param {string} group @param {Env} env */
-async function deleteGroup(group, env) {
+/** Everything of the group: blobs, index, pairings, the group itself. A request deletes at most
+ * `limits.deleteBatches` batches of blobs, to stay within the Worker's subrequest limit; when
+ * files remain it answers `{done:false}` and the caller asks again.
+ * @param {string} group @param {Env} env
+ * @param {{batches:number}} [budget] batches left, shared by the groups of one run
+ * @returns {Promise<boolean>} whether the group is gone */
+async function deleteGroupStep(group, env, budget = { batches: limits.deleteBatches }) {
   for (;;) {
+    if (budget.batches <= 0) return false;
+    budget.batches--;
     /** @type {{results:{ hid: string }[]}} */
     const { results } = await env.DB.prepare(
       'select hid from files where group_id = ? and deleted = 0 limit 500',
@@ -379,7 +388,12 @@ async function deleteGroup(group, env) {
     env.DB.prepare('delete from pairings where group_id = ?').bind(group),
     env.DB.prepare('delete from groups where id = ?').bind(group),
   ]);
-  return json({ ok: true });
+  return true;
+}
+
+/** @param {string} group @param {Env} env */
+async function deleteGroup(group, env) {
+  return json({ ok: true, done: await deleteGroupStep(group, env) });
 }
 
 /** @param {Request} request @param {string} group @param {Env} env */
@@ -394,12 +408,23 @@ async function offerPairing(request, group, env) {
   const [, added] = await env.DB.batch([
     env.DB.prepare('delete from pairings where expires_at < ?').bind(now),
     env.DB.prepare(
-      `insert or replace into pairings (id, group_id, blob, expires_at)
+      `insert into pairings (id, group_id, blob, expires_at)
        select ?1, ?2, ?3, ?4 where (select count(*) from pairings
          where group_id = ?2 and id != ?1 and expires_at >= ?5) < ?6
+       on conflict (id) do update set blob = excluded.blob, expires_at = excluded.expires_at
+         where pairings.group_id = excluded.group_id
        returning id`,
     ).bind(id, group, blob, now + limits.pairingMs, now, limits.pairingsPerGroup),
   ]);
+  if (!added?.results.length) {
+    // The id may belong to another group's open pairing, which is never overwritten.
+    const taken = await env.DB.prepare(
+      'select 1 as taken from pairings where id = ? and group_id != ?',
+    )
+      .bind(id, group)
+      .first();
+    if (taken) return fail(409, 'Pairing code already in use.');
+  }
   if (!added?.results.length)
     return fail(429, 'Too many open pairing codes. Use one or wait 15 minutes.');
   return json({ ok: true }, 201);
@@ -416,7 +441,12 @@ export async function purge(env, now) {
   )
     .bind(now - limits.retentionMs, limits.purgePerRun)
     .all();
-  for (const { id } of results) await deleteGroup(id, env);
+  // One budget for the whole run, so it stays within the subrequest limit however many groups.
+  const budget = { batches: limits.deleteBatches };
+  for (const { id } of results) {
+    if (budget.batches <= 0) break;
+    await deleteGroupStep(id, env, budget);
+  }
   return { groups: results.length };
 }
 

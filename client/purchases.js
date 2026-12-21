@@ -260,6 +260,8 @@ export async function buy(offer) {
   } catch (error) {
     pending = null;
     trialIntent = null;
+    // A store cancel can reject the call itself instead of reaching the purchase error listener.
+    if (/** @type {any} */ (error)?.code === 'user-cancelled') throw new Error('cancelled');
     throw error;
   }
   /** @type {ReturnType<typeof setTimeout>|undefined} */
@@ -307,6 +309,9 @@ export async function refreshEntitlement() {
             trial && trial.productId === sub.productId && now - trial.at < trialMs
               ? trial.at + trialMs
               : null,
+          ...(trial && trial.productId === sub.productId && now - trial.at < trialMs
+            ? { trialDays: trial.days ?? trialDays }
+            : {}),
           checkedAt: now,
         }
       : { ...freeEntitlement(), checkedAt: now };

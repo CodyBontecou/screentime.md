@@ -504,7 +504,13 @@ export function cloudClient(fetch, base, keys) {
       await call('POST', '/v1/pairings', { body: JSON.stringify(pairing), headers: json });
     },
     async destroy() {
-      await call('DELETE', '/v1/group');
+      // A big group is deleted over several requests; ask again until the server says done.
+      for (;;) {
+        const body = /** @type {{done?:boolean}|null} */ (
+          await (await call('DELETE', '/v1/group')).json().catch(() => null)
+        );
+        if (body?.done !== false) return;
+      }
     },
   };
 }

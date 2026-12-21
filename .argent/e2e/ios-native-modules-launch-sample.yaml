@@ -1,0 +1,24 @@
+# Checks that a Debug build with the updated native modules (reanimated, worklets,
+# gesture-handler, screens, svg) launches in sample mode and shows Today with its charts, with no
+# red screen or crash.
+#
+# Prerequisites: iOS simulator, Debug build, Metro started with EXPO_PUBLIC_SAMPLE_DATA=1
+#   EXPO_PUBLIC_SKIP_ONBOARDING=1 (QA flag: setup finished, Pro on). Works on a fresh install.
+# Side effects: none beyond the sample database.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Launch. Expect Today with fictional sample data and no error screen
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: today-total }
+      timeout: 60000
+  - await: { idle: true }
+  - assert:
+      visible: { id: today-change }
+  - echo: The SVG donut renders
+  - scroll-to:
+      target: { id: today-distribution-ring }
+  - assert:
+      visible: { id: today-distribution-ring }

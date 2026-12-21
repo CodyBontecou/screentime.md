@@ -1476,8 +1476,49 @@ async function load() {
   if (ui.open.has('preview')) ui.preview = await api.preview();
 }
 
+/** Key for a text field inside a `data-form` form, so it can be found again after a redraw. */
+function fieldKey(/** @type {HTMLInputElement} */ input) {
+  const form = input.closest('form[data-form]');
+  if (!(form instanceof HTMLElement) || !input.name) return null;
+  return `${form.dataset.form}|${form.dataset.id ?? ''}|${input.name}`;
+}
+
+/** Remember what was typed into forms (join code, rename) and return a function that puts it
+ * back, with focus and caret, after `main.innerHTML` is replaced. */
+function saveFormFields() {
+  const active = document.activeElement;
+  /** @type {Map<string, {value: string, focus: boolean, start: number|null, end: number|null}>} */
+  const saved = new Map();
+  for (const input of main.querySelectorAll('form[data-form] input[type="text"]')) {
+    if (!(input instanceof HTMLInputElement)) continue;
+    const key = fieldKey(input);
+    if (key && (input.value !== input.defaultValue || input === active))
+      saved.set(key, {
+        value: input.value,
+        focus: input === active,
+        start: input.selectionStart,
+        end: input.selectionEnd,
+      });
+  }
+  return () => {
+    if (!saved.size) return;
+    for (const input of main.querySelectorAll('form[data-form] input[type="text"]')) {
+      if (!(input instanceof HTMLInputElement)) continue;
+      const key = fieldKey(input);
+      const was = key && saved.get(key);
+      if (!was) continue;
+      input.value = was.value;
+      if (was.focus && !(document.activeElement instanceof HTMLInputElement)) {
+        input.focus();
+        if (was.start !== null && was.end !== null) input.setSelectionRange(was.start, was.end);
+      }
+    }
+  };
+}
+
 function render() {
   if (!ui.state) return;
+  const restoreFields = saveFormFields();
   const keep =
     document.activeElement instanceof HTMLInputElement
       ? document.activeElement.dataset.change
@@ -1487,11 +1528,13 @@ function render() {
   document.body.dataset.screen = mode;
   if (mode !== 'app') {
     main.innerHTML = setupScreen(mode);
+    restoreFields();
     if (keep)
       /** @type {HTMLElement|null} */ (main.querySelector(`[data-change="${keep}"]`))?.focus();
     return;
   }
   main.innerHTML = ui.span > 1 ? periodPage() : overviewPage();
+  restoreFields();
   placeBars();
   void fillIcons();
   const s = ui.state;

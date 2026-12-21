@@ -104,7 +104,7 @@ jobs:
           echo "tag=android/v$VERSION_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Check out the dispatched commit
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -128,7 +128,7 @@ jobs:
           node-version: lts/*
           cache: npm
 
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
@@ -265,7 +265,7 @@ jobs:
             '{packageName:$packageName,versionCode:$versionCode,versionName:$versionName,track:$track,sha:$sha}' \
             > "$RUNNER_TEMP/play-release/play-release.json"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: play-release
           path: ${{ runner.temp }}/play-release/play-release.json
@@ -301,7 +301,7 @@ jobs:
       contents: write
     steps:
       # Keeps the token in .git/config (no persist-credentials: false): `git push` below needs it.
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
       - name: Create android/v<version_name> unless it exists
