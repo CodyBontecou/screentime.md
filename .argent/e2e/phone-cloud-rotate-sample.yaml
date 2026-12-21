@@ -1,0 +1,118 @@
+# screentime.md Cloud on the iPhone, key change: with cloud sync on (sample mode), Change key then
+# the confirmation shows a new recovery key, the card stays on and the sync screen shows no error.
+#
+# Prerequisites: iOS simulator; a Debug build of tech.isolated.screentime
+#   (fresh or already set up: the test does onboarding only if it is showing), Metro started with
+#   EXPO_PUBLIC_SAMPLE_DATA=1. Sample builds talk to an in-app stand-in for the sync server
+#   (client/sample-cloud.js), so no network, server or purchase is needed.
+# Side effects (sample database only): onboarding completed with a simulated yearly trial, one
+#   sample Markdown note, cloud sync started in the in-memory stand-in, then deleted again.
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Launch. A fresh install shows onboarding; an app a run already set up opens on Today
+  - launch: tech.isolated.screentime
+  - await: { idle: true }
+  - when: { visible: { id: onboarding-start } }
+    steps:
+      - await: { idle: true }
+      - tap: { id: onboarding-start }
+      - await: { visible: { id: include-apps } }
+      - await: { idle: true }
+      - tap: { id: onboarding-continue }
+      - await: { visible: { id: onboarding-allow } }
+      - await: { idle: true }
+      - tap: { id: onboarding-allow }
+      - await: { visible: { text: Screen time access is allowed. } }
+      - tap: { id: onboarding-continue }
+      - await: { visible: { id: dest-endpoint } }
+      - await: { idle: true }
+      - tap: { id: onboarding-continue }
+      - await: { visible: { id: sync-option-cloud } }
+      - await: { idle: true }
+      - tap: { id: sync-option-cloud }
+      - await: { visible: { id: onboarding-sync-cloud } }
+      - tap: { id: onboarding-sync-cloud }
+      - await:
+          visible: { id: onboarding-save }
+          timeout: 15000
+      - await: { idle: true }
+      - tap: { id: onboarding-save }
+      - await:
+          visible: { text: 1 file written to On this iPhone }
+          timeout: 15000
+      - tap: { id: onboarding-continue }
+      - await: { visible: { id: plan-yearly }, timeout: 15000 }
+      - await: { idle: true }
+      - scroll-to: { target: { id: paywall-buy } }
+      - tap: { id: paywall-buy }
+      - await:
+          visible: { id: started-today }
+          timeout: 15000
+      - await: { idle: true }
+      - tap: { id: started-today }
+      - await:
+          visible: { id: today-total }
+          timeout: 20000
+      - await: { visible: { id: tab-export } }
+      - await: { idle: true }
+  - echo: Left on the sync screen by an earlier run? Go back to Today
+  - when: { visible: { id: cloud-start } }
+    steps:
+      - tool: gesture-swipe
+        args: { fromX: 0, fromY: 0.5, toX: 0.8, toY: 0.5, durationMs: 300 }
+      - await: { visible: { id: screen-export } }
+  - await: { visible: { id: tab-export }, timeout: 30000 }
+  - await: { idle: true }
+
+  - echo: Today. Open Export, then Sync with your computer; expect cloud off
+  - tap: { id: tab-export }
+  - await: { visible: { id: screen-export } }
+  - await: { idle: true }
+  - tap: { id: sync-row }
+  - await: { visible: { id: cloud-start } }
+  - await: { idle: true }
+
+  - echo: Start cloud sync; expect the card on and the first recovery key
+  - tap: { id: cloud-start }
+  - await:
+      visible: { id: cloud-recovery }
+      timeout: 60000
+  - await:
+      text: { in: { id: cloud-last }, contains: 'On · last synced' }
+      timeout: 20000
+
+  - echo: Leave the screen and come back, which clears the recovery key from view
+  - tool: gesture-swipe
+    args: { fromX: 0, fromY: 0.5, toX: 0.8, toY: 0.5, durationMs: 300 }
+  - await: { visible: { id: screen-export } }
+  - await: { idle: true }
+  - tap: { id: sync-row }
+  - await: { visible: { id: cloud-link } }
+  - await: { idle: true }
+  - await:
+      hidden: { id: cloud-recovery }
+      timeout: 5000
+
+  - echo: Change key, confirm; expect a new recovery key, cloud still on, no error
+  - scroll-to: { target: { id: cloud-rotate } }
+  - tap: { id: cloud-rotate }
+  - scroll-to: { target: { id: cloud-confirm } }
+  - tap: { id: cloud-confirm }
+  - await:
+      visible: { id: cloud-recovery }
+      timeout: 60000
+  - await:
+      text: { in: { id: cloud-last }, contains: 'On · last synced' }
+      timeout: 20000
+  - await: { visible: { id: cloud-link } }
+  - assert: { hidden: { id: cloud-start } }
+
+  - echo: 'Clean up: Delete cloud data'
+  - scroll-to: { target: { id: cloud-destroy } }
+  - tap: { id: cloud-destroy }
+  - scroll-to: { target: { id: cloud-confirm } }
+  - tap: { id: cloud-confirm }
+  - await: { visible: { id: cloud-start }, timeout: 15000 }

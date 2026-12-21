@@ -58,7 +58,7 @@ jobs:
       - name: Check the remote D1 schema
         working-directory: cloud
         run: |
-          for table in groups files pairings; do
+          for table in groups files pairings moved; do
             npx --yes wrangler@4.120.1 d1 execute screentime-md-cloud --remote --json \
               --command "PRAGMA table_info($table)" > "$RUNNER_TEMP/$table.json"
           done

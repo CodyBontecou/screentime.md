@@ -18,6 +18,7 @@ import {
   joinCloud,
   leaveCloud,
   mirrorCloud,
+  rotateCloud,
   startCloud,
 } from './cloud.js';
 import { dateKey, localDays } from '../core/days.js';
@@ -86,6 +87,15 @@ export async function useCloud(options) {
   return { ...result, recovery };
 }
 
+/** Change the screentime.md Cloud key, then upload this phone's files under it. Returns the new
+ * recovery key to show. */
+export async function rotateCloudKey() {
+  const recovery = await rotateCloud();
+  clearDeviceCache();
+  await mirrorCloud();
+  return recovery;
+}
+
 /** After writing: in cloud mode, upload this phone's files and fetch the others'. */
 async function afterWrite() {
   if (!cloudOn()) return;
@@ -112,7 +122,9 @@ function writeFile(dir, name, text) {
 async function ready() {
   const state = syncState();
   if (!state.folderId) throw new Error('Choose a sync folder first.');
-  if (sampleMode) throw new Error('Sync is off while showing sample data.');
+  // Sample data syncs only into the in-app stand-in for screentime.md Cloud (client/sample-cloud.js).
+  if (sampleMode && state.folderId !== cloudFolderId)
+    throw new Error('Sync is off while showing sample data.');
   // Without data access this phone still reads the other devices and shares its names; it just
   // has no day files of its own to write.
   return { ...state, folderId: state.folderId, own: await canReadOwn() };

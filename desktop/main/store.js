@@ -57,7 +57,8 @@ export function defaultDesktopSettings(id, name) {
       folder: null,
       duplicates: 'computer',
       // screentime.md Cloud (docs/cloud-sync.md); `key` is the sealed sync key, empty when off.
-      cloud: { key: '', lastAt: 0, error: '', pushed: 0, pulled: 0 },
+      // `next`: the sealed new key while a key change is under way.
+      cloud: { key: '', next: '', lastAt: 0, error: '', pushed: 0, pulled: 0 },
     },
     tracking: {
       idleMinutes: 2,
