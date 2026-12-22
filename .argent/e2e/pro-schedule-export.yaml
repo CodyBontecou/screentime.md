@@ -24,13 +24,19 @@ steps:
   - await: { visible: { id: automation-sentence } }
   - await: { visible: { text: Every day at 6:00 } }
   - tap: { id: automation-edit }
+  - await: { visible: { id: automation-name } }
+  - await: { idle: true }
+  # The schedule sits below the export options. Scroll past the time row so Later is mid-screen;
+  # at the bottom edge a tap lands in the home-indicator zone.
+  - scroll-to: { target: { id: schedule-include-today } }
   - await: { visible: { id: schedule-later } }
   - await: { idle: true }
 
   - echo: Move the time 15 minutes later and save
   - tap: { id: schedule-later }
   - await: { visible: { text: Every day at 6:15 } }
-  - tap: { id: automation-save }
+  - scroll-to: { target: { id: automation-save-bottom } }
+  - tap: { id: automation-save-bottom }
   - await: { visible: { id: automation-sentence } }
   - await: { visible: { text: Every day at 6:15 } }
   - await: { idle: true }

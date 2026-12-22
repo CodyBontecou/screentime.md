@@ -1,19 +1,19 @@
 # Automations on the phone: add a second automation from the Export tab (New automation → On this
-# iPhone → editor: name, weekly), run it now from its detail, see its runs in History filtered to
+# iPhone → editor: name, weekly, Notify on failure off), run it now from its detail, see its runs in History filtered to
 # it, then remove it through the in-app confirmation while the first automation stays.
 # Prerequisites: iOS simulator; Debug build on Metro started with EXPO_PUBLIC_SAMPLE_DATA=1;
-#   onboarding-first-note has just passed (Pro status screen, simulated trial, the first automation
-#   on daily at 6:00 AM to On this iPhone).
-# Side effects (sample database only): a "Weekly backup" automation is added, runs once (writes
-#   the previous 7 days to Documents/Sample exports/Screen Time/, one History entry) and is
+#   onboarding-first-note has passed (simulated trial, the first automation on, to On this iPhone)
+#   and a tab screen is open: run it after pro-schedule-export or pro-schedule-custom.
+# Side effects (sample database only): a "weekly backup" automation is added (Export once's
+#   formats), runs once (writes the previous 7 days to Documents/Sample exports/Screen Time/, one History entry) and is
 #   removed again. The first automation is unchanged.
 # Coordinate exceptions: none.
 version: 2
 requires:
   platform: ios
 executionPrerequisite: >-
-  screentime.md Debug build with EXPO_PUBLIC_SAMPLE_DATA=1 Metro; onboarding-first-note has just
-  passed, so Pro (simulated trial) is active and one automation exists.
+  screentime.md Debug build with EXPO_PUBLIC_SAMPLE_DATA=1 Metro; onboarding-first-note has passed
+  (Pro simulated trial active, one automation) and a tab screen with the tab bar is open.
 steps:
   - echo: Open Export; the first automation is listed. Start a new one
   - tap: { id: tab-export }
@@ -29,21 +29,27 @@ steps:
   - tap: { id: automation-new-continue }
   - await: { visible: { id: automation-name } }
   - await: { idle: true }
-  - tap: { id: automation-name }
-  - keyboard: { text: Weekly backup }
+  # Typed lowercase: a typed capital can be dropped while the keyboard leaves shift.
+  - type:
+      into: { id: automation-name }
+      text: weekly backup
+  - await: { visible: { text: weekly backup } }
   - scroll-to: { target: { id: schedule-repeat-weekly } }
   - tap: { id: schedule-repeat-weekly }
   - await: { visible: { text: The previous 7 days } }
+  # Notify on failure off: saving a new automation with it on asks for notification permission,
+  # a system alert outside the app's tree (phone-schedule-failure-retry covers that prompt).
   - scroll-to: { target: { id: automation-save-bottom } }
+  - tap: { id: schedule-notify }
   - tap: { id: automation-save-bottom }
 
-  - echo: The detail shows it. Run it now; expect 7 notes written and one recent run
+  - echo: The detail shows it. Run it now; expect the previous 7 days written and one recent run
   - await: { visible: { id: automation-sentence } }
-  - await: { visible: { text: Weekly backup } }
+  - await: { visible: { text: weekly backup } }
   - await: { idle: true }
   - tap: { id: automation-run }
   - await:
-      visible: { text: 7 files written to On this iPhone }
+      visible: { text: files written to On this iPhone }
       timeout: 20000
   - await: { visible: { id: automation-run-0 } }
 

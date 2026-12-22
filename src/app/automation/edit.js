@@ -110,9 +110,12 @@ export default function EditAutomationScreen() {
         );
         setError(await syncBackgroundTask());
       }
-      if (draft.schedule.enabled && draft.schedule.notifyOnFailure) await allowNotifications();
       if (isNew) router.replace(`/automation/${savedId}`);
       else router.back();
+      // Turning Notify on failure on asks right away; a new automation has it on from the start,
+      // so ask once it is saved, without holding the screen.
+      if (isNew && draft.schedule.enabled && draft.schedule.notifyOnFailure)
+        void allowNotifications().catch(() => {});
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The automation could not be saved.');
     } finally {

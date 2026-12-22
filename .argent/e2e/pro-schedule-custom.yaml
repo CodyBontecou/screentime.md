@@ -34,11 +34,15 @@ steps:
 
   - echo: On the schedule (daily 6:15). Choose Custom; expect every 2 days starting today
   - tap: { id: schedule-repeat-custom }
-  - await: { visible: { text: Every 2 days at 6:15 } }
+  # The summary sentence sits in the Run automatically card above; it may be scrolled off, so
+  # these check it exists rather than that it is on screen.
+  - await: { exists: { text: Every 2 days at 6:15 } }
+  # Custom adds rows; bring them mid-screen, clear of the home-indicator zone.
+  - scroll-to: { target: { id: schedule-include-today } }
 
   - echo: Switch to weeks and step to every 3 weeks; expect 21 days per run
   - tap: { id: schedule-unit-week }
-  - await: { visible: { text: Every 2 weeks at 6:15 } }
+  - await: { exists: { text: Every 2 weeks at 6:15 } }
   - tap: { id: schedule-every-more }
   - await: { visible: { text: The previous 21 days. Matches the schedule. } }
 
@@ -55,6 +59,7 @@ steps:
   - await: { visible: { text: The previous 21 days and today. Matches the schedule. } }
 
   - echo: Turn on Refresh today's note and pick every 30 minutes
+  - scroll-to: { target: { id: schedule-retry } }
   - tap: { id: schedule-refresh-today }
   - await: { exists: { id: schedule-refresh-30 } }
   # The interval picker opens at the bottom edge, where a tap lands in the home-indicator zone;
