@@ -26,6 +26,7 @@ const kinds = {
   retry: 'Retry',
   refresh: 'Refresh',
   first: 'First note',
+  backfill: 'History',
 };
 const tones = /** @type {const} */ ({
   done: 'good',

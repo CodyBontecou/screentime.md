@@ -13,6 +13,7 @@ import {
 } from './exporter.js';
 import {
   addAutomation,
+  addHistory,
   automation,
   automationStates,
   historyAutomationId,
@@ -23,6 +24,9 @@ import {
   updateAutomation,
 } from './store.js';
 import { notifyFailure } from './notify.js';
+import { MyselfError } from './myselfmd.js';
+import { stopsRun } from '../core/myselfmd.js';
+import { dateKey, localDays } from '../core/days.js';
 import { syncIfDue } from './sync.js';
 import { syncState } from './sync-state.js';
 import { nudgesOn } from './prefs.js';
@@ -48,7 +52,10 @@ async function exportDays(dates, kind, failed, run) {
     for (const date of dates) delete failed[date];
     return { ok: true, error: null };
   } catch (error) {
-    if (dates.length === 1 || error instanceof ProRequiredError) {
+    // Signed out of myself.md, storage full: every day fails the same way, so don't ask again.
+    const whole = error instanceof MyselfError && stopsRun(error.failure);
+    if (dates.length === 1 || error instanceof ProRequiredError || whole) {
+      if (whole && dates.length > 1) addHistoryFailure(dates, kind, run.job, error);
       for (const date of dates) failed[date] = message(error);
       return { ok: false, error };
     }
@@ -66,6 +73,59 @@ async function exportDays(dates, kind, failed, run) {
     }
   }
   return { ok: first === null, error: first };
+}
+
+/** History for a batch that failed as a whole (it isn't retried day by day).
+ * @param {string[]} dates @param {import('./store.js').HistoryEntry['kind']} kind
+ * @param {import('./exporter.js').ExportJob} job @param {MyselfError} error */
+function addHistoryFailure(dates, kind, job, error) {
+  addHistory({
+    id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    at: Date.now(),
+    kind,
+    dates: [...dates].sort(),
+    formats: ['records'],
+    destination: 'myself.md',
+    status: 'failed',
+    files: 0,
+    message: error.message,
+    automationId: job.automationId,
+    ...(job.automationId ? { automation: job.name } : {}),
+    ...(error.failure.fix.kind
+      ? { fix: { kind: error.failure.fix.kind, url: error.failure.fix.url } }
+      : {}),
+  });
+}
+
+/** Most days "Also send history" sends. */
+export const maxHistoryDays = 90;
+/** Automation id → when its history was last tried, so a failing backfill (signed out, storage
+ * full) is tried again at most hourly, not at every foreground. */
+const historyTried = new Map();
+
+/** "Also send history from [date]" for myself.md automations: once, newest day first, from
+ * the chosen day through yesterday (at most `maxHistoryDays`). Cleared when it went through;
+ * a failure keeps it for a later run and shows in History. @param {number} now */
+export async function sendHistory(now = Date.now()) {
+  for (const a of settings().automations) {
+    const from = a.destination.kind === 'myselfmd' ? a.destination.historyFrom : null;
+    if (!from || now - (historyTried.get(a.id) ?? 0) < 3600e3) continue;
+    historyTried.set(a.id, now);
+    const yesterday = dateKey(new Date(now - 864e5));
+    const dates = localDays(yesterday, maxHistoryDays)
+      .map((d) => d.date)
+      .filter((d) => d >= from);
+    try {
+      // oxlint-disable-next-line eslint/no-await-in-loop
+      if (dates.length) await runExport(dates, 'backfill', { job: automationJob(a) });
+      updateAutomation(a.id, (x) => ({
+        ...x,
+        destination: { ...x.destination, historyFrom: null },
+      }));
+    } catch {
+      // Recorded in History by runExport; tried again later.
+    }
+  }
 }
 
 /** @param {unknown} error */
@@ -91,6 +151,8 @@ export async function runDue(now = Date.now(), options = {}) {
 
 /** @param {number} now @param {{retryOnly?:boolean,only?:string|null}} options */
 async function runOnce(now, options) {
+  if (!options.retryOnly && settings().automations.some((a) => a.destination.historyFrom))
+    if (await hasPro().catch(() => false)) await sendHistory(now);
   const due = dueAutomations(settings().automations, automationStates(), now, options);
   if (!due.length) return;
   if (!(await hasPro().catch(() => false))) return;

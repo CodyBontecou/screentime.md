@@ -9,7 +9,7 @@ import { devPro, skipOnboarding } from './env.js';
 /** @typedef {import('../core/schedule.js').ScheduleState} ScheduleState */
 /** `automationId` is the automation that ran (null: Export once or onboarding's first note);
  * `automation` its name at the time, for History once it is renamed or removed.
- * @typedef {{id:string,at:number,kind:'manual'|'scheduled'|'retry'|'refresh'|'first',dates:string[],formats:string[],destination:string,status:'done'|'failed'|'partial'|'skipped',files:number,message:string,automationId?:string|null,automation?:string}} HistoryEntry */
+ * @typedef {{id:string,at:number,kind:'manual'|'scheduled'|'retry'|'refresh'|'first'|'backfill',dates:string[],formats:string[],destination:string,status:'done'|'failed'|'partial'|'skipped',files:number,message:string,automationId?:string|null,automation?:string,fix?:{kind:'signin'|'storage'|'restore'|'consent'|'update',url:string|null}}} HistoryEntry */
 
 /** @type {Set<()=>void>} */
 const listeners = new Set();

@@ -43,6 +43,7 @@ const kinds = {
   retry: 'Retry',
   refresh: 'Refresh',
   first: 'First note',
+  backfill: 'History',
 };
 
 /** One automation: what it does, Run now, Pause, its next run and recent runs, Remove. */
