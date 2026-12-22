@@ -1,7 +1,7 @@
 import * as BackgroundTask from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
 import { dueAutomations, daysToRead, startedState } from '../core/automations.js';
-import { emptyScheduleState } from '../core/schedule.js';
+import { emptyScheduleState, occurrenceDays } from '../core/schedule.js';
 import { defaultSchedule } from '../core/settings.js';
 import {
   automationJob,
@@ -15,6 +15,7 @@ import {
   addAutomation,
   automation,
   automationStates,
+  historyAutomationId,
   newAutomationId,
   saveScheduleState,
   scheduleState,
@@ -193,8 +194,8 @@ export async function setAutomationEnabled(id, enabled) {
   return syncBackgroundTask();
 }
 
-/** The first automation, which the single Schedule screen edits until the Automations list
- * replaces it; made from the Export settings when there is none yet. */
+/** The first automation, which onboarding turns on: made from the Export settings (the
+ * destination and first note it just set up) when there is none yet. */
 export function primaryAutomation() {
   const first = settings().automations[0];
   if (first) return first;
@@ -210,9 +211,32 @@ export function primaryAutomation() {
   return created;
 }
 
-/** Turn the first automation on or off (the Schedule screen and onboarding).
+/** Turn the first automation on or off (onboarding).
  * @param {boolean} enabled @returns {Promise<string>} warning */
 export async function setScheduleEnabled(enabled) {
   if (!enabled && !settings().automations.length) return syncBackgroundTask();
   return setAutomationEnabled(primaryAutomation().id, enabled);
+}
+
+/** Retry a failed History entry now: an automation's run with that automation's settings (its
+ * failed days are cleared on success), anything else with the Export settings.
+ * @param {import('./store.js').HistoryEntry} entry */
+export async function retryEntry(entry) {
+  const id = historyAutomationId(entry);
+  const a = id ? automation(id) : null;
+  await runExport(entry.dates, 'retry', a ? { job: automationJob(a) } : {});
+  if (a) {
+    const st = scheduleState(a.id);
+    const failed = { ...st.failed };
+    for (const d of entry.dates) delete failed[d];
+    saveScheduleState(a.id, { ...st, failed });
+  }
+}
+
+/** Run an automation now, outside its schedule: the days its next run would write. Doesn't
+ * move its schedule. @param {string} id @param {number} [now] */
+export async function runAutomationNow(id, now = Date.now()) {
+  const a = automation(id);
+  if (!a) throw new Error('This automation was removed.');
+  return runExport(occurrenceDays(a.schedule, now), 'manual', { job: automationJob(a) });
 }

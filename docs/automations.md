@@ -49,6 +49,20 @@ already exported runs again and nothing earlier backfills. A schedule that was o
 automation. Scheduled History entries from before belong to `auto-1`
 (`client/store.js` `historyAutomationId`).
 
-Until the Automations list lands, the existing Schedule screen (phone) and "Export automatically"
-section (desktop) edit the first automation, created from Export once's settings when there is
-none.
+## Phone screens (`src/app/automation/`, `src/ui/`)
+
+- Export tab: the Automations list (name, `06:00 daily · .md · Obsidian vault`, last run), New
+  automation, then Export once with the shared controls (`src/ui/export-options.js`).
+- `automation/new`: "Where should it send?", then `automation/edit?kind=…`.
+- `automation/edit` (`?id=` to edit): name, the export controls, Run automatically and the schedule
+  controls (`src/ui/schedule-editor.js`). Nothing is saved until Save. A new automation starts
+  counting from when it is saved (`startedState`), so it never backfills.
+- `automation/[id]`: Run now (the days its next run would write, without moving the schedule),
+  Pause/Resume, next run, the last 5 runs with Retry now, All runs in History
+  (`/history?automation=<id>`), and Remove automation behind an in-app dialog (`ConfirmDialog` in
+  `src/ui/kit.js`, the same on Android). Removing drops its run state; its files and History stay.
+- History has a filter chip per automation and one for Export once.
+
+Onboarding still turns on the first automation (`client/background.js` `primaryAutomation`).
+The desktop app's "Export automatically" section edits its first automation until its own
+Automations list lands.
