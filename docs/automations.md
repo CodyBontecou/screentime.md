@@ -64,5 +64,23 @@ automation. Scheduled History entries from before belong to `auto-1`
 - History has a filter chip per automation and one for Export once.
 
 Onboarding still turns on the first automation (`client/background.js` `primaryAutomation`).
-The desktop app's "Export automatically" section edits its first automation until its own
-Automations list lands.
+
+## Desktop screens (`desktop/renderer/app.js`)
+
+- Sync & export › Daily notes: last export, next run, the 14-day strip, the Automations list
+  (`automation-<i>`: name, `09:00 daily · .md · Notes`, last run or Paused), New automation, then
+  Export once (Export yesterday and its own folder, formats and More options).
+- New automation (`automationNew`) makes one from Export once's settings, on, starting now
+  (`startedState`), and opens its page. Like the rest of the desktop window, every change on the
+  page is saved as it is made; there is no Save button.
+- The automation page: sentence, Run now and Pause/Resume, name, Run automatically with its next
+  run, its own folder, formats and More options, the schedule (Daily/Weekly/Custom every N days,
+  weeks or months from a start day, time, days per run, include today, refresh today with its
+  interval, retry, notify), failed days with Retry now, its last 10 runs, and Remove behind an
+  inline confirmation (its files and history stay).
+- Window actions (`desktop/main/actions.js`): the export settings actions (`exportFormat`,
+  `exportConflict`, `exportSubfolder`, `exportLayout`, `exportDevices`) and `schedule` take an
+  optional automation `id` (none: Export once, or for `schedule` the first automation, which setup
+  uses); `automationNew`, `automationName`, `automationRemove`. IPC: `st:runAutomation`,
+  `st:retryAutomation`, and `st:chooseExportFolder` / `st:openExportFolder` with an optional id.
+- "Runs on this Mac" (under Export once › More options) applies to every automation.

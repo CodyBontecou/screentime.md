@@ -2260,3 +2260,38 @@ body[data-screen='unlock'] main {
 .device-extra {
   grid-column: 1 / -1;
 }
+
+/* Automations: rows open the automation's own page. */
+.automation-list {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 4px;
+}
+.automation-row {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
+  cursor: pointer;
+}
+.automation-row:hover {
+  background: var(--surface-2);
+}
+.automation-page .head {
+  align-items: flex-start;
+}
+.automation-page .head p {
+  margin: 4px 0 0;
+}
+.back-link {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+.automation-page > .warn {
+  margin-bottom: 12px;
+}

@@ -50,8 +50,9 @@ steps:
       path: scripts/desktop-schedule-first-run-check.mjs
       timeout: 120000
 
-  - echo: 'Daily notes card (Sync & export, one page): the Next run, shown only while automatic
-      export is on, is at 12:00 AM'
-  - scroll-to: { target: { id: export-card } }
-  - await: { visible: { id: export-auto } }
-  - await: { visible: { text: 12:00 AM } }
+  - echo: 'Daily notes card (Sync & export): the migrated automation is listed with its last run,
+      and the Next run is at 12:00 AM'
+  - scroll-to: { target: { id: automation-0 } }
+  - await: { text: { in: { id: automation-0 }, contains: Every 2 days to out } }
+  - await: { text: { in: { id: automation-0 }, contains: written } }
+  - await: { text: { in: { id: export-next }, contains: '12:00 AM' } }

@@ -1,0 +1,103 @@
+# Desktop Automations (Sync & export › Daily notes): New automation starts from the Export once
+# settings (folder, Markdown + JSON), on, from now. On its page: name it, make it weekly and add
+# CSV (its own settings: Export once keeps no CSV), Run now (manual runs tagged with its id, files
+# written), pause it, back to the list (shown by name, Paused), then remove it with the
+# confirmation: no automations left and its files stay.
+#
+# Prerequisites: none beyond a Mac with the desktop deps installed; the test builds its own
+#   fictional sample profile at /tmp/screentime-md-e2e/desktop-automations (test Pro via
+#   --dev-pro).
+# Side effects: none outside /tmp/screentime-md-e2e/desktop-automations (profile and the notes
+#   Run now writes to out/Screen Time/).
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: chromium
+steps:
+  # The runner boots the first launch before step 1, so the profile is reset under a running
+  # app; the second launch starts a fresh app on the fresh profile and closes the first one.
+  - launch:
+      chromium:
+        path: ../../desktop
+        args:
+          - --data-dir=/tmp/screentime-md-e2e/desktop-automations/data
+          - --dev-pro
+  - echo: 'Setup: fresh sample profile, an export folder, no automations'
+  - script:
+      path: scripts/desktop-automations-setup.mjs
+      timeout: 120000
+  - launch:
+      chromium:
+        path: ../../desktop
+        args:
+          - --data-dir=/tmp/screentime-md-e2e/desktop-automations/data
+          - --dev-pro
+  - await:
+      visible: { id: hourly-trend }
+      timeout: 20000
+  - await: { idle: true }
+
+  - echo: 'New automation: its page opens; it is made from Export once and starts now'
+  - scroll-to: { target: { id: automation-new } }
+  - tap: { id: automation-new }
+  - await: { visible: { id: automation-page } }
+  - await:
+      text:
+        {
+          in: { id: automation-sentence },
+          contains: 'Every day at 09:00, writes yesterday from all devices to out as .md, .json.',
+        }
+  - script:
+      path: scripts/desktop-automations-check.mjs
+      env: { WANT: 'on' }
+      timeout: 30000
+
+  - echo: 'Name it, make it weekly, add CSV: only this automation changes'
+  - type: { into: { id: automation-name }, text: Weekly backup }
+  - tool: keyboard
+    args: { key: enter }
+  - tap: { id: sched-repeat-weekly }
+  - await: { text: { in: { id: sched-window }, contains: The previous 7 days. } }
+  - tap: { id: automation-format-csv }
+  - await: { text: { in: { id: automation-title }, equals: Weekly backup } }
+  - await: { text: { in: { id: automation-sentence }, contains: 'as .md, .json, .csv.' } }
+  - script:
+      path: scripts/desktop-automations-check.mjs
+      env: { WANT: 'edited' }
+      timeout: 30000
+
+  - echo: 'Run now: its days are written and show under Recent runs'
+  - tap: { id: automation-run }
+  - await:
+      text: { in: { id: automation-run-0 }, contains: written }
+      timeout: 30000
+  - script:
+      path: scripts/desktop-automations-check.mjs
+      env: { WANT: 'ran' }
+      timeout: 30000
+
+  - echo: 'Pause it: Run automatically turns off and the button offers Resume'
+  - tap: { id: automation-pause }
+  - await: { text: { in: { id: automation-pause }, equals: Resume } }
+  - await: { text: { in: { id: automation-next }, equals: Paused } }
+  - script:
+      path: scripts/desktop-automations-check.mjs
+      env: { WANT: 'off' }
+      timeout: 30000
+
+  - echo: 'Back to Sync & export: the list shows it by name, paused'
+  - tap: { id: automation-back }
+  - await: { text: { in: { id: automation-0 }, contains: Weekly backup } }
+  - await: { text: { in: { id: automation-0 }, contains: Paused } }
+
+  - echo: 'Remove it with the confirmation: the list is empty, its files stay'
+  - tap: { id: automation-0 }
+  - await: { visible: { id: automation-page } }
+  - tap: { id: automation-remove }
+  - await: { visible: { id: automation-remove-dialog } }
+  - tap: { id: automation-remove-confirm }
+  - await: { visible: { text: None yet. An automation writes notes on its own schedule. } }
+  - script:
+      path: scripts/desktop-automations-check.mjs
+      env: { WANT: 'gone' }
+      timeout: 30000

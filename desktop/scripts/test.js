@@ -115,6 +115,63 @@ await test('settings actions are validated', () => {
   assert.throws(() => settingsChange({ type: 'menuBar', on: 'no' }));
 });
 
+await test('automations: new, own export settings, name, remove', () => {
+  const s = defaultDesktopSettings('mac-1', 'Mac');
+  s.export.folder = { path: '/notes', bookmark: null };
+  s.export.formats = { md: true, json: true, csv: false };
+  const before = Date.now();
+  settingsChange({ type: 'automationNew' })(s);
+  settingsChange({ type: 'automationNew' })(s);
+  assert.equal(s.export.automations.length, 2);
+  const [a, b] = /** @type {import('../main/automations.js').DesktopAutomation[]} */ (
+    s.export.automations
+  );
+  if (!a || !b) throw new Error('missing automations');
+  assert.notEqual(a.id, b.id);
+  assert.equal(a.folder?.path, '/notes', 'starts from Export once');
+  assert.deepEqual(a.formats, { md: true, json: true, csv: false });
+  assert.equal(a.schedule.enabled, true);
+  assert.ok(
+    (a.state.enabledAt ?? 0) >= before && (a.state.handledThrough ?? 0) >= before,
+    'a new automation starts now and never backfills',
+  );
+  // Export settings by id change only that automation; without one, Export once.
+  settingsChange({ type: 'exportFormat', format: 'csv', on: true, id: a.id })(s);
+  settingsChange({ type: 'exportConflict', mode: 'skip', id: a.id })(s);
+  settingsChange({ type: 'exportSubfolder', name: 'Daily', id: a.id })(s);
+  settingsChange({ type: 'exportLayout', layout: 'split', id: a.id })(s);
+  settingsChange({ type: 'exportDevices', devices: ['mac-1'], id: a.id })(s);
+  assert.deepEqual(
+    [a.formats.csv, a.conflict, a.subfolder, a.layout, a.devices],
+    [true, 'skip', 'Daily', 'split', ['mac-1']],
+  );
+  assert.deepEqual(
+    [b.formats.csv, b.conflict, b.layout, s.export.formats.csv, s.export.conflict],
+    [false, 'replace', 'combined', false, 'replace'],
+  );
+  settingsChange({ type: 'exportFormat', format: 'csv', on: true })(s);
+  assert.equal(s.export.formats.csv, true);
+  settingsChange({ type: 'schedule', id: b.id, patch: { repeat: 'weekly', weekday: 1 } })(s);
+  assert.deepEqual([a.schedule.repeat, b.schedule.repeat], ['daily', 'weekly']);
+  settingsChange({ type: 'automationName', id: a.id, name: '  Weekly backup ' })(s);
+  assert.equal(a.name, 'Weekly backup');
+  settingsChange({ type: 'automationName', id: a.id, name: '' })(s);
+  assert.equal(a.name, '', 'empty: named after its schedule');
+  assert.throws(() => settingsChange({ type: 'automationName', name: 'x' }));
+  assert.throws(() =>
+    settingsChange({ type: 'exportFormat', format: 'md', on: true, id: 'gone' })(s),
+  );
+  settingsChange({ type: 'automationRemove', id: a.id })(s);
+  assert.deepEqual(
+    s.export.automations.map((x) => x.id),
+    [b.id],
+  );
+  assert.throws(() => settingsChange({ type: 'automationRemove' }));
+  for (let i = s.export.automations.length; i < 10; i++)
+    settingsChange({ type: 'automationNew' })(s);
+  assert.throws(() => settingsChange({ type: 'automationNew' })(s), /up to 10/);
+});
+
 await test('first-run setup: new installs see it, existing settings skip it', async () => {
   assert.equal(defaultDesktopSettings('m', 'M').onboarded, false);
   assert.deepEqual(migrateSettings({ tracking: {} }), { tracking: {}, onboarded: true });

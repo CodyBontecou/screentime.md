@@ -35,6 +35,8 @@ contextBridge.exposeInMainWorld('screentime', {
   forgetBrowser: call('st:forgetBrowser'),
   preview: call('st:preview'),
   exportNow: call('st:exportNow'),
+  runAutomation: call('st:runAutomation'),
+  retryAutomation: call('st:retryAutomation'),
   buy: call('st:buy'),
   restore: call('st:restore'),
   loadProducts: call('st:loadProducts'),
