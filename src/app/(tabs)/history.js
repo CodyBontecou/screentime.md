@@ -15,9 +15,10 @@ import {
 import { useAutomationStates, useHistory, useSettings } from '../../ui/hooks.js';
 import { useLocalSearchParams } from 'expo-router';
 import { retryEntry } from '../../../client/background.js';
-import { historyAutomationId } from '../../../client/store.js';
+import { historyAutomationId, updateAutomation } from '../../../client/store.js';
+import { MyselfFix } from '../../ui/myselfmd.js';
 import { failedCount, nextRun } from '../../../core/automations.js';
-import { automationTitle } from '../../ui/automations.js';
+import { automationSentence, automationTitle } from '../../ui/automations.js';
 import { rangeLabel, whenLabel } from '../../ui/time.js';
 
 const kinds = {
@@ -79,6 +80,17 @@ export default function HistoryScreen() {
     return a ? automationTitle(a) : e.automation || 'Removed automation';
   };
 
+  /** What a Sign in from this run connects: its automation, or Export once.
+   * @param {import('../../../client/store.js').HistoryEntry} e */
+  const fixProfile = (e) => {
+    const id = historyAutomationId(e);
+    const a = id ? settings.automations.find((x) => x.id === id) : null;
+    if (id && !a) return null;
+    return a
+      ? { id: a.id, name: automationTitle(a), schedule: automationSentence(a) }
+      : { id: 'once', name: 'Export once', schedule: 'By hand' };
+  };
+
   /** @param {import('../../../client/store.js').HistoryEntry} entry */
   const retry = async (entry) => {
     setRetrying(entry.id);
@@ -99,7 +111,20 @@ export default function HistoryScreen() {
       <Text style={{ fontSize: 13, lineHeight: 19, color: color.text2 }}>{e.message}</Text>
       <Text style={s.small}>{whenLabel(e.at)}</Text>
       {e.status === 'failed' && (
-        <View style={{ alignSelf: 'flex-start' }}>
+        <View style={{ alignSelf: 'flex-start', flexDirection: 'row', gap: 8 }}>
+          <MyselfFix
+            entry={e}
+            profile={fixProfile(e)}
+            onConnected={(x) => {
+              const id = historyAutomationId(e);
+              if (id)
+                updateAutomation(id, (v) => ({
+                  ...v,
+                  destination: { ...v.destination, account: x.email },
+                }));
+            }}
+            testID="history-fix"
+          />
           <Button
             kind="outline"
             label={retrying === e.id ? 'Retrying…' : 'Retry now'}

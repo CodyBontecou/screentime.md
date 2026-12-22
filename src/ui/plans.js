@@ -136,6 +136,7 @@ export function ProPoints() {
     ['bar-chart-outline', 'Today, Trends and all your devices together'],
     ['document-text-outline', 'Markdown, JSON, CSV or your own endpoint'],
     ['lock-closed-outline', 'screentime.md Cloud sync, end-to-end encrypted'],
+    ['globe-outline', 'myself.md: your data on the web, with agents · Included'],
   ];
   return (
     <View style={{ gap: 9, paddingHorizontal: 2 }}>

@@ -10,6 +10,7 @@ export function destinationShort(d) {
   if (d.kind === 'vault') return 'Obsidian';
   if (d.kind === 'files') return d.folderName || copy.folderShortTitle;
   if (d.kind === 'documents') return copy.onThisPhone;
+  if (d.kind === 'myselfmd') return 'myself.md';
   return d.endpoint.replace(/^https?:\/\//, '').split('/')[0] || 'your endpoint';
 }
 
@@ -18,6 +19,7 @@ export function destinationTitle(d) {
   if (d.kind === 'vault') return 'Obsidian vault';
   if (d.kind === 'files') return copy.folderShortTitle;
   if (d.kind === 'documents') return copy.onThisPhone;
+  if (d.kind === 'myselfmd') return 'myself.md';
   return 'Your own endpoint';
 }
 
@@ -37,6 +39,7 @@ export function automationTitle(a) {
 /** ".md, .json" or "JSON" for an endpoint. @param {Pick<Automation,'formats'|'destination'>} a */
 export function formatsLabel(a) {
   if (a.destination.kind === 'endpoint') return 'JSON';
+  if (a.destination.kind === 'myselfmd') return 'records';
   const on = /** @type {('md'|'json'|'csv')[]} */ (['md', 'json', 'csv']).filter(
     (f) => a.formats[f],
   );
@@ -59,7 +62,10 @@ export function automationSentence(a) {
         ? `Every day at ${clock(s.minuteOfDay)}`
         : `${cadenceLabel(s)} at ${clock(s.minuteOfDay)}`;
   const what = windowLabel(s).toLowerCase();
-  const from = a.scope === 'all' ? 'all devices' : copy.thisPhone;
-  const verb = a.destination.kind === 'endpoint' ? 'sends' : 'writes';
+  // myself.md gets this phone's own days only, whatever the scope.
+  const mine = a.scope !== 'all' || a.destination.kind === 'myselfmd';
+  const from = mine ? copy.thisPhone : 'all devices';
+  const verb =
+    a.destination.kind === 'endpoint' || a.destination.kind === 'myselfmd' ? 'sends' : 'writes';
   return `${when}, ${verb} ${what} from ${from} to ${destinationTitle(a.destination)} as ${formatsLabel(a)}.`;
 }

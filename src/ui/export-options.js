@@ -9,6 +9,7 @@ import { documentsLabel, pickFolder } from '../../client/folder.js';
 import { endpointToken, setEndpointToken } from '../../client/endpoint.js';
 import { validEndpoint } from '../../core/settings.js';
 import { copy } from '../../client/platform.js';
+import { MyselfDestination } from './myselfmd.js';
 
 /** What an export writes and where: Export once's settings or an automation's.
  * @typedef {Pick<import('../../core/settings.js').Automation,'scope'|'include'|'devices'|'formats'|'destination'|'conflict'>} Options */
@@ -29,6 +30,7 @@ export function useScopeChoice() {
 export function destinationLabel(dest) {
   if (dest.kind === 'documents') return `${documentsLabel()}/${dest.subfolder}`;
   if (dest.kind === 'endpoint') return dest.endpoint || 'Not set';
+  if (dest.kind === 'myselfmd') return dest.account || 'Not connected';
   return `${dest.folderName || 'Choose a folder'}/${dest.subfolder}`;
 }
 
@@ -53,7 +55,16 @@ export const destinationKinds = /** @type {const} */ ([
     hint: 'POST one JSON record per day',
     testID: 'dest-endpoint',
   },
+  {
+    kind: 'myselfmd',
+    title: 'myself.md',
+    hint: 'Your data on the web, with agents',
+    testID: 'dest-myselfmd',
+  },
 ]);
+
+/** Destinations that need Pro even for the free first note. */
+export const proDestinations = ['endpoint', 'myselfmd'];
 
 /** A destination of `kind`, picking a folder first for the folder kinds. Null when the picker
  * is cancelled. @param {Destination} current
@@ -84,6 +95,7 @@ export function destinationProblem(dest, formats) {
     return 'Choose a folder first.';
   if (dest.kind === 'endpoint' && !validEndpoint(dest.endpoint, copy.localHttp))
     return copy.endpointRule;
+  if (dest.kind === 'myselfmd') return dest.account ? '' : 'Connect to myself.md first.';
   if (dest.kind !== 'endpoint' && !formats.md && !formats.json && !formats.csv)
     return 'Choose at least one format.';
   return '';
@@ -92,11 +104,25 @@ export function destinationProblem(dest, formats) {
 /** What to export, formats, destination, devices and the file-exists rule: the Export tab's
  * controls, shared by Export once and the automation editor. `locked` marks choices that need
  * Pro and sends `onPaywall` instead of changing them.
- * @param {{value:Options,onChange:(patch:Partial<Options>)=>void,locked:boolean,onPaywall:()=>void,onError:(message:string)=>void,scopeHint?:string}} props */
-export function ExportOptions({ value, onChange, locked, onPaywall, onError, scopeHint }) {
-  const { canAll, viewOnly } = useScopeChoice();
-  const scope = viewOnly ? 'all' : canAll ? value.scope : 'phone';
+ * `profile` is what a myself.md connection belongs to (the automation, or `once`); `offerHistory`
+ * shows "Also send history" (automations only).
+ * @param {{value:Options,onChange:(patch:Partial<Options>)=>void,locked:boolean,onPaywall:()=>void,onError:(message:string)=>void,scopeHint?:string,profile:{id:string,name:string,schedule:string},offerHistory?:boolean}} props */
+export function ExportOptions({
+  value,
+  onChange,
+  locked,
+  onPaywall,
+  onError,
+  scopeHint,
+  profile,
+  offerHistory = false,
+}) {
+  const { canAll: anyScope, viewOnly } = useScopeChoice();
   const dest = value.destination;
+  const myself = dest.kind === 'myselfmd';
+  // myself.md gets this phone's own days, so there is no scope to choose.
+  const canAll = anyScope && !myself;
+  const scope = viewOnly ? 'all' : canAll ? value.scope : 'phone';
   const [token, setToken] = useState(/** @type {string|null} */ (null));
   useEffect(() => {
     if (dest.kind === 'endpoint' && token === null) void endpointToken().then(setToken);
@@ -110,7 +136,7 @@ export function ExportOptions({ value, onChange, locked, onPaywall, onError, sco
   };
   /** @param {import('../../core/settings.js').DestinationKind} kind */
   const pick = async (kind) => {
-    if (locked && kind === 'endpoint') return onPaywall();
+    if (locked && proDestinations.includes(kind)) return onPaywall();
     try {
       const next = await chooseDestination(dest, kind);
       if (next) onChange({ destination: next });
@@ -156,7 +182,7 @@ export function ExportOptions({ value, onChange, locked, onPaywall, onError, sco
         </>
       )}
 
-      {dest.kind !== 'endpoint' && (
+      {dest.kind !== 'endpoint' && !myself && (
         <Card padded={false}>
           <View style={{ paddingHorizontal: 14, paddingTop: 12 }}>
             <Label>Formats</Label>
@@ -203,7 +229,7 @@ export function ExportOptions({ value, onChange, locked, onPaywall, onError, sco
             hint={
               dest.kind === d.kind && (d.kind === 'vault' || d.kind === 'files') ? label : d.hint
             }
-            locked={locked && d.kind === 'endpoint'}
+            locked={locked && proDestinations.includes(d.kind)}
             testID={d.testID}
           />
         ))}
@@ -212,6 +238,15 @@ export function ExportOptions({ value, onChange, locked, onPaywall, onError, sco
             title="Folder"
             hint={label}
             right={<Button kind="quiet" label="Change" onPress={() => void changeFolder()} />}
+          />
+        )}
+        {myself && (
+          <MyselfDestination
+            profile={profile}
+            account={dest.account}
+            historyFrom={dest.historyFrom}
+            offerHistory={offerHistory}
+            onChange={(patch) => onChange({ destination: { ...dest, ...patch } })}
           />
         )}
         {dest.kind === 'endpoint' && (
@@ -249,35 +284,37 @@ export function ExportOptions({ value, onChange, locked, onPaywall, onError, sco
         )}
       </Card>
 
-      <Card padded={false}>
-        <View style={{ paddingHorizontal: 14, paddingTop: 12, gap: 8, paddingBottom: 12 }}>
-          <Label>Devices</Label>
-          <Segmented
-            label="Devices"
-            value={value.devices}
-            onChange={(v) => onChange({ devices: v })}
-            options={[
-              { value: 'main', label: 'Main device' },
-              { value: 'each', label: 'Each device' },
-            ]}
-          />
-          {dest.kind !== 'endpoint' && (
-            <>
-              <Label>When the file exists</Label>
-              <Segmented
-                label="When the file exists"
-                value={value.conflict}
-                onChange={(v) => onChange({ conflict: v })}
-                options={[
-                  { value: 'replace', label: 'Replace' },
-                  { value: 'keep', label: 'Keep both' },
-                  { value: 'skip', label: 'Skip' },
-                ]}
-              />
-            </>
-          )}
-        </View>
-      </Card>
+      {!myself && (
+        <Card padded={false}>
+          <View style={{ paddingHorizontal: 14, paddingTop: 12, gap: 8, paddingBottom: 12 }}>
+            <Label>Devices</Label>
+            <Segmented
+              label="Devices"
+              value={value.devices}
+              onChange={(v) => onChange({ devices: v })}
+              options={[
+                { value: 'main', label: 'Main device' },
+                { value: 'each', label: 'Each device' },
+              ]}
+            />
+            {dest.kind !== 'endpoint' && (
+              <>
+                <Label>When the file exists</Label>
+                <Segmented
+                  label="When the file exists"
+                  value={value.conflict}
+                  onChange={(v) => onChange({ conflict: v })}
+                  options={[
+                    { value: 'replace', label: 'Replace' },
+                    { value: 'keep', label: 'Keep both' },
+                    { value: 'skip', label: 'Skip' },
+                  ]}
+                />
+              </>
+            )}
+          </View>
+        </Card>
+      )}
     </>
   );
 }
