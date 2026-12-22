@@ -153,12 +153,11 @@ function markDays(perDay) {
   };
 }
 
-/** Write day files (and this phone's settings file) for the given days.
- * @param {SyncState & {folderId:string}} state
- * @param {{date:string,records:import('../core/record.js').UsageRecord[]}[]} perDay @param {Date} now
- * @param {boolean} [ownData] false when this phone writes none of its own days
- * @param {boolean} [viewOnly] the phone has no Screen Time data access (it then never writes days) */
-async function write(state, perDay, now, ownData = true, viewOnly = !ownData) {
+/** This phone as its day files name it: the id chosen once per install (kept in the sync
+ * state) and its name (Screen Time's name for it, else the model).
+ * @param {SyncState} state @param {{records:import('../core/record.js').UsageRecord[]}[]} perDay
+ * @returns {import('../core/sync.js').DeviceInfo} */
+function thisDevice(state, perDay) {
   const ownName =
     // Without Screen Time data the phone never learns its own name; its model tells it apart.
     perDay
@@ -172,12 +171,60 @@ async function write(state, perDay, now, ownData = true, viewOnly = !ownData) {
   const name = (generic && Device.modelName) || state.deviceName || String(ownName);
   const id =
     state.deviceId ?? deviceId(name, Math.random().toString(36).slice(2, 10).padEnd(8, '0'));
-  const device = {
+  return {
     id,
     name,
     platform: /** @type {'ios'|'android'} */ (Platform.OS === 'ios' ? 'ios' : 'android'),
     kind: /** @type {const} */ ('phone'),
   };
+}
+
+/** This phone's own device-day files for the given days, exactly as the sync folder gets them
+ * (core/sync.js serializeDeviceDay): what the myself.md destination uploads (client/myselfmd.js).
+ * Days without records are left out, except today. Reads Screen Time one day at a time.
+ * @param {string[]} dates YYYY-MM-DD @param {Date} [now]
+ * @returns {Promise<{device:import('../core/sync.js').DeviceInfo,days:{date:string,partial:boolean,text:string,records:number}[]}>} */
+export async function ownDeviceDays(dates, now = new Date()) {
+  if (!(await canReadOwn()))
+    throw new Error(`This ${device} has no Screen Time data access, so it has no days to send.`);
+  /** @type {{date:string,records:import('../core/record.js').UsageRecord[]}[]} */
+  const perDay = [];
+  for (const date of [...new Set(dates)].sort())
+    // Screen Time serves one query at a time.
+    // oxlint-disable-next-line eslint/no-await-in-loop
+    perDay.push({ date, records: await readDay(date) });
+  const mine = markDays(perDay);
+  if (mine.ambiguous) throw new Error(chooseOwnMessage);
+  const state = syncState();
+  const info = thisDevice(state, mine.perDay);
+  // The id stays this phone's for good: the sync folder and myself.md see the same device.
+  if (!state.deviceId) saveSyncState({ deviceId: info.id, deviceName: info.name });
+  const today = dateKey(now);
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return {
+    device: info,
+    days: mine.perDay
+      .filter((d) => d.records.length || d.date === today)
+      .map((d) => ({
+        date: d.date,
+        partial: d.date >= today,
+        records: d.records.length,
+        text: serializeDeviceDay(info, d.date, timezone, d.records, {
+          partial: d.date >= today,
+          now,
+        }),
+      })),
+  };
+}
+
+/** Write day files (and this phone's settings file) for the given days.
+ * @param {SyncState & {folderId:string}} state
+ * @param {{date:string,records:import('../core/record.js').UsageRecord[]}[]} perDay @param {Date} now
+ * @param {boolean} [ownData] false when this phone writes none of its own days
+ * @param {boolean} [viewOnly] the phone has no Screen Time data access (it then never writes days) */
+async function write(state, perDay, now, ownData = true, viewOnly = !ownData) {
+  const device = thisDevice(state, perDay);
+  const { id, name } = device;
   const root = await resolve(state.folderId);
   const base = child(root, syncRoot);
   // Created only when there is a day to write, so a view-only phone adds no empty device.

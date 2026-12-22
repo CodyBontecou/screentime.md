@@ -1694,3 +1694,136 @@ console.log('core: names, categories, insights ok');
   assert.equal(firstSchedule({ automations: [weekly] }).repeat, 'weekly');
   console.log('core: automations ok');
 }
+
+// myself.md destination (core/myselfmd.js): sign-in, connect, manifests and run outcomes.
+{
+  const m = await import('../core/myselfmd.js');
+  const staging = m.myselfServer('https://staging.example.dev/');
+  assert.deepEqual(staging, {
+    origin: 'https://staging.example.dev',
+    issuer: 'https://staging.example.dev/auth/realms/myselfmd',
+    resource: 'https://staging.example.dev/v1',
+  });
+  const prod = m.myselfServer();
+  const q = m.authorizeQuery(prod, {
+    client: m.oauthClients.phone.id,
+    redirect: m.oauthClients.phone.redirect,
+    challenge: 'c',
+    state: 's',
+  });
+  assert.equal(q.scope, 'myselfmd.connect');
+  assert.equal(q.code_challenge_method, 'S256');
+  assert.equal(q.resource, 'https://myself.md/v1');
+  assert.equal(q.kc_idp_hint, undefined);
+  assert.equal(m.codeFromRedirect({ code: 'x', state: 's' }, 's'), 'x');
+  assert.throws(() => m.codeFromRedirect({ code: 'x', state: 'other' }, 's'), /Try again/);
+  assert.throws(() => m.codeFromRedirect({ error: 'access_denied', state: 's' }, 's'), /cancelled/);
+  // Purchases: the store's proof; test purchases only off production.
+  assert.deepEqual(m.myselfPurchase({ store: 'apple', transactionId: '7' }, prod, 'p'), {
+    store: 'app_store',
+    transaction_id: '7',
+  });
+  assert.equal(m.myselfPurchase({ store: 'dev' }, prod, 'p'), null);
+  assert.equal(m.myselfPurchase({ store: 'dev' }, staging, 'p')?.store, 'test');
+  assert.equal(m.myselfPurchase(null, staging, 'p'), null);
+  const body = m.connectionBody({
+    device: { id: 'iphone-ab12cd34', name: ' Sample iPhone ', platform: 'apple' },
+    profile: { id: 'a1b2', name: 'x'.repeat(100), schedule: 'Every day at 07:00' },
+    purchase: { store: 'app_store', transaction_id: '7' },
+  });
+  assert.equal(body.app, 'screentime_md');
+  assert.equal(body.device.name, 'Sample iPhone');
+  assert.equal(body.profile.name.length, 80);
+  assert.throws(() =>
+    m.connectionBody({
+      ...body,
+      device: { ...body.device, id: 'bad id' },
+      purchase: body.purchase,
+    }),
+  );
+  assert.equal(
+    m.credentialOf({ upload_credential: `mup_${'a'.repeat(43)}` }),
+    `mup_${'a'.repeat(43)}`,
+  );
+  assert.equal(m.credentialOf({ upload_credential: 'nope' }), null);
+  // Manifest: complete for past days, partial (finalized, its own day) for today.
+  const sha = 'ab'.repeat(32);
+  const past = m.ingestManifest({
+    date: '2001-03-04',
+    platform: 'apple',
+    byteCount: 10,
+    sha256: sha,
+    partial: false,
+    recordCount: 3,
+  });
+  assert.deepEqual(past.completeness, { type: 'complete' });
+  assert.equal(past.artifact_kind, 'screentime_device_day');
+  assert.equal(past.artifact_schema, 'screentime.md.device-day');
+  assert.equal(past.record_count, 3);
+  const today = m.ingestManifest({
+    ...{ date: '2001-03-05', platform: 'macos', byteCount: 1, sha256: sha },
+    partial: true,
+    recordCount: 0,
+  });
+  assert.deepEqual(today.completeness, {
+    type: 'partial',
+    finalized: true,
+    covered_owner_dates: ['2001-03-05'],
+  });
+  assert.equal('record_count' in today, false, 'record_count is at least 1 when sent');
+  assert.throws(() =>
+    m.ingestManifest({
+      ...{ date: '2001-03-05', platform: 'apple', byteCount: 1, sha256: 'x' },
+      partial: false,
+      recordCount: 0,
+    }),
+  );
+  assert.deepEqual(
+    ['backfill', 'manual', 'first', 'scheduled', 'retry', 'refresh'].map(m.uploadKind),
+    ['backfill', 'manual', 'manual', 'scheduled', 'scheduled', 'scheduled'],
+  );
+  assert.deepEqual(m.knownAnswer({ known: [true, false] }, 2), [true, false]);
+  assert.deepEqual(m.knownAnswer({ known: [true] }, 2), [false, false], 'a short answer sends all');
+  // Failures: the run's text and fix, and whether it stops the run.
+  const signedOut = m.myselfFailure(401, { error: 'unauthorized', reason: 'signed_out' });
+  assert.equal(signedOut.message, 'Not sent: signed out of myself.md.');
+  assert.equal(signedOut.fix.kind, 'signin');
+  assert.equal(m.stopsRun(signedOut), true);
+  const full = m.myselfFailure(403, {
+    error: 'quota_exceeded',
+    reason: 'storage_full',
+    fix_url: 'https://myself.md/cloud/apps',
+  });
+  assert.equal(full.message, 'Not sent: myself.md storage is full.');
+  assert.deepEqual(full.fix, { kind: 'storage', url: 'https://myself.md/cloud/apps' });
+  const consent = m.myselfFailure(403, {
+    error: 'consent_required',
+    reason: 'guardian_consent_required',
+    fix_url: 'https://myself.md/cloud/family',
+  });
+  assert.equal(consent.message, 'Not sent: a parent or guardian needs to approve myself.md.');
+  assert.equal(consent.fix.kind, 'consent');
+  assert.equal(m.myselfFailure(403, { fix_url: 'javascript:alert(1)' }).fix.url, null);
+  assert.equal(m.myselfFailure(401, { reason: 'disconnected' }).fix.kind, 'signin');
+  assert.equal(m.myselfFailure(403, { reason: 'app_plan_inactive' }).fix.kind, 'restore');
+  for (const status of [0, 429, 503]) {
+    assert.equal(m.myselfFailure(status, null).retry, true);
+    assert.equal(m.stopsRun(m.myselfFailure(status, null)), false);
+  }
+  assert.deepEqual(m.receiptResult({ outcome: 'accepted' }), { ok: true });
+  const transient = m.receiptResult({ outcome: 'rejected', rejection: { code: 'transient' } });
+  assert.equal(transient.ok === false && transient.retry, true);
+  const broken = m.receiptResult({ outcome: 'rejected', rejection: { code: 'checksum_invalid' } });
+  assert.equal(broken.ok === false && broken.retry, false);
+  const summary = m.connectionSummary({
+    status: {
+      account: { email: 'a•••@example.com' },
+      storage: { used_bytes: 1.2e9, quota_bytes: 5e9 },
+      backfill: { earliest_date: null },
+    },
+  });
+  assert.equal(summary.email, 'a•••@example.com');
+  assert.equal(m.usedLabel(summary.usedBytes), '1.2 GB used');
+  assert.equal(summary.openUrl, 'https://myself.md/cloud/apps');
+  console.log('core: myself.md ok');
+}

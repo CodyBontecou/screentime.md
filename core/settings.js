@@ -1,9 +1,12 @@
-/** @typedef {'vault'|'files'|'documents'|'endpoint'} DestinationKind */
+/** @typedef {'vault'|'files'|'documents'|'endpoint'|'myselfmd'} DestinationKind */
 /** @typedef {'replace'|'keep'|'skip'} ConflictMode */
 /** `every`, `unit` and `anchor` (the first run's YYYY-MM-DD) apply to 'custom'. `lookbackDays`
  * is how many days each run exports; null means the days since the previous run.
  * @typedef {{enabled:boolean,repeat:'daily'|'weekly'|'custom',minuteOfDay:number,weekday:number,every:number,unit:'day'|'week'|'month',anchor:string|null,lookbackDays:number|null,includeToday:boolean,refreshToday:boolean,refreshMinutes:number,retryFailed:boolean,notifyOnFailure:boolean}} Schedule */
-/** @typedef {{kind:DestinationKind,folderId:string|null,folderName:string,subfolder:string,endpoint:string}} Destination */
+/** `account` and `historyFrom` are myself.md's (core/myselfmd.js): the connected account's masked
+ * email ('' until connected; the upload credential itself is in the Keychain / Keystore), and
+ * the first day of history to send once ("Also send history from"), null when none is left.
+ * @typedef {{kind:DestinationKind,folderId:string|null,folderName:string,subfolder:string,endpoint:string,account:string,historyFrom:string|null}} Destination */
 /** @typedef {{md:boolean,json:boolean,csv:boolean}} Formats */
 /** One automation: its own data, formats, destination, file-exists rule and schedule, run on its
  * own (client/background.js). `name` empty means "named after its cadence and destination".
@@ -51,6 +54,8 @@ export function defaultSettings() {
       folderName: '',
       subfolder: 'Screen Time',
       endpoint: '',
+      account: '',
+      historyFrom: null,
     },
     conflict: 'replace',
     automations: [],
@@ -92,11 +97,18 @@ function parseDestination(value) {
   const de = obj(value);
   const base = defaultSettings().destination;
   return {
-    kind: ['vault', 'files', 'documents', 'endpoint'].includes(de.kind) ? de.kind : base.kind,
+    kind: ['vault', 'files', 'documents', 'endpoint', 'myselfmd'].includes(de.kind)
+      ? de.kind
+      : base.kind,
     folderId: typeof de.folderId === 'string' ? de.folderId : null,
     folderName: str(de.folderName, ''),
     subfolder: safeSubfolder(str(de.subfolder, base.subfolder, 100)),
     endpoint: str(de.endpoint, '', 2000),
+    account: str(de.account, '', 120),
+    historyFrom:
+      typeof de.historyFrom === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(de.historyFrom)
+        ? de.historyFrom
+        : null,
   };
 }
 

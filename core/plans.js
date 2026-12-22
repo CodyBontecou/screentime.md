@@ -98,7 +98,8 @@ export function phoneProRequired(entitlement, request) {
     request.first &&
     !request.scheduled &&
     request.formats.every((f) => f === 'md') &&
-    request.destination !== 'endpoint'
+    request.destination !== 'endpoint' &&
+    request.destination !== 'myselfmd'
   )
     return [];
   return [request.scheduled ? 'Scheduled exports' : 'Exports'];
@@ -117,5 +118,6 @@ export function proRequired(entitlement, exportsUsed, request) {
   if (exportsUsed >= freeExports) missing.push('More than one export');
   if (request.formats.some((f) => f !== 'md')) missing.push('JSON and CSV');
   if (request.destination === 'endpoint') missing.push('Your own endpoint');
+  if (request.destination === 'myselfmd') missing.push('myself.md');
   return missing;
 }

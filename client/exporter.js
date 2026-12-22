@@ -7,6 +7,7 @@ import { readRange } from './usage.js';
 import { whoAmI } from './own.js';
 import { documentsLabel, writeFiles } from './folder.js';
 import { postDay } from './endpoint.js';
+import { MyselfError, sendDays } from './myselfmd.js';
 import { addHistory, settings } from './store.js';
 import { currentEntitlement } from './purchases.js';
 import { aliases } from './names.js';
@@ -223,6 +224,62 @@ function consecutive(dates) {
   return localDays(last, n).map((d) => d.date);
 }
 
+/** A run to myself.md: this phone's own device-day files ("records"), whatever the job's scope
+ * and formats (client/myselfmd.js). Days myself.md already has unchanged are skipped. A failure
+ * every day would hit (signed out, storage full) fails the run with its fix.
+ * @param {string[]} dates @param {HistoryEntry['kind']} kind @param {ExportJob} s
+ * @param {{recordFailure?:boolean}} options @returns {Promise<HistoryEntry>} */
+async function runMyself(dates, kind, s, options) {
+  const ent = await currentEntitlement();
+  const missing = phoneProRequired(ent, {
+    first: kind === 'first',
+    scheduled: kind === 'scheduled' || kind === 'retry' || kind === 'refresh',
+    formats: ['md'],
+    destination: 'myselfmd',
+  });
+  if (missing.length) throw new ProRequiredError(missing);
+  const sortedDates = [...new Set(dates)].sort();
+  /** @type {HistoryEntry} */
+  const entry = {
+    id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    at: Date.now(),
+    kind,
+    dates: sortedDates,
+    formats: ['records'],
+    destination: 'myself.md',
+    status: 'done',
+    files: 0,
+    message: '',
+    automationId: s.automationId,
+    ...(s.automationId ? { automation: s.name } : {}),
+  };
+  try {
+    const r = await sendDays(s.automationId ?? 'once', sortedDates, kind);
+    entry.files = r.sent;
+    const days = (/** @type {number} */ n) => `${n} ${n === 1 ? 'day' : 'days'}`;
+    entry.message = r.sent
+      ? `Sent ${days(r.sent)} to myself.md.`
+      : r.unchanged
+        ? 'Already up to date in myself.md.'
+        : 'No screen time to send for these days.';
+    if (r.sent && r.unchanged) entry.message += ` ${days(r.unchanged)} unchanged.`;
+    if (!r.sent && !r.unchanged) entry.status = 'skipped';
+    if (r.partial) {
+      entry.status = 'partial';
+      entry.message += ' Today is still in progress and will be sent again.';
+    }
+  } catch (error) {
+    entry.status = 'failed';
+    entry.message = error instanceof Error ? error.message : 'Sending to myself.md failed.';
+    const fix = error instanceof MyselfError ? error.failure.fix : null;
+    if (fix?.kind) entry.fix = { kind: fix.kind, url: fix.url };
+    if (options.recordFailure !== false) addHistory(entry);
+    throw error;
+  }
+  addHistory(entry);
+  return entry;
+}
+
 /** Export the given dates with a job's settings: Export once's by default, or an automation's.
  * Throws ProRequiredError before reading anything when the request needs Pro. Records one
  * history entry either way, unless `recordFailure` is false and it fails (the caller retries
@@ -241,6 +298,7 @@ export async function runExport(dates, kind, options = {}) {
       .map(([f]) => f)
   );
   const isEndpoint = s.destination.kind === 'endpoint';
+  if (s.destination.kind === 'myselfmd') return runMyself(dates, kind, s, options);
   const usedFormats = isEndpoint
     ? /** @type {import('../core/format.js').Format[]} */ (['json'])
     : formatList;
