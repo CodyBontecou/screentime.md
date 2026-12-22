@@ -10,6 +10,7 @@ import { trialDays } from '../../core/plans.js';
 import { cadenceLabel, refreshLabel } from '../../core/schedule.js';
 import { clock, whenLabel } from '../ui/time.js';
 import { copy } from '../../client/platform.js';
+import { firstSchedule } from '../../core/automations.js';
 
 export default function ProScreen() {
   const ent = useEntitlement();
@@ -47,8 +48,8 @@ export default function ProScreen() {
   const perks = [
     [
       'Scheduled exports',
-      settings.schedule.enabled
-        ? `On · ${cadenceLabel(settings.schedule).toLowerCase()} at ${clock(settings.schedule.minuteOfDay)}`
+      firstSchedule(settings).enabled
+        ? `On · ${cadenceLabel(firstSchedule(settings)).toLowerCase()} at ${clock(firstSchedule(settings).minuteOfDay)}`
         : 'Off',
       '/schedule',
     ],
@@ -62,8 +63,8 @@ export default function ProScreen() {
     ],
     [
       'Refresh today',
-      settings.schedule.refreshToday
-        ? `About ${refreshLabel(settings.schedule.refreshMinutes).toLowerCase()}`
+      firstSchedule(settings).refreshToday
+        ? `About ${refreshLabel(firstSchedule(settings).refreshMinutes).toLowerCase()}`
         : 'Off',
       '/schedule',
     ],

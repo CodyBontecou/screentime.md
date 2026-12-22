@@ -27,7 +27,7 @@ requires:
 steps:
   - echo: Launch; open Export → Scheduled exports to allow notifications
   - launch: tech.isolated.screentime
-  - await: { visible: { id: tile-yesterday }, timeout: 30000 }
+  - await: { visible: { id: tab-export }, timeout: 30000 }
   - await: { idle: true }
   - tap: { id: tab-export }
   - await: { visible: { id: schedule-row }, timeout: 10000 }

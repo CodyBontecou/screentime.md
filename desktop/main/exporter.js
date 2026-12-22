@@ -8,7 +8,7 @@ import {
   combinedMinutes,
 } from '../shared/core/combined.js';
 import { localDays, localHourSlots } from '../shared/core/days.js';
-import { dueWork } from '../shared/core/schedule.js';
+import { dueAutomations } from '../shared/core/automations.js';
 import { proRequired } from '../shared/core/plans.js';
 import { safeSubfolder } from '../shared/core/settings.js';
 import { withFolder } from './devices.js';
@@ -18,9 +18,11 @@ import { writeAtomic } from './store.js';
 /** @typedef {import('./store.js').DesktopSettings} DesktopSettings */
 /** @typedef {import('../shared/core/combined.js').CombinedDay} CombinedDay */
 /** @typedef {{name:string,content:string}} OutFile */
+/** What a run writes and where: an automation, or Export once's settings.
+ * @typedef {Pick<DesktopSettings['export'],'folder'|'subfolder'|'layout'|'devices'|'formats'|'conflict'>} Job */
 
 /** Files for one day. "combined": one note for all devices; "split": one per device.
- * @param {CombinedDay} c @param {DesktopSettings['export']} ex @param {string} generatedAt
+ * @param {CombinedDay} c @param {Pick<Job,'devices'|'formats'|'layout'>} ex @param {string} generatedAt
  * @returns {OutFile[]} */
 export function exportFiles(c, ex, generatedAt) {
   const pick = ex.devices
@@ -104,12 +106,13 @@ export class Exporter {
     }
   }
 
-  /** What Pro would be needed for this export; empty when allowed.
-   * @param {boolean} scheduled */
-  blocked(scheduled) {
+  /** What Pro would be needed for this export; empty when allowed. `job`: an automation, or
+   * Export once's settings by default.
+   * @param {boolean} scheduled @param {Job} [job] */
+  blocked(scheduled, job) {
     const s = this.options.settings();
     const formats = /** @type {import('../shared/core/format.js').Format[]} */ (
-      Object.entries(s.export.formats)
+      Object.entries((job ?? s.export).formats)
         .filter(([, on]) => on)
         .map(([f]) => f)
     );
@@ -120,30 +123,43 @@ export class Exporter {
     });
   }
 
-  /** Export the given days now.
+  /** Export the given days now, with an automation's settings or (none) Export once's. `cache`
+   * shares each day's combined data between automations run together, so a day is flushed
+   * and read once however many automations write it.
    * @param {{date:string,partial:boolean,reason:string}[]} days @param {boolean} scheduled
+   * @param {import('./automations.js').DesktopAutomation|null} [automation]
+   * @param {Map<string,Promise<CombinedDay>>} [cache]
    * @returns {Promise<import('./store.js').ExportRun[]>} */
-  async run(days, scheduled) {
+  async run(days, scheduled, automation = null, cache = new Map()) {
     const s = this.options.settings();
-    const folder = s.export.folder;
+    /** @type {Job} */
+    const job = automation ?? s.export;
+    const folder = job.folder;
     if (!folder) throw new Error('Choose an export folder first.');
-    const missing = this.blocked(scheduled);
+    const missing = this.blocked(scheduled, job);
     if (missing.length) throw new Error(`Needs Pro: ${missing.join(', ')}.`);
     /** @type {import('./store.js').ExportRun[]} */
     const runs = [];
+    const tag = automation ? { automationId: automation.id } : {};
     for (const d of days) {
       try {
-        await this.options.flush(d.date);
-        const c = await this.complete(d.date);
-        const files = exportFiles(c, s.export, new Date().toISOString());
+        let day = cache.get(d.date);
+        if (!day) {
+          day = this.options.flush(d.date).then(() => this.complete(d.date));
+          cache.set(d.date, day);
+          // A failed read isn't shared: the next automation tries again.
+          day.catch(() => cache.delete(d.date));
+        }
+        const c = await day;
+        const files = exportFiles(c, job, new Date().toISOString());
         let written = 0;
         await withFolder(folder, async (path) => {
-          const dir = join(path, safeSubfolder(s.export.subfolder));
+          const dir = join(path, safeSubfolder(job.subfolder));
           for (const f of files) {
             let target = join(dir, f.name);
             if (await exists(target)) {
-              if (s.export.conflict === 'skip' && !d.partial) continue;
-              if (s.export.conflict === 'keep' && !d.partial)
+              if (job.conflict === 'skip' && !d.partial) continue;
+              if (job.conflict === 'keep' && !d.partial)
                 for (let n = 2; await exists(target); n++)
                   target = join(dir, f.name.replace(/(\.[a-z]+)$/, ` (${n})$1`));
             }
@@ -156,8 +172,9 @@ export class Exporter {
           at: new Date().toISOString(),
           ok: true,
           files: written,
-          message: `${written} file${written === 1 ? '' : 's'} in ${s.export.subfolder}/`,
+          message: `${written} file${written === 1 ? '' : 's'} in ${job.subfolder}/`,
           reason: d.reason,
+          ...tag,
         });
       } catch (error) {
         runs.push({
@@ -167,45 +184,66 @@ export class Exporter {
           files: 0,
           message: error instanceof Error ? error.message : 'Export failed.',
           reason: d.reason,
+          ...tag,
         });
       }
     }
     await this.options.update((next) => {
       if (!next.entitlement.pro) next.export.exportsUsed += runs.filter((r) => r.ok).length;
-      for (const r of runs) {
-        if (r.ok) delete next.export.state.failed[r.date];
-        else if (r.reason !== 'refresh') next.export.state.failed[r.date] = r.message;
-      }
+      // Failed days are an automation's to retry; Export once just reports them.
+      const target = automation && next.export.automations.find((a) => a.id === automation.id);
+      if (target)
+        for (const r of runs) {
+          if (r.ok) delete target.state.failed[r.date];
+          else if (r.reason !== 'refresh') target.state.failed[r.date] = r.message;
+        }
       next.export.history = [...runs.reverse(), ...next.export.history].slice(0, 100);
     });
     return runs;
   }
 
-  /** Run whatever the schedule says is due. Only the device chosen to write notes runs it. */
-  async tick(now = Date.now()) {
+  /** Run whatever each automation's schedule says is due, one automation at a time. Only the
+   * device chosen to write notes runs them. @param {number} [now]
+   * @param {{retryOnly?:boolean,only?:string|null}} [options] */
+  async tick(now = Date.now(), options = {}) {
     const s = this.options.settings();
-    if (this.running || !s.export.runsHere || !s.export.schedule.enabled || !s.export.folder)
-      return;
-    if (this.blocked(true).length) return;
-    const work = dueWork(s.export.schedule, s.export.state, now);
-    if (!work.days.length) return;
+    if (this.running || !s.export.runsHere) return;
+    const ready = s.export.automations.filter((a) => a.folder && !this.blocked(true, a).length);
+    const states = Object.fromEntries(ready.map((a) => [a.id, a.state]));
+    const due = dueAutomations(ready, states, now, options);
+    if (!due.length) return;
     this.running = true;
+    /** @type {Map<string,Promise<CombinedDay>>} */
+    const cache = new Map();
     try {
-      const runs = await this.run(work.days, true);
-      await this.options.update((next) => {
-        if (work.through !== null) next.export.state.handledThrough = work.through;
-        // Today written as a partial note (a refresh or "include today") resets the interval.
-        if (work.days.some((d) => d.partial)) next.export.state.lastRefreshAt = now;
-      });
-      const failed = runs.filter((r) => !r.ok);
-      if (failed.length && s.export.schedule.notifyOnFailure)
-        this.options.notify('Export needs attention', failed[0]?.message ?? 'An export failed.');
-    } catch (error) {
-      if (s.export.schedule.notifyOnFailure)
-        this.options.notify(
-          'Export needs attention',
-          error instanceof Error ? error.message : 'Export failed.',
-        );
+      for (const { automation: a, days, through } of due) {
+        let ran = false;
+        try {
+          const runs = await this.run(days, true, a, cache);
+          ran = true;
+          const failed = runs.filter((r) => !r.ok);
+          if (failed.length && a.schedule.notifyOnFailure)
+            this.options.notify(
+              `${a.name || 'Export'} needs attention`,
+              failed[0]?.message ?? 'An export failed.',
+            );
+        } catch (error) {
+          if (a.schedule.notifyOnFailure)
+            this.options.notify(
+              `${a.name || 'Export'} needs attention`,
+              error instanceof Error ? error.message : 'Export failed.',
+            );
+        }
+        // A run that couldn't start (no folder, no Pro) stays due.
+        if (!ran) continue;
+        await this.options.update((next) => {
+          const target = next.export.automations.find((x) => x.id === a.id);
+          if (!target) return;
+          if (through !== null) target.state.handledThrough = through;
+          // Today written as a partial note (a refresh or "include today") resets the interval.
+          if (days.some((d) => d.partial)) target.state.lastRefreshAt = now;
+        });
+      }
     } finally {
       this.running = false;
     }

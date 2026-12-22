@@ -1,16 +1,18 @@
 import { mkdir, readFile, rename, writeFile, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { migrateAutomations, parseDesktopAutomations } from './automations.js';
 
 /** @typedef {import('../shared/core/combined.js').DuplicateMode} DuplicateMode */
 /** `internal`: inside the app's own data folder (the cloud mirror), so no bookmark is needed.
  * @typedef {{path:string,bookmark:string|null,internal?:boolean}} Folder */
 /** @typedef {{id:string,browser:string,name:string,tokenHash:string,pairedAt:string,lastSeen:string|null}} PairedBrowser */
-/** @typedef {{date:string,at:string,ok:boolean,files:number,message:string,reason:string}} ExportRun */
+/** `automationId`: the automation that ran it; absent for Export once.
+ * @typedef {{date:string,at:string,ok:boolean,files:number,message:string,reason:string,automationId?:string}} ExportRun */
 /** @typedef {{
  *   device:{id:string,name:string},
  *   sync:{folder:Folder|null,duplicates:DuplicateMode,cloud:import('./cloud.js').CloudSettings},
  *   tracking:{idleMinutes:number,countMedia:boolean,startAtLogin:boolean,menuBar:boolean,excludedApps:{identifier:string,name:string}[],excludedDomains:string[],pausedUntil:number|null},
- *   export:{layout:'combined'|'split',devices:string[]|null,runsHere:boolean,folder:Folder|null,subfolder:string,formats:{md:boolean,json:boolean,csv:boolean},conflict:'replace'|'keep'|'skip',schedule:import('../shared/core/settings.js').Schedule,state:import('../shared/core/schedule.js').ScheduleState,exportsUsed:number,history:ExportRun[]},
+ *   export:{layout:'combined'|'split',devices:string[]|null,runsHere:boolean,folder:Folder|null,subfolder:string,formats:{md:boolean,json:boolean,csv:boolean},conflict:'replace'|'keep'|'skip',automations:import('./automations.js').DesktopAutomation[],exportsUsed:number,history:ExportRun[]},
  *   browsers:PairedBrowser[],
  *   names:{aliases:Record<string,string>,updatedAt:string,times?:Record<string,string>},
  *   devices:import('../shared/core/device-list.js').DeviceChoices,
@@ -80,22 +82,9 @@ export function defaultDesktopSettings(id, name) {
       subfolder: 'Screen Time',
       formats: { md: true, json: false, csv: false },
       conflict: 'replace',
-      schedule: {
-        enabled: false,
-        repeat: 'daily',
-        minuteOfDay: 9 * 60,
-        weekday: 1,
-        every: 2,
-        unit: 'day',
-        anchor: null,
-        lookbackDays: null,
-        includeToday: false,
-        refreshToday: false,
-        refreshMinutes: 120,
-        retryFailed: true,
-        notifyOnFailure: true,
-      },
-      state: { enabledAt: null, handledThrough: null, failed: {}, lastRefreshAt: null },
+      // Each with its own folder, data, formats and schedule (main/automations.js). The
+      // settings above are Export once's.
+      automations: [],
       exportsUsed: 0,
       history: [],
     },
@@ -122,8 +111,9 @@ export function defaultDesktopSettings(id, name) {
 /** Settings from a version without first-run setup belong to someone already using the app:
  * they skip setup (only the Pro gate applies). @param {unknown} stored */
 export function migrateSettings(stored) {
-  if (isObject(stored) && !('onboarded' in stored)) return { ...stored, onboarded: true };
-  return stored;
+  const next = migrateAutomations(stored);
+  if (isObject(next) && !('onboarded' in next)) return { ...next, onboarded: true };
+  return next;
 }
 
 /** @param {unknown} value @returns {value is Record<string,unknown>} */
@@ -163,7 +153,9 @@ export class SettingsStore {
     const text = await readText(this.file);
     if (text) {
       try {
-        this.value = mergeKnown(this.defaults, migrateSettings(JSON.parse(text)));
+        const value = mergeKnown(this.defaults, migrateSettings(JSON.parse(text)));
+        value.export.automations = parseDesktopAutomations(value.export.automations);
+        this.value = value;
       } catch {
         this.value = this.defaults;
       }

@@ -5,7 +5,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { SIDEBAR_WIDTH, color } from './kit.js';
 import { useSettings } from './hooks.js';
 import { whenLabel } from './time.js';
-import { nextOccurrence } from '../../core/schedule.js';
+import { nextRun } from '../../core/automations.js';
 
 const icon = require(/** @type {string} */ ('../../assets/icon/icon.png'));
 
@@ -16,9 +16,8 @@ const icon = require(/** @type {string} */ ('../../assets/icon/icon.png'));
  */
 export function Sidebar({ state, descriptors, emitter, navigateToTab }) {
   const settings = useSettings();
-  const next = settings.schedule.enabled
-    ? whenLabel(nextOccurrence(settings.schedule, Date.now()))
-    : null;
+  const at = nextRun(settings.automations, Date.now());
+  const next = at === null ? null : whenLabel(at);
   return (
     <SafeAreaView
       edges={['top', 'bottom', 'left']}

@@ -1,8 +1,26 @@
 import * as BackgroundTask from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
-import { dueWork, failedDays } from '../core/schedule.js';
-import { runExport, ProRequiredError } from './exporter.js';
-import { saveScheduleState, scheduleState, settings, updateSettings } from './store.js';
+import { dueAutomations, daysToRead, startedState } from '../core/automations.js';
+import { emptyScheduleState } from '../core/schedule.js';
+import { defaultSchedule } from '../core/settings.js';
+import {
+  automationJob,
+  exportScope,
+  manualJob,
+  runExport,
+  sharedRead,
+  ProRequiredError,
+} from './exporter.js';
+import {
+  addAutomation,
+  automation,
+  automationStates,
+  newAutomationId,
+  saveScheduleState,
+  scheduleState,
+  settings,
+  updateAutomation,
+} from './store.js';
 import { notifyFailure } from './notify.js';
 import { syncIfDue } from './sync.js';
 import { syncState } from './sync-state.js';
@@ -19,12 +37,13 @@ let running = null;
  * really fail are marked failed and retried (one bad day shouldn't hold back the rest).
  * Updates `failed` in place. @param {string[]} dates
  * @param {import('./store.js').HistoryEntry['kind']} kind @param {Record<string,string>} failed
+ * @param {{job:import('./exporter.js').ExportJob,shared:import('./exporter.js').SharedRead}} run
  * @returns {Promise<{ok:boolean,error:unknown}>} ok when every day was written */
-async function exportDays(dates, kind, failed) {
+async function exportDays(dates, kind, failed, run) {
   try {
     // A failed batch is retried day by day below, and those runs are what History shows; the
     // batch's own failure would list days that then succeed.
-    await runExport(dates, kind, { recordFailure: dates.length === 1 });
+    await runExport(dates, kind, { ...run, recordFailure: dates.length === 1 });
     for (const date of dates) delete failed[date];
     return { ok: true, error: null };
   } catch (error) {
@@ -38,7 +57,7 @@ async function exportDays(dates, kind, failed) {
   for (const date of dates) {
     try {
       // oxlint-disable-next-line eslint/no-await-in-loop
-      await runExport([date], kind);
+      await runExport([date], kind, run);
       delete failed[date];
     } catch (error) {
       failed[date] = message(error);
@@ -51,11 +70,12 @@ async function exportDays(dates, kind, failed) {
 /** @param {unknown} error */
 const message = (error) => (error instanceof Error ? error.message : 'The export failed.');
 
-/** Run whatever the schedule says is due. Safe to call often: from the OS background task and
- * whenever the app comes to the foreground, so a missed run catches up. Without Pro nothing
- * runs and nothing is marked handled, so subscribing again catches up the missed occurrences
- * (at most seven, core/schedule.js). `retryOnly` runs just the failed days, now (tapping the
- * failure notification). @param {number} [now] @param {{retryOnly?:boolean}} [options] */
+/** Run whatever each automation's schedule says is due, one automation at a time. Safe to call
+ * often: from the OS background task and whenever the app comes to the foreground, so a missed
+ * run catches up. Without Pro nothing runs and nothing is marked handled, so subscribing again
+ * catches up the missed occurrences (at most seven, core/schedule.js). `retryOnly` runs just
+ * the failed days, now (tapping a failure notification), of one automation when `only` is set.
+ * @param {number} [now] @param {{retryOnly?:boolean,only?:string|null}} [options] */
 export async function runDue(now = Date.now(), options = {}) {
   // A tapped retry waits for a run already in progress instead of being dropped.
   if (running && options.retryOnly) await running.catch(() => {});
@@ -68,22 +88,28 @@ export async function runDue(now = Date.now(), options = {}) {
   }
 }
 
-/** @param {number} now @param {{retryOnly?:boolean}} options */
+/** @param {number} now @param {{retryOnly?:boolean,only?:string|null}} options */
 async function runOnce(now, options) {
-  const s = settings();
-  const state = scheduleState();
-  const { days, through } = options.retryOnly
-    ? {
-        days: failedDays(state).map((date) => ({
-          date,
-          partial: false,
-          reason: /** @type {const} */ ('retry'),
-        })),
-        through: null,
-      }
-    : dueWork(s.schedule, state, now);
-  if (!days.length) return;
+  const due = dueAutomations(settings().automations, automationStates(), now, options);
+  if (!due.length) return;
   if (!(await hasPro().catch(() => false))) return;
+  // One Screen Time read for every automation that exports this phone's data.
+  const fromPhone = due.filter((d) => exportScope(d.automation.scope) === 'phone');
+  const shared = sharedRead(
+    daysToRead(fromPhone),
+    fromPhone.some((d) => d.automation.include.websites),
+  );
+  for (const work of due) {
+    // oxlint-disable-next-line eslint/no-await-in-loop
+    await runAutomation(work, now, shared);
+  }
+}
+
+/** One automation's due work, with its own settings, run state and failure notification.
+ * @param {ReturnType<typeof dueAutomations<import('../core/settings.js').Automation>>[number]} work
+ * @param {number} now @param {import('./exporter.js').SharedRead} shared */
+async function runAutomation({ automation: a, state, days, through }, now, shared) {
+  const run = { job: automationJob(a), shared };
   const complete = days.filter((d) => !d.partial);
   const partial = days.filter((d) => d.partial);
   const failed = { ...state.failed };
@@ -92,9 +118,10 @@ async function runOnce(now, options) {
       complete.map((d) => d.date),
       complete.every((d) => d.reason === 'retry') ? 'retry' : 'scheduled',
       failed,
+      run,
     );
-    if (!ok && s.schedule.notifyOnFailure && !(error instanceof ProRequiredError))
-      await notifyFailure(message(error)).catch(() => {});
+    if (!ok && a.schedule.notifyOnFailure && !(error instanceof ProRequiredError))
+      await notifyFailure(message(error), a).catch(() => {});
     // Anonymous setup count: the install's first scheduled note (sent on the next launch).
     if (ok && complete.some((d) => d.reason !== 'retry'))
       milestones.record('first_scheduled_export');
@@ -106,13 +133,16 @@ async function runOnce(now, options) {
       await runExport(
         partial.map((d) => d.date),
         partial.every((d) => d.reason === 'refresh') ? 'refresh' : 'scheduled',
+        run,
       );
       lastRefreshAt = now;
     } catch {
       // A failed refresh is retried at the next interval; the day is exported in full tomorrow.
     }
   }
-  saveScheduleState({
+  // Removed while it ran: its state went with it.
+  if (!automation(a.id)) return;
+  saveScheduleState(a.id, {
     ...state,
     failed,
     lastRefreshAt,
@@ -133,12 +163,13 @@ TaskManager.defineTask(task, async () => {
   }
 });
 
-/** Register or remove the OS background task to match the schedule. iOS decides when it runs.
- * Returns a warning when background runs are unavailable; the schedule still runs whenever the
- * app opens, so it stays on. @returns {Promise<string>} */
+/** Register or remove the OS background task to match the automations. iOS decides when it
+ * runs. Returns a warning when background runs are unavailable; automations still run whenever
+ * the app opens, so they stay on. @returns {Promise<string>} */
 export async function syncBackgroundTask() {
   // Background runs also keep the sync folder, goals, weekly summary and widget up to date.
-  const enabled = settings().schedule.enabled || !!syncState().folderId || nudgesOn();
+  const enabled =
+    settings().automations.some((a) => a.schedule.enabled) || !!syncState().folderId || nudgesOn();
   const registered = await TaskManager.isTaskRegisteredAsync(task);
   if (enabled && !registered) {
     if ((await BackgroundTask.getStatusAsync()) !== BackgroundTask.BackgroundTaskStatus.Available)
@@ -148,15 +179,40 @@ export async function syncBackgroundTask() {
   return '';
 }
 
-/** Turn the schedule on or off. Enabling starts counting from now, so it never backfills
- * days from before it was on. @param {boolean} enabled @returns {Promise<string>} warning */
-export async function setScheduleEnabled(enabled) {
-  updateSettings((s) => ({ ...s, schedule: { ...s.schedule, enabled } }));
-  const state = scheduleState();
-  saveScheduleState({
-    ...state,
-    enabledAt: enabled ? Date.now() : null,
-    handledThrough: enabled ? Date.now() : null,
-  });
+/** Turn one automation's schedule on or off. Turning it on starts counting from now, so it
+ * never backfills days from before it was on. @param {string} id @param {boolean} enabled
+ * @returns {Promise<string>} warning */
+export async function setAutomationEnabled(id, enabled) {
+  updateAutomation(id, (a) => ({ ...a, schedule: { ...a.schedule, enabled } }));
+  saveScheduleState(
+    id,
+    enabled
+      ? { ...scheduleState(id), ...startedState(Date.now()) }
+      : { ...scheduleState(id), enabledAt: null, handledThrough: null },
+  );
   return syncBackgroundTask();
+}
+
+/** The first automation, which the single Schedule screen edits until the Automations list
+ * replaces it; made from the Export settings when there is none yet. */
+export function primaryAutomation() {
+  const first = settings().automations[0];
+  if (first) return first;
+  const { automationId: _id, name: _name, ...job } = manualJob();
+  const created = addAutomation({
+    ...job,
+    id: newAutomationId(),
+    name: '',
+    schedule: { ...defaultSchedule(), enabled: false },
+  });
+  if (!created) throw new Error('Too many automations.');
+  saveScheduleState(created.id, emptyScheduleState());
+  return created;
+}
+
+/** Turn the first automation on or off (the Schedule screen and onboarding).
+ * @param {boolean} enabled @returns {Promise<string>} warning */
+export async function setScheduleEnabled(enabled) {
+  if (!enabled && !settings().automations.length) return syncBackgroundTask();
+  return setAutomationEnabled(primaryAutomation().id, enabled);
 }

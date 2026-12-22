@@ -25,6 +25,7 @@ import { dockVisible, loginItemChange, openedAtLogin } from '../main/login.js';
 import { afterTransactions, parseReceipt, recheck } from '../main/entitlement.js';
 import { freeEntitlement, graceMs, productIds } from '../shared/core/plans.js';
 import { localDays, localHourSlots, dateKey } from '../shared/core/days.js';
+import { defaultSchedule, legacyAutomationId } from '../shared/core/settings.js';
 import {
   parseDeviceSettings,
   serializeDeviceDay,
@@ -52,7 +53,7 @@ await test('settings merge keeps known keys and types', () => {
   const merged = mergeKnown(d, {
     device: { id: 'mac-2', name: 7, extra: true },
     tracking: { idleMinutes: 5, excludedApps: 'nope' },
-    export: { state: { failed: { '2026-01-01': 'x' } }, folder: { path: '/x', bookmark: null } },
+    export: { history: [{ date: '2026-01-01' }], folder: { path: '/x', bookmark: null } },
     unknown: 1,
   });
   assert.equal(merged.device.id, 'mac-2');
@@ -60,7 +61,7 @@ await test('settings merge keeps known keys and types', () => {
   assert.equal(/** @type {any} */ (merged.device).extra, undefined);
   assert.equal(merged.tracking.idleMinutes, 5);
   assert.deepEqual(merged.tracking.excludedApps, []);
-  assert.deepEqual(merged.export.state.failed, { '2026-01-01': 'x' });
+  assert.equal(merged.export.history.length, 1);
   assert.equal(merged.export.folder?.path, '/x');
   assert.equal(/** @type {any} */ (merged).unknown, undefined);
 });
@@ -75,22 +76,30 @@ await test('settings actions are validated', () => {
   settingsChange({ type: 'excludeDomain', domain: 'https://www.Bank.example/login' })(s);
   assert.deepEqual(s.tracking.excludedDomains, ['bank.example']);
   settingsChange({ type: 'schedule', patch: { enabled: true, minuteOfDay: 420 } })(s);
-  assert.equal(s.export.schedule.enabled, true);
-  assert.ok(s.export.state.enabledAt, 'turning the schedule on starts it from now');
+  // Without an id the first automation; made from the Export settings when there is none.
+  assert.equal(s.export.automations.length, 1);
+  const first = /** @type {import('../main/automations.js').DesktopAutomation} */ (
+    s.export.automations[0]
+  );
+  const sch = first.schedule;
+  assert.equal(sch.enabled, true);
+  assert.ok(first.state.enabledAt, 'turning the schedule on starts it from now');
+  assert.throws(() =>
+    settingsChange({ type: 'schedule', id: 'missing', patch: { enabled: true } })(s),
+  );
+  assert.throws(() => settingsChange({ type: 'schedule', id: 'Bad Id!', patch: {} }));
   assert.throws(() => settingsChange({ type: 'schedule', patch: { minuteOfDay: 2000 } }));
   settingsChange({ type: 'schedule', patch: { repeat: 'custom', every: 3, unit: 'week' } })(s);
-  assert.equal(s.export.schedule.every, 3);
-  assert.match(s.export.schedule.anchor ?? '', /^\d{4}-\d{2}-\d{2}$/, 'custom starts today');
+  assert.equal(sch.every, 3);
+  assert.match(sch.anchor ?? '', /^\d{4}-\d{2}-\d{2}$/, 'custom starts today');
   settingsChange({
     type: 'schedule',
     patch: { lookbackDays: 10, includeToday: true, refreshMinutes: 30, anchor: '2026-03-02' },
   })(s);
-  assert.deepEqual(
-    [s.export.schedule.lookbackDays, s.export.schedule.refreshMinutes, s.export.schedule.anchor],
-    [10, 30, '2026-03-02'],
-  );
+  assert.deepEqual([sch.lookbackDays, sch.refreshMinutes, sch.anchor], [10, 30, '2026-03-02']);
   settingsChange({ type: 'schedule', patch: { lookbackDays: null } })(s);
-  assert.equal(s.export.schedule.lookbackDays, null, 'null matches the schedule');
+  assert.equal(sch.lookbackDays, null, 'null matches the schedule');
+  assert.equal(s.export.automations.length, 1, 'later changes edit the same automation');
   for (const patch of [
     { every: 0 },
     { unit: 'year' },
@@ -772,8 +781,13 @@ await test('schedule runs only on the chosen device', async () => {
   await store.update((s) => {
     s.entitlement.pro = true;
     s.export.folder = { path: join(tmp, 'sched-out'), bookmark: null };
-    s.export.schedule.enabled = true;
-    s.export.state.enabledAt = start;
+  });
+  await store.update(settingsChange({ type: 'schedule', patch: { enabled: true } }));
+  await store.update((s) => {
+    const a = /** @type {import('../main/automations.js').DesktopAutomation} */ (
+      s.export.automations[0]
+    );
+    a.state.enabledAt = start;
   });
   /** @type {string[]} */
   const flushed = [];
@@ -792,7 +806,127 @@ await test('schedule runs only on the chosen device', async () => {
   assert.deepEqual(flushed, ['2026-03-01']);
   await exporter.tick(start + 3 * H);
   assert.deepEqual(flushed, ['2026-03-01'], 'handled once');
-  assert.equal(dateKey(new Date(store.value.export.state.handledThrough ?? 0)), '2026-03-02');
+  const a = store.value.export.automations[0];
+  assert.equal(dateKey(new Date(a?.state.handledThrough ?? 0)), '2026-03-02');
+  assert.equal(store.value.export.history[0]?.automationId, a?.id);
+});
+
+await test('automations run side by side, reading each day once', async () => {
+  const data = join(tmp, 'autos');
+  const store = new SettingsStore(data, defaultDesktopSettings('m', 'Mac'));
+  await store.load();
+  const start = Date.parse('2026-03-02T08:00:00');
+  const outA = join(tmp, 'autos-a');
+  const outB = join(tmp, 'autos-b');
+  await store.update((s) => {
+    s.entitlement.pro = true;
+    s.export.folder = { path: outA, bookmark: null };
+    s.export.formats = { md: true, json: false, csv: false };
+  });
+  await store.update(settingsChange({ type: 'schedule', patch: { enabled: true } }));
+  await store.update((s) => {
+    const [a] = s.export.automations;
+    if (!a) throw new Error('no automation');
+    a.state.enabledAt = start - 7 * 24 * H;
+    a.state.handledThrough = start - 20 * H; // after 1 March's 9:00 run
+    s.export.automations.push({
+      ...structuredClone(a),
+      id: 'b-json',
+      name: 'JSON copy',
+      folder: { path: outB, bookmark: null },
+      formats: { md: false, json: true, csv: false },
+      // Weekly on Mondays, a week at a time.
+      schedule: { ...a.schedule, repeat: 'weekly', weekday: 1 },
+      state: { ...a.state, failed: { '2026-02-20': 'earlier' } },
+    });
+  });
+  /** @type {string[]} */
+  const flushed = [];
+  /** @type {string[]} */
+  const notified = [];
+  const exporter = new Exporter({
+    settings: () => store.value,
+    update: (c) => store.update(c),
+    read: async () => ({ days: [], pending: [] }),
+    flush: async (d) => void flushed.push(d),
+    notify: (title) => void notified.push(title),
+  });
+  await exporter.tick(start + 2 * H);
+  const days = [...new Set(flushed)].sort();
+  assert.equal(flushed.length, days.length, 'each day flushed and read once for both');
+  assert.ok(
+    days.includes('2026-03-01') && days.includes('2026-02-23') && days.includes('2026-02-20'),
+  );
+  assert.ok((await readdir(join(outA, 'Screen Time'))).includes('2026-03-01.md'));
+  assert.equal((await readdir(join(outA, 'Screen Time'))).length, 1, 'A writes only its day');
+  const bFiles = await readdir(join(outB, 'Screen Time'));
+  assert.ok(bFiles.includes('2026-02-23.json') && bFiles.includes('2026-02-20.json'));
+  assert.ok(!bFiles.some((f) => f.endsWith('.md')), 'each with its own formats');
+  const [a, b] = store.value.export.automations;
+  assert.deepEqual(b?.state.failed, {}, 'B retried its failed day; A never had it');
+  assert.ok((a?.state.handledThrough ?? 0) >= start && (b?.state.handledThrough ?? 0) >= start);
+  const ids = new Set(store.value.export.history.map((r) => r.automationId));
+  assert.deepEqual([...ids].sort(), [a?.id, 'b-json'].sort());
+  // A manual run (Export once) leaves the automations' states alone.
+  await exporter.run([{ date: '2026-03-01', partial: false, reason: 'manual' }], false);
+  assert.equal(store.value.export.history[0]?.automationId, undefined);
+  assert.deepEqual(notified, []);
+});
+
+await test('settings from before automations migrate without re-exporting', async () => {
+  const data = join(tmp, 'migrate');
+  await mkdir(data, { recursive: true });
+  const old = defaultDesktopSettings('m', 'Mac');
+  const legacy = {
+    ...old,
+    export: {
+      ...old.export,
+      automations: undefined,
+      folder: { path: '/notes', bookmark: 'bm' },
+      formats: { md: true, json: true, csv: false },
+      layout: 'split',
+      schedule: { ...defaultSchedule(), enabled: true, minuteOfDay: 9 * 60 },
+      state: {
+        enabledAt: 1,
+        handledThrough: 2,
+        failed: { '2026-02-01': 'x' },
+        lastRefreshAt: null,
+      },
+    },
+  };
+  await writeFile(join(data, 'settings.json'), JSON.stringify(legacy));
+  const store = new SettingsStore(data, defaultDesktopSettings('m', 'Mac'));
+  await store.load();
+  const [a] = store.value.export.automations;
+  assert.equal(store.value.export.automations.length, 1);
+  assert.equal(a?.id, legacyAutomationId);
+  assert.deepEqual(
+    [
+      a?.folder?.bookmark,
+      a?.layout,
+      a?.formats.json,
+      a?.schedule.minuteOfDay,
+      a?.state.handledThrough,
+    ],
+    ['bm', 'split', true, 540, 2],
+  );
+  assert.deepEqual(a?.state.failed, { '2026-02-01': 'x' });
+  assert.equal(/** @type {any} */ (store.value.export).schedule, undefined, 'old keys dropped');
+  // Off before: no automation. Already migrated: unchanged.
+  const off = { ...legacy, export: { ...legacy.export, schedule: defaultSchedule() } };
+  assert.deepEqual(/** @type {any} */ (migrateSettings(off)).export.automations, []);
+  const again = migrateSettings(JSON.parse(JSON.stringify(store.value)));
+  assert.deepEqual(/** @type {any} */ (again).export.automations, store.value.export.automations);
+  // Bad entries are dropped on load.
+  await writeFile(
+    join(data, 'settings.json'),
+    JSON.stringify({
+      ...store.value,
+      export: { ...store.value.export, automations: [{ id: '../x' }, 7] },
+    }),
+  );
+  await store.load();
+  assert.deepEqual(store.value.export.automations, []);
 });
 
 await test('iCloud placeholders and dataless files are detected, never read as empty', async () => {

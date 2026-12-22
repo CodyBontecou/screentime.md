@@ -17,25 +17,34 @@ export async function allowNotifications() {
   return (await Notifications.requestPermissionsAsync()).granted;
 }
 
-/** @param {string} body */
-export async function notifyFailure(body) {
+/** An automation's failed run. Tapping it retries that automation's failed days.
+ * @param {string} body @param {{id:string,name:string}} automation */
+export async function notifyFailure(body, automation) {
   const { granted } = await Notifications.getPermissionsAsync();
   if (!granted) return;
   await Notifications.scheduleNotificationAsync({
-    content: { title: 'Screen time export needs attention', body, data: { action: retryAction } },
+    content: {
+      title: automation.name
+        ? `${automation.name} needs attention`
+        : 'Screen time export needs attention',
+      body,
+      data: { action: retryAction, automationId: automation.id },
+    },
     trigger: null,
   });
 }
 
 const retryAction = 'retry-failed';
-/** Call `retry` when the user taps a failure notification (also one that opened the app).
- * @param {()=>void} retry @returns {{remove:()=>void}} */
+/** Call `retry` when the user taps a failure notification (also one that opened the app), with
+ * the automation it was about (null from a notification sent before automations).
+ * @param {(automationId:string|null)=>void} retry @returns {{remove:()=>void}} */
 export function onRetryTap(retry) {
   /** @param {Notifications.NotificationResponse|null} r */
   const handle = (r) => {
     if (r?.notification.request.content.data?.action !== retryAction) return;
     void Notifications.clearLastNotificationResponseAsync().catch(() => {});
-    retry();
+    const id = r.notification.request.content.data?.automationId;
+    retry(typeof id === 'string' ? id : null);
   };
   handle(Notifications.getLastNotificationResponse());
   return Notifications.addNotificationResponseReceivedListener(handle);

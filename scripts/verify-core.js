@@ -16,7 +16,25 @@ import {
   occurrenceDays,
   windowLabel,
 } from '../core/schedule.js';
-import { defaultSettings, parseSettings, safeSubfolder, validEndpoint } from '../core/settings.js';
+import {
+  defaultSchedule,
+  defaultSettings,
+  legacyAutomationId,
+  maxAutomations,
+  parseSchedule,
+  parseSettings,
+  safeSubfolder,
+  validEndpoint,
+} from '../core/settings.js';
+import {
+  daysToRead,
+  dueAutomations,
+  failedCount,
+  firstSchedule,
+  migrateStates,
+  nextRun,
+  startedState,
+} from '../core/automations.js';
 import {
   freeEntitlement,
   graceMs,
@@ -256,7 +274,7 @@ assert.match(
 );
 
 // Schedule: yesterday at the set time, no backfill before enabling, catch-up, retry, refresh.
-const sched = { ...defaultSettings().schedule, enabled: true };
+const sched = { ...defaultSchedule(), enabled: true };
 const at = (/** @type {number} */ d, /** @type {number} */ h, m = 0) =>
   new Date(2026, 2, d, h, m).getTime();
 const st = { ...emptyScheduleState(), enabledAt: at(2, 12), handledThrough: at(2, 12) };
@@ -359,39 +377,35 @@ assert.equal(dueWork(halfHourly, refreshed, at(3, 9, 30)).days.length, 1);
 // Settings parsing and validation.
 assert.deepEqual(parseSettings(null), defaultSettings());
 assert.equal(parseSettings({ devices: 'every', conflict: 'merge' }).devices, 'main');
-assert.equal(parseSettings({ schedule: { minuteOfDay: 9999 } }).schedule.minuteOfDay, 360);
+assert.equal(parseSchedule({ minuteOfDay: 9999 }).minuteOfDay, 360);
 {
   // Settings saved before custom schedules keep working; bad values fall back.
-  const old = parseSettings({ schedule: { enabled: true, repeat: 'weekly', weekday: 3 } }).schedule;
+  const old = parseSchedule({ enabled: true, repeat: 'weekly', weekday: 3 });
   assert.equal(old.lookbackDays, null);
   assert.equal(old.refreshMinutes, 120);
   assert.equal(old.includeToday, false);
-  const bad = parseSettings({
-    schedule: {
-      repeat: 'hourly',
-      every: 0,
-      unit: 'year',
-      anchor: 'soon',
-      lookbackDays: 99,
-      refreshMinutes: 7,
-    },
-  }).schedule;
+  const bad = parseSchedule({
+    repeat: 'hourly',
+    every: 0,
+    unit: 'year',
+    anchor: 'soon',
+    lookbackDays: 99,
+    refreshMinutes: 7,
+  });
   assert.equal(bad.repeat, 'daily');
   assert.equal(bad.every, 2);
   assert.equal(bad.unit, 'day');
   assert.equal(bad.anchor, null);
   assert.equal(bad.lookbackDays, null);
   assert.equal(bad.refreshMinutes, 120);
-  const good = parseSettings({
-    schedule: {
-      repeat: 'custom',
-      every: 4,
-      unit: 'week',
-      anchor: '2026-03-02',
-      lookbackDays: 10,
-      refreshMinutes: 30,
-    },
-  }).schedule;
+  const good = parseSchedule({
+    repeat: 'custom',
+    every: 4,
+    unit: 'week',
+    anchor: '2026-03-02',
+    lookbackDays: 10,
+    refreshMinutes: 30,
+  });
   assert.deepEqual(
     [good.repeat, good.every, good.unit, good.anchor, good.lookbackDays, good.refreshMinutes],
     ['custom', 4, 'week', '2026-03-02', 10, 30],
@@ -1526,4 +1540,157 @@ console.log('core: names, categories, insights ok');
   assert.equal(quiet.combinedMinutes, 0);
   assert.equal(quiet.running[0]?.minutes, 20);
   console.log('core: running time ok');
+}
+
+// Automations: several exports, each with its own schedule and state (core/automations.js).
+{
+  const at = (/** @type {number} */ d, /** @type {number} */ h, m = 0) =>
+    new Date(2026, 2, d, h, m).getTime();
+  // Settings from before automations: an enabled schedule becomes automation 1 with the export
+  // settings it ran with; its state carries over, so the next run is exactly what it was.
+  const legacy = {
+    onboarded: true,
+    formats: { md: true, json: true, csv: false },
+    destination: { kind: 'vault', folderId: 'f1', folderName: 'Vault', subfolder: 'ST' },
+    conflict: 'skip',
+    devices: 'each',
+    schedule: { enabled: true, repeat: 'weekly', weekday: 1, minuteOfDay: 420 },
+  };
+  const migrated = parseSettings(legacy, { scope: 'all' });
+  assert.equal(migrated.automations.length, 1);
+  const a1 = /** @type {import('../core/settings.js').Automation} */ (migrated.automations[0]);
+  assert.equal(a1.id, legacyAutomationId);
+  assert.deepEqual(
+    [a1.scope, a1.devices, a1.conflict, a1.formats, a1.destination.folderId, a1.destination.kind],
+    ['all', 'each', 'skip', legacy.formats, 'f1', 'vault'],
+  );
+  assert.deepEqual(a1.schedule, parseSchedule(legacy.schedule));
+  // Export once keeps the same settings.
+  assert.deepEqual(migrated.formats, legacy.formats);
+  // Saved again, the migration doesn't repeat; a schedule that was off makes no automation.
+  assert.deepEqual(parseSettings(migrated), migrated);
+  assert.deepEqual(parseSettings({ ...legacy, automations: [] }).automations, []);
+  assert.deepEqual(
+    parseSettings({ ...legacy, schedule: { ...legacy.schedule, enabled: false } }).automations,
+    [],
+  );
+  assert.deepEqual(parseSettings({}).automations, []);
+  const oldState = {
+    enabledAt: at(1, 12),
+    handledThrough: at(2, 7),
+    failed: { '2026-02-20': 'x' },
+  };
+  const states = migrateStates(null, oldState);
+  assert.deepEqual(Object.keys(states), [legacyAutomationId]);
+  const before = dueWork(
+    parseSchedule(legacy.schedule),
+    { ...emptyScheduleState(), ...oldState },
+    at(9, 8),
+  );
+  assert.deepEqual(dueAutomations(migrated.automations, states, at(9, 8))[0]?.days, before.days);
+  assert.equal(before.days.length, 8, 'the week since 2 March plus the failed day: no re-export');
+  assert.deepEqual(
+    dueAutomations(
+      migrated.automations,
+      migrateStates(null, { ...oldState, failed: {} }),
+      at(8, 8),
+    ),
+    [],
+    'nothing already handled runs again',
+  );
+  assert.equal(migrateStates({ x: emptyScheduleState() }, oldState).x?.enabledAt, null);
+  assert.deepEqual(migrateStates(null, null), {});
+
+  // Parsing drops bad and duplicate ids, caps the list and validates each part.
+  const many = Array.from({ length: 14 }, (_, i) => ({ id: `a-${i}` }));
+  const parsed = parseSettings({
+    automations: [{ id: 'Bad Id' }, { id: 'a-0', name: 'First' }, ...many],
+  }).automations;
+  assert.equal(parsed.length, maxAutomations);
+  assert.equal(parsed[0]?.name, 'First', 'first of each id wins');
+  const odd = parseSettings({
+    automations: [
+      {
+        id: 'x',
+        name: 7,
+        scope: 'everyone',
+        destination: { kind: 'ftp', subfolder: '../up' },
+        conflict: 'merge',
+        schedule: { minuteOfDay: -1 },
+      },
+    ],
+  }).automations[0];
+  assert.deepEqual(
+    [odd?.name, odd?.scope, odd?.destination.kind, odd?.destination.subfolder, odd?.conflict],
+    ['', 'phone', 'documents', 'up', 'replace'],
+  );
+  assert.equal(odd?.schedule.minuteOfDay, defaultSchedule().minuteOfDay);
+
+  // Two automations run side by side, each on its own schedule and state.
+  const daily = {
+    id: 'daily',
+    schedule: { ...defaultSchedule(), enabled: true, minuteOfDay: 360 },
+  };
+  const weekly = {
+    id: 'weekly',
+    schedule: {
+      ...defaultSchedule(),
+      enabled: true,
+      repeat: /** @type {const} */ ('weekly'),
+      weekday: 1,
+    },
+  };
+  const off = { id: 'off', schedule: defaultSchedule() };
+  const both = { daily: startedState(at(1, 12)), weekly: startedState(at(1, 12)) };
+  const due = dueAutomations([daily, weekly, off], both, at(3, 7));
+  assert.deepEqual(
+    due.map((d) => [d.automation.id, d.days.map((x) => x.date)]),
+    [
+      ['daily', ['2026-03-01', '2026-03-02']],
+      [
+        'weekly',
+        [
+          '2026-02-23',
+          '2026-02-24',
+          '2026-02-25',
+          '2026-02-26',
+          '2026-02-27',
+          '2026-02-28',
+          '2026-03-01',
+        ],
+      ],
+    ],
+  );
+  // One read covers every due automation's days.
+  assert.deepEqual(daysToRead(due), [
+    '2026-02-23',
+    '2026-02-24',
+    '2026-02-25',
+    '2026-02-26',
+    '2026-02-27',
+    '2026-02-28',
+    '2026-03-01',
+    '2026-03-02',
+  ]);
+  // A failure in one doesn't move the other; retry-only runs just one automation's failed days.
+  const failing = { ...both, weekly: { ...both.weekly, failed: { '2026-02-27': 'x' } } };
+  assert.deepEqual(
+    dueAutomations([daily, weekly], failing, at(3, 7), { retryOnly: true }).map((d) => [
+      d.automation.id,
+      d.days.map((x) => x.date),
+    ]),
+    [['weekly', ['2026-02-27']]],
+  );
+  assert.deepEqual(
+    dueAutomations([daily, weekly], failing, at(3, 7), { retryOnly: true, only: 'daily' }),
+    [],
+  );
+  assert.equal(failedCount([daily, weekly], failing), 1);
+  assert.equal(failedCount([daily], failing), 0, "a removed automation's failures no longer count");
+  // Next run: the soonest of those that are on.
+  assert.equal(nextRun([weekly, daily, off], at(3, 7)), at(4, 6));
+  assert.equal(nextRun([off], at(3, 7)), null);
+  assert.equal(firstSchedule({ automations: [] }).enabled, false);
+  assert.equal(firstSchedule({ automations: [weekly] }).repeat, 'weekly');
+  console.log('core: automations ok');
 }

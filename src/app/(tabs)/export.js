@@ -27,7 +27,7 @@ import {
   useEntitlement,
   usePlaceSettings,
   usePrefs,
-  useScheduleState,
+  useAutomationStates,
   useSettings,
 } from '../../ui/hooks.js';
 import { SharingSwitch } from '../../ui/milestones.js';
@@ -42,6 +42,7 @@ import { syncState } from '../../../client/sync.js';
 import { endpointToken, setEndpointToken } from '../../../client/endpoint.js';
 import { markdown } from '../../../core/format.js';
 import { cadenceLabel, nextOccurrence } from '../../../core/schedule.js';
+import { defaultSchedule } from '../../../core/settings.js';
 import { validEndpoint } from '../../../core/settings.js';
 import { whenLabel } from '../../ui/time.js';
 import { wheredayIcon } from '../../ui/places.js';
@@ -54,7 +55,7 @@ export default function ExportScreen() {
   const [sync, setSync] = useState(syncState());
   useFocusEffect(useCallback(() => setSync(syncState()), []));
   const ent = useEntitlement();
-  useScheduleState();
+  useAutomationStates();
   const [range, setRange] = useState(/** @type {'yesterday'|'week'|'custom'} */ ('yesterday'));
   const [customDays, setCustomDays] = useState(3);
   const [busy, setBusy] = useState(false);
@@ -79,7 +80,9 @@ export default function ExportScreen() {
   );
   const dest = settings.destination;
   const needsPro = (/** @type {boolean} */ cond) => cond && !ent.pro;
-  const next = nextOccurrence(settings.schedule, Date.now());
+  // The Schedule row shows the first automation until the Automations list replaces it.
+  const sched = settings.automations[0]?.schedule ?? defaultSchedule();
+  const next = nextOccurrence(sched, Date.now());
 
   /** @param {'md'|'json'|'csv'} f */
   const toggleFormat = (f) => {
@@ -206,12 +209,12 @@ export default function ExportScreen() {
               </View>
               <View style={{ flex: 1, gap: 2 }}>
                 <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
-                  {settings.schedule.enabled
-                    ? `Scheduled · ${settings.schedule.repeat === 'weekly' ? 'Weekly' : settings.schedule.repeat === 'daily' ? 'Daily' : cadenceLabel(settings.schedule)}`
+                  {sched.enabled
+                    ? `Scheduled · ${sched.repeat === 'weekly' ? 'Weekly' : sched.repeat === 'daily' ? 'Daily' : cadenceLabel(sched)}`
                     : 'Scheduled exports'}
                 </Text>
                 <Text style={s.small}>
-                  {settings.schedule.enabled
+                  {sched.enabled
                     ? `Next: ${whenLabel(next)}`
                     : ent.pro
                       ? 'Off — tap to set up'

@@ -22,6 +22,8 @@ const read = (/** @type {string} */ key) =>
     }).trim() || 'null',
   );
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+/** The seeded schedule's run state: the app migrated it into automation 1 (auto-1). */
+const autoState = () => read('automation-states')?.['auto-1'] ?? null;
 /** @param {number} offset days from today */
 const key = (offset) => {
   const d = new Date();
@@ -32,12 +34,21 @@ const days = [key(-2), key(-1), key(0)];
 const midnight = new Date(new Date().setHours(0, 0, 0, 0)).getTime();
 
 const until = Date.now() + 60000;
-while (Date.now() < until && read('schedule-state')?.handledThrough !== midnight) await sleep(1000);
+while (Date.now() < until && autoState()?.handledThrough !== midnight) await sleep(1000);
 
 const problems = [];
 const missing = days.filter((d) => !existsSync(join(out, `${d}.md`)));
 if (missing.length) problems.push(`no note for ${missing.join(', ')} in ${out}`);
-const state = read('schedule-state');
+const state = autoState();
+const migrated = read('settings');
+if (
+  migrated?.automations?.length !== 1 ||
+  migrated.automations[0]?.id !== 'auto-1' ||
+  'schedule' in migrated
+)
+  throw new Error(
+    `schedule not migrated to auto-1: ${JSON.stringify(migrated?.automations?.map((/** @type {any} */ a) => a.id))}`,
+  );
 if (state?.handledThrough !== midnight)
   problems.push(`handledThrough ${state?.handledThrough} != today 00:00 (${midnight})`);
 if (Object.keys(state?.failed ?? {}).length)

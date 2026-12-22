@@ -10,6 +10,8 @@
 #   00:00), which is what the scheduler sees at a real first run.
 # Side effects: none outside /tmp/screentime-md-e2e/desktop-schedule-first-run (profile, sync
 #   folder and out/Screen Time/ notes).
+# The setup writes settings from before automations, so this also covers their migration (the
+#   schedule becomes automation auto-1 with its run state; nothing re-exports).
 # Coordinate exceptions: none.
 version: 2
 requires:
@@ -37,30 +39,19 @@ steps:
           - --notify-log=/tmp/screentime-md-e2e/desktop-schedule-first-run/notify.log
           - --dev-pro
   - await:
-      visible: { id: nav-overview }
+      visible: { id: hourly-trend }
       timeout: 20000
   - await: { idle: true }
 
   - echo: "Wait for the first run: expect the day before yesterday, yesterday and today (partial)
-      as Markdown files, 3 ok scheduled runs, today's run handled, no failed days"
+      as Markdown files, 3 ok scheduled runs, today's run handled, no failed days, and the old
+      schedule migrated to automation auto-1"
   - script:
       path: scripts/desktop-schedule-first-run-check.mjs
       timeout: 120000
 
-  - echo: 'Open Export: History lists the scheduled runs as Done; the schedule shows the next run'
-  - tap: { id: nav-export }
-  # Raw waits kept: the Next line starts below the fold, where the runner tree drops it.
-  - tool: await-ui-element
-    args:
-      condition: exists
-      selector:
-        identifier: sched-next
-      timeoutMs: 15000
-  - tool: await-ui-element
-    args:
-      condition: text
-      selector:
-        identifier: sched-next
-      expectedText: 12:00 AM
-  - scroll-to: { target: { text: · scheduled } }
-  - await: { visible: { text: · scheduled } }
+  - echo: 'Daily notes card (Sync & export, one page): the Next run, shown only while automatic
+      export is on, is at 12:00 AM'
+  - scroll-to: { target: { id: export-card } }
+  - await: { visible: { id: export-auto } }
+  - await: { visible: { text: 12:00 AM } }
