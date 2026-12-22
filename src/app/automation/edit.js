@@ -17,6 +17,7 @@ import { useEntitlement } from '../../ui/hooks.js';
 import { ExportOptions, destinationProblem, inputStyle } from '../../ui/export-options.js';
 import { ScheduleSection } from '../../ui/schedule-editor.js';
 import { automationSentence, automationTitle } from '../../ui/automations.js';
+import { disconnectMyself } from '../../../client/myselfmd.js';
 import {
   addAutomation,
   automation,
@@ -25,7 +26,7 @@ import {
   settings,
   updateAutomation,
 } from '../../../client/store.js';
-import { setAutomationEnabled, syncBackgroundTask } from '../../../client/background.js';
+import { runDue, setAutomationEnabled, syncBackgroundTask } from '../../../client/background.js';
 import { allowNotifications } from '../../../client/notify.js';
 import { prefs } from '../../../client/prefs.js';
 import { startedState } from '../../../core/automations.js';
@@ -33,7 +34,7 @@ import { emptyScheduleState } from '../../../core/schedule.js';
 import { defaultSchedule, maxAutomations } from '../../../core/settings.js';
 
 /** @typedef {import('../../../core/settings.js').Automation} Automation */
-const kinds = ['vault', 'files', 'documents', 'endpoint'];
+const kinds = ['vault', 'files', 'documents', 'endpoint', 'myselfmd'];
 
 /** A new automation's settings: Export once's data and formats, sent to `kind`, every day at
  * 6:00 once saved. @param {import('../../../core/settings.js').DestinationKind} kind
@@ -42,7 +43,8 @@ function draftFor(kind) {
   const s = settings();
   const same = s.destination.kind === kind;
   return {
-    id: '',
+    // A myself.md connection belongs to its automation, so it gets its id before Save.
+    id: kind === 'myselfmd' ? newAutomationId() : '',
     name: '',
     scope: prefs().exportScope,
     include: s.include,
@@ -56,6 +58,8 @@ function draftFor(kind) {
           folderId: null,
           folderName: '',
           subfolder: kind === 'vault' ? 'Screen Time' : s.destination.subfolder,
+          account: '',
+          historyFrom: null,
         },
     conflict: s.conflict,
     schedule: { ...defaultSchedule(), enabled: true },
@@ -91,6 +95,9 @@ export default function EditAutomationScreen() {
     try {
       let savedId = existing?.id ?? '';
       if (existing) {
+        // Leaving myself.md disconnects this automation (the days sent stay in the account).
+        if (existing.destination.kind === 'myselfmd' && draft.destination.kind !== 'myselfmd')
+          await disconnectMyself(existing.id);
         // Everything but on/off; turning it on or off also resets when it starts counting.
         updateAutomation(existing.id, () => ({
           ...draft,
@@ -101,7 +108,7 @@ export default function EditAutomationScreen() {
       } else {
         if (settings().automations.length >= maxAutomations)
           throw new Error(`You can have up to ${maxAutomations} automations.`);
-        savedId = newAutomationId();
+        savedId = draft.id || newAutomationId();
         addAutomation({ ...draft, id: savedId });
         // A new automation starts from now: it never backfills days from before it existed.
         saveScheduleState(
@@ -110,6 +117,9 @@ export default function EditAutomationScreen() {
         );
         setError(await syncBackgroundTask());
       }
+      // "Also send history" starts now, in the background (runDue sends it before anything due).
+      if (draft.destination.kind === 'myselfmd' && draft.destination.historyFrom)
+        void runDue().catch(() => {});
       if (isNew) router.replace(`/automation/${savedId}`);
       else router.back();
       // Turning Notify on failure on asks right away; a new automation has it on from the start,
@@ -129,7 +139,11 @@ export default function EditAutomationScreen() {
         <TopLink
           label={isNew ? 'Cancel' : 'Back'}
           chevron={!isNew}
-          onPress={() => router.back()}
+          onPress={() => {
+            // A new automation that connected but was never saved leaves no connection behind.
+            if (isNew && draft.destination.account) void disconnectMyself(draft.id);
+            router.back();
+          }}
           testID="automation-edit-back"
         />
         <TopLink
@@ -159,6 +173,12 @@ export default function EditAutomationScreen() {
         onPaywall={() => router.push('/paywall?from=schedule')}
         onError={setError}
         scopeHint="Needs this phone to keep syncing the folder."
+        profile={{
+          id: draft.id,
+          name: automationTitle(draft),
+          schedule: automationSentence(draft),
+        }}
+        offerHistory
       />
 
       <Label>Schedule</Label>

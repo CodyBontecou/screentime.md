@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Linking, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   Badge,
@@ -19,7 +19,9 @@ import { useAutomationStates, useHistory, useSettings } from '../../ui/hooks.js'
 import { automationSentence, automationTitle } from '../../ui/automations.js';
 import { destinationLabel } from '../../ui/export-options.js';
 import { rangeLabel, whenLabel } from '../../ui/time.js';
-import { historyAutomationId, removeAutomation } from '../../../client/store.js';
+import { historyAutomationId, removeAutomation, updateAutomation } from '../../../client/store.js';
+import { disconnectMyself } from '../../../client/myselfmd.js';
+import { MyselfFix, useMyselfAccount } from '../../ui/myselfmd.js';
 import {
   retryEntry,
   runAutomationNow,
@@ -59,6 +61,11 @@ export default function AutomationScreen() {
     /** @type {{tone:'good'|'warn',text:string}|null} */ (null),
   );
   const [removing, setRemoving] = useState(false);
+  const myself = a?.destination.kind === 'myselfmd';
+  const account = useMyselfAccount({
+    profileId: id,
+    email: a && myself ? a.destination.account : '',
+  });
 
   if (!a)
     return (
@@ -72,6 +79,8 @@ export default function AutomationScreen() {
   const state = stateOf(states, a.id);
   const retries = failedDays(state);
   const next = nextOccurrence(a.schedule, Date.now());
+  const other = settings.automations.find((x) => x.id !== a.id);
+  const others = other ? automationTitle(other) : '';
   const runs = entries.filter((e) => historyAutomationId(e) === a.id).slice(0, 5);
 
   /** @param {string} key @param {()=>Promise<unknown>} work */
@@ -103,6 +112,8 @@ export default function AutomationScreen() {
     });
   const remove = async () => {
     setRemoving(false);
+    // The days already sent stay in the myself.md account.
+    if (myself) await disconnectMyself(a.id);
     removeAutomation(a.id);
     await syncBackgroundTask().catch(() => '');
     router.back();
@@ -148,7 +159,26 @@ export default function AutomationScreen() {
       {message && <Banner tone={message.tone === 'good' ? 'good' : 'warn'}>{message.text}</Banner>}
 
       <Card padded={false}>
-        <Row first title="Destination" hint={destinationLabel(a.destination)} />
+        {myself ? (
+          <Row
+            first
+            title="myself.md"
+            hint={[account.email, account.error || account.used].filter(Boolean).join(' · ')}
+            testID="automation-myselfmd"
+            right={
+              account.openUrl ? (
+                <Button
+                  kind="quiet"
+                  label="Storage"
+                  onPress={() => void Linking.openURL(account.openUrl)}
+                  testID="automation-myselfmd-storage"
+                />
+              ) : undefined
+            }
+          />
+        ) : (
+          <Row first title="Destination" hint={destinationLabel(a.destination)} />
+        )}
         <Row
           title="Next run"
           hint={
@@ -184,7 +214,19 @@ export default function AutomationScreen() {
               <Text style={s.small}>{kinds[e.kind]}</Text>
               <Text style={{ fontSize: 13, lineHeight: 19, color: color.text2 }}>{e.message}</Text>
               {e.status === 'failed' && (
-                <View style={{ alignSelf: 'flex-start' }}>
+                <View style={{ alignSelf: 'flex-start', flexDirection: 'row', gap: 8 }}>
+                  <MyselfFix
+                    entry={e}
+                    profile={{ id: a.id, name: title, schedule: automationSentence(a) }}
+                    openUrl={account.openUrl}
+                    onConnected={(x) =>
+                      updateAutomation(a.id, (v) => ({
+                        ...v,
+                        destination: { ...v.destination, account: x.email },
+                      }))
+                    }
+                    testID={`automation-fix-${i}`}
+                  />
                   <Button
                     kind="outline"
                     label={busy === e.id ? 'Retrying…' : 'Retry now'}
@@ -215,7 +257,11 @@ export default function AutomationScreen() {
       <ConfirmDialog
         visible={removing}
         title={`Remove “${title}”?`}
-        body={`This automation stops.${settings.automations.length > 1 ? ' Your other automations keep running.' : ''} Files and days it already exported stay where they are.`}
+        body={
+          myself
+            ? `This automation stops.${others ? ` Your other automations, like ${others}, keep running.` : ''} Days already sent stay in your myself.md account. To delete them, go to myself.md › Apps and storage.`
+            : `This automation stops.${settings.automations.length > 1 ? ' Your other automations keep running.' : ''} Files and days it already exported stay where they are.`
+        }
         confirm="Remove automation"
         destructive
         onConfirm={() => void remove()}

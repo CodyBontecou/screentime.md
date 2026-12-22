@@ -122,9 +122,11 @@ export default function ExportScreen() {
         : '';
   const footer = 'Files are named by date. Exporting a day again follows the file-exists rule.';
   const cta =
-    !formatsOn.length && dest.kind !== 'endpoint'
-      ? 'Choose a format'
-      : `Export ${dates.length} ${dates.length === 1 ? 'day' : 'days'}${dest.kind === 'endpoint' ? ' to endpoint' : ` · ${formatsOn.length} ${formatsOn.length === 1 ? 'format' : 'formats'}`}`;
+    dest.kind === 'myselfmd'
+      ? `Export ${dates.length} ${dates.length === 1 ? 'day' : 'days'} to myself.md`
+      : !formatsOn.length && dest.kind !== 'endpoint'
+        ? 'Choose a format'
+        : `Export ${dates.length} ${dates.length === 1 ? 'day' : 'days'}${dest.kind === 'endpoint' ? ' to endpoint' : ` · ${formatsOn.length} ${formatsOn.length === 1 ? 'format' : 'formats'}`}`;
 
   return (
     <Screen testID="screen-export" grid>
@@ -319,10 +321,11 @@ export default function ExportScreen() {
             locked={!ent.pro}
             onPaywall={() => router.push('/paywall?from=export')}
             onError={(text) => setResult({ tone: 'warn', text })}
+            profile={{ id: 'once', name: 'Export once', schedule: 'By hand' }}
           />
         </Col>
         <Col>
-          {!!previewNote && dest.kind !== 'endpoint' && (
+          {!!previewNote && dest.kind !== 'endpoint' && dest.kind !== 'myselfmd' && (
             <View style={{ backgroundColor: color.ink, borderRadius: 14, padding: 14, gap: 6 }}>
               <Text
                 style={[mono, { fontSize: 11, color: '#a8a8a8' }]}

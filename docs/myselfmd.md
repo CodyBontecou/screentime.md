@@ -16,6 +16,29 @@ The API is the myself.md `cloud` branch's `docs/cloud/app-api.md`. Code:
   only. The access token is used once to connect and never stored.
 - `client/exporter.js` `runMyself`, `client/background.js` `sendHistory`.
 
+## Phone screens
+
+- **New automation** lists myself.md last ("Your data on the web, with agents"); without Pro it
+  is locked and opens the paywall. The paywall lists "myself.md: your data on the web, with
+  agents · Included".
+- **Editor / Export once**: with myself.md picked, formats, file-exists rule, devices and "What
+  to export" are hidden (it always sends this phone's own days). "Connect to myself.md" opens the
+  Connect sheet (`src/ui/myselfmd.js`, canvas wording): Continue with Apple / Google (Google first
+  on Android), and "Already use myself.md? Sign in with the same account." opens myself.md's own
+  sign-in page with every way in (GitHub, and the reviewer sign-in on staging). Once connected
+  the account shows with its storage, and "Also send history from [date]" (about four weeks,
+  what Screen Time keeps) is on the first time. Export once's button reads "Export N days to
+  myself.md".
+- A new automation gets its id before Save, because the connection belongs to it; Cancel
+  disconnects a connection it made. Saving an automation off myself.md disconnects it.
+- **Detail**: "Every day at 06:00, sends yesterday from This iPhone to myself.md as records.", the
+  account with used storage and Storage (myself.md › Apps and storage). A failed run shows its fix
+  next to Retry now: Sign in (the Connect sheet again), Manage storage, Open myself.md (a parent's
+  approval) or Restore Pro. History shows the same buttons.
+- **Remove** disconnects and says: "This automation stops. Your other automations, like Daily to
+  Obsidian, keep running. Days already sent stay in your myself.md account. To delete them, go to
+  myself.md › Apps and storage."
+
 ## What it sends
 
 Only this device's own device-day files, byte for byte what it writes to a sync folder
@@ -31,7 +54,8 @@ sent while it isn't connected. Unlike Cloud it isn't end-to-end encrypted: mysel
   refreshes it (up to every hour), so myself.md has today's numbers too; the complete day replaces
   it after midnight.
 - "Also send history from [date]" sends the days from that date through yesterday once (at most
-  90), with `Myselfmd-Upload: backfill`, then clears the setting.
+  90), with `Myselfmd-Upload: backfill`, then clears the setting. It starts right after Save
+  (and is retried at most hourly at later runs while it fails).
 
 ## Failures
 
