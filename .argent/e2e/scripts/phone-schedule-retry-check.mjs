@@ -2,14 +2,13 @@
 // are failed any more, and History has a successful "retry" entry for yesterday only.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { day, out, read, sleep } from './phone-schedule-state.mjs';
+import { day, out, read, sleep, autoState } from './phone-schedule-state.mjs';
 
 const until = Date.now() + 60000;
-while (Date.now() < until && Object.keys(read('schedule-state')?.failed ?? {}).length)
-  await sleep(1000);
+while (Date.now() < until && Object.keys(autoState()?.failed ?? {}).length) await sleep(1000);
 
 const problems = [];
-const state = read('schedule-state');
+const state = autoState();
 if (Object.keys(state?.failed ?? {}).length)
   problems.push(`still failed: ${JSON.stringify(state.failed)}`);
 const file = join(out, `${day(-1)}.md`);

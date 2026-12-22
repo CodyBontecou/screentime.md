@@ -24,7 +24,7 @@ import { formatMinutes } from '../shared/core/summary.js';
 import { categories } from '../shared/core/categories.js';
 import { goalStatus, parseGoals } from '../shared/core/insights.js';
 import { deviceId } from '../shared/core/sync.js';
-import { nextOccurrence, windowLabel } from '../shared/core/schedule.js';
+import { windowLabel } from '../shared/core/schedule.js';
 import { settingsChange } from './actions.js';
 import { Bridge, bridgePort } from './bridge.js';
 import { Cloud } from './cloud.js';
@@ -35,6 +35,8 @@ import { dockVisible, loginItemChange, openedAtLogin } from './login.js';
 import { mergedAliases, renamed } from './names.js';
 import { goalAlerts, weekOf, weeklyDue, weeklyNotice } from './nudges.js';
 import { Exporter, exportFiles } from './exporter.js';
+import { firstAutomationView } from './automations.js';
+import { nextRun } from '../shared/core/automations.js';
 import { Purchases } from './purchases.js';
 import { clipToActive, SiteStore } from './sites.js';
 import { defaultDesktopSettings, removeDir, SettingsStore } from './store.js';
@@ -479,7 +481,9 @@ function sinceLogin() {
 
 function stateView() {
   const s = settings();
-  const next = nextOccurrence(s.export.schedule, Date.now());
+  // The window's single Schedule section shows the first automation until it lists them all.
+  const first = firstAutomationView(s.export.automations);
+  const next = nextRun(s.export.automations, Date.now());
   const root = icloudRoot();
   return {
     device: device(),
@@ -501,10 +505,11 @@ function stateView() {
     },
     export: {
       ...s.export,
+      ...first,
       next: next === null ? null : new Date(next).toISOString(),
-      window: windowLabel(s.export.schedule),
+      window: windowLabel(first.schedule),
       blockedManual: exporter.blocked(false),
-      blockedScheduled: exporter.blocked(true),
+      blockedScheduled: exporter.blocked(true, s.export.automations[0]),
     },
     browsers: s.browsers.map(({ tokenHash: _t, ...b }) => b),
     entitlement: s.entitlement,

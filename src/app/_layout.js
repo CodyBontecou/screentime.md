@@ -50,7 +50,9 @@ export default function RootLayout() {
     void catchUp();
     void syncBackgroundTask().catch(() => {});
     // Tapping "export needs attention" retries just the days that failed.
-    const retry = onRetryTap(() => void runDue(Date.now(), { retryOnly: true }).catch(() => {}));
+    const retry = onRetryTap(
+      (only) => void runDue(Date.now(), { retryOnly: true, only }).catch(() => {}),
+    );
     const sub = AppState.addEventListener('change', (next) => {
       if (next === 'active') void catchUp();
     });

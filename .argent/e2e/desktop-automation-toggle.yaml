@@ -1,0 +1,52 @@
+# Desktop "Export automatically" with automations: on a profile with none, turning it on makes
+# automation 1 from the Export settings (folder, Markdown + JSON) with a schedule that starts now;
+# turning it off keeps that one automation, switched off.
+#
+# Prerequisites: none beyond a Mac with the desktop deps installed; the test builds its own
+#   fictional sample profile at /tmp/screentime-md-e2e/desktop-automation-toggle (test Pro via
+#   --dev-pro).
+# Side effects: none outside /tmp/screentime-md-e2e/desktop-automation-toggle. Nothing is due
+#   while it runs (the default run is 9:00 and the schedule starts now), so nothing is exported.
+# Coordinate exceptions: none.
+version: 2
+requires:
+  platform: chromium
+steps:
+  # The runner boots the first launch before step 1, so the profile is reset under a running
+  # app; the second launch starts a fresh app on the fresh profile and closes the first one.
+  - launch:
+      chromium:
+        path: ../../desktop
+        args:
+          - --data-dir=/tmp/screentime-md-e2e/desktop-automation-toggle/data
+          - --dev-pro
+  - echo: 'Setup: fresh sample profile, an export folder, no automations'
+  - script:
+      path: scripts/desktop-automation-toggle-setup.mjs
+      timeout: 120000
+  - launch:
+      chromium:
+        path: ../../desktop
+        args:
+          - --data-dir=/tmp/screentime-md-e2e/desktop-automation-toggle/data
+          - --dev-pro
+  - await:
+      visible: { id: hourly-trend }
+      timeout: 20000
+  - await: { idle: true }
+
+  - echo: 'Turn Export automatically on: expect automation 1, made from the Export settings'
+  - scroll-to: { target: { id: export-auto } }
+  - tap: { id: export-auto }
+  # The check polls settings.json until the change is saved.
+  - script:
+      path: scripts/desktop-automation-toggle-check.mjs
+      env: { WANT: 'on' }
+      timeout: 30000
+
+  - echo: 'Turn it off: the same automation stays, switched off'
+  - tap: { id: export-auto }
+  - script:
+      path: scripts/desktop-automation-toggle-check.mjs
+      env: { WANT: 'off' }
+      timeout: 30000

@@ -12,10 +12,15 @@ import {
   s,
   useLayout,
 } from '../../ui/kit.js';
-import { useHistory, useScheduleState, useSettings } from '../../ui/hooks.js';
-import { runExport } from '../../../client/exporter.js';
-import { saveScheduleState, scheduleState } from '../../../client/store.js';
-import { nextOccurrence } from '../../../core/schedule.js';
+import { useAutomationStates, useHistory, useSettings } from '../../ui/hooks.js';
+import { automationJob, runExport } from '../../../client/exporter.js';
+import {
+  automation,
+  historyAutomationId,
+  saveScheduleState,
+  scheduleState,
+} from '../../../client/store.js';
+import { failedCount, nextRun } from '../../../core/automations.js';
 import { rangeLabel, whenLabel } from '../../ui/time.js';
 
 const kinds = {
@@ -36,13 +41,14 @@ const labels = { done: 'Done', partial: 'Partial', failed: 'Failed', skipped: 'S
 export default function HistoryScreen() {
   const entries = useHistory();
   const settings = useSettings();
-  const state = useScheduleState();
+  const states = useAutomationStates();
   // undefined = the newest entry is open, so a new export shows its details.
   const [chosen, setOpen] = useState(/** @type {string|null|undefined} */ (undefined));
   const open = chosen === undefined ? (entries[0]?.id ?? null) : chosen;
   const [retrying, setRetrying] = useState(/** @type {string|null} */ (null));
   const [message, setMessage] = useState('');
-  const failedDays = Object.keys(state.failed).length;
+  const failedDays = failedCount(settings.automations, states);
+  const next = nextRun(settings.automations, Date.now());
   const lastRun = entries.find((e) => e.kind !== 'refresh')?.at ?? null;
   // A wide iPad shows the list and the chosen run side by side; a phone opens runs in place.
   const { columns } = useLayout();
@@ -53,11 +59,17 @@ export default function HistoryScreen() {
     setRetrying(entry.id);
     setMessage('');
     try {
-      await runExport(entry.dates, 'retry');
-      const st = scheduleState();
-      const failed = { ...st.failed };
-      for (const d of entry.dates) delete failed[d];
-      saveScheduleState({ ...st, failed });
+      // An automation's run retries with that automation's settings; a removed one's, or
+      // Export once's, with the Export settings.
+      const id = historyAutomationId(entry);
+      const a = id ? automation(id) : null;
+      await runExport(entry.dates, 'retry', a ? { job: automationJob(a) } : {});
+      if (a) {
+        const st = scheduleState(a.id);
+        const failed = { ...st.failed };
+        for (const d of entry.dates) delete failed[d];
+        saveScheduleState(a.id, { ...st, failed });
+      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'The retry failed.');
     } finally {
@@ -89,14 +101,7 @@ export default function HistoryScreen() {
       <Title>History</Title>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Summary label="Last run" value={lastRun ? whenLabel(lastRun) : '—'} />
-        <Summary
-          label="Next run"
-          value={
-            settings.schedule.enabled
-              ? whenLabel(nextOccurrence(settings.schedule, Date.now()))
-              : 'Off'
-          }
-        />
+        <Summary label="Next run" value={next === null ? 'Off' : whenLabel(next)} />
         <Summary
           label="Needs retry"
           value={failedDays ? `${failedDays} ${failedDays === 1 ? 'day' : 'days'}` : 'None'}

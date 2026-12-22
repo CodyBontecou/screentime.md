@@ -1,6 +1,8 @@
 import { categories } from '../shared/core/categories.js';
 import { dateKey } from '../shared/core/days.js';
 import { maxEvery, maxLookbackDays, refreshOptions } from '../shared/core/schedule.js';
+import { validAutomationId } from '../shared/core/settings.js';
+import { automationFromExport } from './automations.js';
 import { weekOf, weeklyDue } from './nudges.js';
 
 /** @typedef {import('./store.js').DesktopSettings} DesktopSettings */
@@ -165,15 +167,25 @@ export function settingsChange(input) {
       if ('refreshToday' in patch) out.refreshToday = bool(patch.refreshToday);
       if ('retryFailed' in patch) out.retryFailed = bool(patch.retryFailed);
       if ('notifyOnFailure' in patch) out.notifyOnFailure = bool(patch.notifyOnFailure);
+      // An automation by id; without one, the first (the window's single Schedule section),
+      // made from the Export settings when there is none yet.
+      const id = a.id === undefined ? null : a.id;
+      if (id !== null && !validAutomationId(id)) throw new Error('Unknown automation.');
       return (s) => {
-        const turningOn = out.enabled === true && !s.export.schedule.enabled;
-        Object.assign(s.export.schedule, out);
+        let target = id ? s.export.automations.find((x) => x.id === id) : s.export.automations[0];
+        if (!target && id) throw new Error('Unknown automation.');
+        if (!target) {
+          target = automationFromExport(s.export);
+          s.export.automations.push(target);
+        }
+        const turningOn = out.enabled === true && !target.schedule.enabled;
+        Object.assign(target.schedule, out);
         // A custom schedule starts today unless a start day was chosen.
-        if (s.export.schedule.repeat === 'custom' && !s.export.schedule.anchor)
-          s.export.schedule.anchor = dateKey(new Date());
+        if (target.schedule.repeat === 'custom' && !target.schedule.anchor)
+          target.schedule.anchor = dateKey(new Date());
         // Like the phone: a new schedule starts from now, it doesn't back-fill history.
         if (turningOn)
-          s.export.state = {
+          target.state = {
             enabledAt: Date.now(),
             handledThrough: null,
             failed: {},

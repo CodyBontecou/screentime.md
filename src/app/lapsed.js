@@ -16,6 +16,7 @@ import { rangeLabel } from '../ui/time.js';
 import { lastPro } from '../../client/store.js';
 import { lapseReason } from '../../core/plans.js';
 import { milestone } from '../../client/milestones.js';
+import { firstSchedule } from '../../core/automations.js';
 
 /** The hard paywall after Pro ends (trial over, subscription expired or refunded). The tabs
  * are out of reach until Pro is back, and there is no close button. Notes already written stay;
@@ -47,8 +48,8 @@ export default function LapsedScreen() {
     st.destination.kind === 'endpoint'
       ? 'Every day already sent to your endpoint stays there.'
       : `Every note already in ${notesPlace(st)} stays there: they're your files.`;
-  const resume = st.schedule.enabled
-    ? `Subscribe to pick up where you left off. Missed days catch up, up to 7 ${st.schedule.repeat === 'weekly' ? 'weeks' : 'days'} back.`
+  const resume = firstSchedule(st).enabled
+    ? `Subscribe to pick up where you left off. Missed days catch up, up to 7 ${firstSchedule(st).repeat === 'weekly' ? 'weeks' : 'days'} back.`
     : 'Subscribe to pick up where you left off.';
   return (
     <Screen testID="screen-lapsed" edges={['top', 'bottom']} grid inTabs={false}>

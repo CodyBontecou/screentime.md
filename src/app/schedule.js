@@ -17,8 +17,13 @@ import {
   s,
 } from '../ui/kit.js';
 import { useEntitlement, useSettings } from '../ui/hooks.js';
-import { updateSettings } from '../../client/store.js';
-import { setScheduleEnabled, syncBackgroundTask } from '../../client/background.js';
+import { updateAutomation } from '../../client/store.js';
+import {
+  primaryAutomation,
+  setScheduleEnabled,
+  syncBackgroundTask,
+} from '../../client/background.js';
+import { defaultSchedule } from '../../core/settings.js';
 import { allowNotifications } from '../../client/notify.js';
 import { clock } from '../ui/time.js';
 import { copy } from '../../client/platform.js';
@@ -38,17 +43,24 @@ const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export default function ScheduleScreen() {
   const settings = useSettings();
   const ent = useEntitlement();
-  const sc = settings.schedule;
+  // This screen edits the first automation until the Automations list replaces it.
+  const first = settings.automations[0];
+  const sc = first?.schedule ?? defaultSchedule();
   const [error, setError] = useState('');
+  const dest = (first ?? settings).destination;
   const destination =
-    settings.destination.kind === 'endpoint'
+    dest.kind === 'endpoint'
       ? 'your endpoint'
-      : settings.destination.kind === 'documents'
+      : dest.kind === 'documents'
         ? copy.onThisPhone
-        : settings.destination.folderName || 'your folder';
+        : dest.folderName || 'your folder';
 
   /** @param {Partial<import('../../core/settings.js').Schedule>} change */
-  const set = (change) => updateSettings((x) => ({ ...x, schedule: { ...x.schedule, ...change } }));
+  const set = (change) =>
+    updateAutomation(primaryAutomation().id, (a) => ({
+      ...a,
+      schedule: { ...a.schedule, ...change },
+    }));
   /** @param {boolean} on */
   const toggle = async (on) => {
     if (on && !ent.pro) return router.push('/paywall?from=schedule');

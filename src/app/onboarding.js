@@ -55,6 +55,7 @@ import {
 import { copy } from '../../client/platform.js';
 import { WelcomeSharing } from '../ui/milestones.js';
 import { milestone, milestones } from '../../client/milestones.js';
+import { firstSchedule } from '../../core/automations.js';
 
 /** @typedef {import('../../client/purchases.js').Offer} Offer */
 /** The saved first note, shown again on the paywall.
@@ -942,7 +943,7 @@ function Paywall({ note, onPro }) {
   const pro = usePro();
   const plans = usePlans(onPro, 'onboarding');
   const [busy, setBusy] = useState(false);
-  const at = clock(st.schedule.minuteOfDay);
+  const at = clock(firstSchedule(st).minuteOfDay);
   // What step 7 offered once the store answered, for the default (yearly) plan: a trial, a plain
   // subscription, no plans (store unavailable), or nothing to buy because Pro is already active.
   const yearly = plans.offers?.yearly;
@@ -1040,8 +1041,8 @@ function Started({ offer, warning }) {
   const trialEnds =
     ent.trialEndsAt ?? (offer?.trial ? now + trialLengthDays(offer.trialLength) * 86400000 : null);
   const inTrial = trialEnds !== null && trialEnds > now;
-  const next = nextOccurrence(st.schedule, now);
-  const weekly = st.schedule.repeat === 'weekly';
+  const next = nextOccurrence(firstSchedule(st), now);
+  const weekly = firstSchedule(st).repeat === 'weekly';
   const endpoint = st.destination.kind === 'endpoint';
   const needsUrl = endpoint && !st.destination.endpoint;
   const period = (offer?.id ?? ent.plan) === 'weekly' ? 'week' : 'year';
