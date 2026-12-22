@@ -22,6 +22,8 @@ const read = (/** @type {string} */ key) =>
     }).trim() || 'null',
   );
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+/** The seeded schedule's run state: the app migrated it into automation 1 (auto-1). */
+const autoState = () => read('automation-states')?.['auto-1'] ?? null;
 /** @param {number} offset days from today */
 const key = (offset) => {
   const d = new Date();
