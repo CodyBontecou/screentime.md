@@ -25,14 +25,18 @@ version: 2
 requires:
   platform: ios
 steps:
-  - echo: Launch; open Export → Scheduled exports to allow notifications
+  - echo: Launch; open Export → the automation's editor to allow notifications
   - launch: tech.isolated.screentime
   - await: { visible: { id: tab-export }, timeout: 30000 }
   - await: { idle: true }
   - tap: { id: tab-export }
-  - await: { visible: { id: schedule-row }, timeout: 10000 }
+  - await: { visible: { id: automation-0 }, timeout: 10000 }
   - await: { idle: true }
-  - tap: { id: schedule-row }
+  - tap: { id: automation-0 }
+  - await: { visible: { id: automation-edit }, timeout: 10000 }
+  - await: { idle: true }
+  - tap: { id: automation-edit }
+  - scroll-to: { target: { id: schedule-notify } }
   - await: { visible: { id: schedule-notify }, timeout: 10000 }
   - await: { idle: true }
 

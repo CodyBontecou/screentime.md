@@ -7,10 +7,9 @@ import { useEntitlement, useHistory, useSettings } from '../ui/hooks.js';
 import { endSamplePro, manageSubscriptions, restore } from '../../client/purchases.js';
 import { sampleMode } from '../../client/env.js';
 import { trialDays } from '../../core/plans.js';
-import { cadenceLabel, refreshLabel } from '../../core/schedule.js';
-import { clock, whenLabel } from '../ui/time.js';
+import { whenLabel } from '../ui/time.js';
 import { copy } from '../../client/platform.js';
-import { firstSchedule } from '../../core/automations.js';
+import { nextRun } from '../../core/automations.js';
 
 export default function ProScreen() {
   const ent = useEntitlement();
@@ -45,13 +44,17 @@ export default function ProScreen() {
           ? `Renews or ends ${date(ent.expiresAt)}.`
           : 'Active.';
   const last = entries.find((e) => e.kind !== 'refresh');
+  const on = settings.automations.filter((a) => a.schedule.enabled);
+  const next = nextRun(settings.automations, Date.now());
   const perks = [
     [
-      'Scheduled exports',
-      firstSchedule(settings).enabled
-        ? `On · ${cadenceLabel(firstSchedule(settings)).toLowerCase()} at ${clock(firstSchedule(settings).minuteOfDay)}`
-        : 'Off',
-      '/schedule',
+      'Automations',
+      on.length
+        ? `${on.length} on${next === null ? '' : ` · next ${whenLabel(next).toLowerCase()}`}`
+        : settings.automations.length
+          ? 'All paused'
+          : 'None yet',
+      '/export',
     ],
     [
       'Formats',
@@ -60,13 +63,6 @@ export default function ProScreen() {
         .map(([f]) => (f === 'md' ? 'Markdown' : f.toUpperCase()))
         .join(', ') || 'None',
       '/export',
-    ],
-    [
-      'Refresh today',
-      firstSchedule(settings).refreshToday
-        ? `About ${refreshLabel(firstSchedule(settings).refreshMinutes).toLowerCase()}`
-        : 'Off',
-      '/schedule',
     ],
     ['Export history', last ? `Last run ${whenLabel(last.at)}` : 'No exports yet', '/history'],
   ];

@@ -79,7 +79,7 @@ export function Sidebar({ state, descriptors, emitter, navigateToTab }) {
         </View>
         <View style={{ flex: 1 }} />
         <Pressable
-          onPress={() => router.push('/schedule')}
+          onPress={() => router.navigate('/export')}
           accessibilityRole="button"
           accessibilityLabel={next ? `Next note, ${next}` : 'Scheduled notes, off'}
           testID="sidebar-schedule"

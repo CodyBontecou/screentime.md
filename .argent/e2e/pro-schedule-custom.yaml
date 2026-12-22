@@ -1,11 +1,11 @@
 # Custom schedule options (parity with Health.md): Custom repeat (every N days → every 3 weeks
 # from today), days per run (follows the cadence, a manual value, then "Match the schedule"),
-# Include today, and the Refresh today interval (30 minutes). Export and Pro status then show the
-# new cadence and refresh interval.
+# Include today, and the Refresh today interval (30 minutes). The automation's detail and its
+# Export row then show the new cadence.
 # Prerequisites: iOS simulator; Debug build on Metro started with EXPO_PUBLIC_SAMPLE_DATA=1;
 #   onboarding-first-note then pro-schedule-export have just passed (History tab open, simulated
 #   trial, daily schedule on at 6:15 AM with default options).
-# Side effects (sample database only): the schedule becomes every 3 weeks from today at 6:15 AM,
+# Side effects (sample database only): the first automation becomes every 3 weeks from today at 6:15 AM,
 #   21 days per run plus today, refresh today on every 30 minutes. Nothing is exported.
 # Coordinate exceptions: none. The recorder could not resolve most taps from its pre-tap tree
 #   (it reported a stray AXTextField); each was converted to the id or label `describe` showed at
@@ -18,13 +18,17 @@ executionPrerequisite: >-
   pro-schedule-export have just passed, so the History tab is open, Pro (simulated trial) is
   active and the daily schedule is on at 6:15 AM with default options.
 steps:
-  - echo: On History. Open Export, then the schedule
+  - echo: On History. Open Export, then the first automation's editor
   - tap: { id: tab-export }
-  # Export keeps its scroll position, so the schedule row can be above the fold.
-  - scroll-to: { target: { id: schedule-row }, direction: up }
-  - await: { visible: { id: schedule-row } }
+  # Export keeps its scroll position, so the automation row can be above the fold.
+  - scroll-to: { target: { id: automation-0 }, direction: up }
+  - await: { visible: { id: automation-0 } }
   - await: { idle: true }
-  - tap: { id: schedule-row }
+  - tap: { id: automation-0 }
+  - await: { visible: { id: automation-edit } }
+  - await: { idle: true }
+  - tap: { id: automation-edit }
+  - scroll-to: { target: { id: schedule-repeat-custom } }
   - await: { visible: { id: schedule-repeat-custom } }
   - await: { idle: true }
 
@@ -55,19 +59,16 @@ steps:
   - await: { exists: { id: schedule-refresh-30 } }
   # The interval picker opens at the bottom edge, where a tap lands in the home-indicator zone;
   # scroll until the footer button is in view so the picker sits mid-screen.
-  - scroll-to: { target: { text: Re-check background access } }
+  - scroll-to: { target: { id: automation-save-bottom } }
   - tap: { id: schedule-refresh-30 }
   - await: { visible: { text: Rewrites today every 30 minutes or so } }
 
-  - echo: Back to Export, then Pro status; expect every 3 weeks and refresh every 30 minutes
-  - scroll-to: { target: { id: schedule-toggle }, direction: up }
-  - tap: { id: schedule-back }
-  # Export keeps its scroll position, so the Pro chip can be above the fold.
-  - scroll-to: { target: { id: pro-chip }, direction: up }
-  - await: { visible: { id: pro-chip } }
+  - echo: Save; the detail and the Export row show every 3 weeks
+  - tap: { id: automation-save-bottom }
+  - await: { visible: { id: automation-sentence } }
+  - await: { visible: { text: Every 3 weeks at 6:15 } }
+  - await: { visible: { text: the previous 21 days and today } }
   - await: { idle: true }
-  - await: { visible: { text: Scheduled · Every 3 weeks } }
-  - tap: { id: pro-chip }
-  - await: { visible: { text: every 3 weeks at 6:15 } }
-  - await: { idle: true }
-  - await: { visible: { text: About every 30 minutes } }
+  - tap: { id: automation-back }
+  - await: { visible: { id: automation-0 } }
+  - await: { visible: { text: every 3 weeks · .md } }

@@ -54,7 +54,7 @@ steps:
 
   - echo: Export shows the preview, with writing disabled and explained
   - tap: { id: tab-export }
-  - await: { visible: { id: schedule-row }, timeout: 15000 }
+  - await: { visible: { id: automation-new }, timeout: 15000 }
   - scroll-to: { target: { id: export-preview } }
   - await: { visible: { id: export-preview } }
   - scroll-to: { target: { id: export-demo-note } }

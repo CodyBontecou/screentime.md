@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Image, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { Image, Platform, Pressable, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
@@ -7,11 +7,9 @@ import {
   Banner,
   Button,
   Card,
-  Choice,
   Col,
   Columns,
   Label,
-  Row,
   Screen,
   Segmented,
   Title,
@@ -28,25 +26,24 @@ import {
   usePlaceSettings,
   usePrefs,
   useAutomationStates,
+  useHistory,
   useSettings,
 } from '../../ui/hooks.js';
+import { ExportOptions } from '../../ui/export-options.js';
+import { automationLine, automationTitle } from '../../ui/automations.js';
 import { SharingSwitch } from '../../ui/milestones.js';
 import { updatePrefs } from '../../../client/prefs.js';
 import { sampleMode } from '../../../client/env.js';
 import { combinedMarkdown } from '../../../core/combined.js';
 import { addDays, today } from '../../../client/data.js';
-import { updateSettings } from '../../../client/store.js';
-import { documentsLabel, pickFolder } from '../../../client/folder.js';
+import { historyAutomationId, updateSettings } from '../../../client/store.js';
 import { runExport, ProRequiredError } from '../../../client/exporter.js';
 import { syncState } from '../../../client/sync.js';
-import { endpointToken, setEndpointToken } from '../../../client/endpoint.js';
 import { markdown } from '../../../core/format.js';
-import { cadenceLabel, nextOccurrence } from '../../../core/schedule.js';
-import { defaultSchedule } from '../../../core/settings.js';
-import { validEndpoint } from '../../../core/settings.js';
+import { nextOccurrence } from '../../../core/schedule.js';
+import { maxAutomations } from '../../../core/settings.js';
 import { whenLabel } from '../../ui/time.js';
 import { wheredayIcon } from '../../ui/places.js';
-import { copy } from '../../../client/platform.js';
 
 export default function ExportScreen() {
   // On a wide iPad the preview has a column of its own, so it shows more of the note.
@@ -60,7 +57,6 @@ export default function ExportScreen() {
   const [customDays, setCustomDays] = useState(3);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(/** @type {{tone:'good'|'warn',text:string}|null} */ (null));
-  const [token, setToken] = useState(/** @type {string|null} */ (null));
   const yesterday = addDays(today(), -1);
   const preview = useDays(yesterday, 1);
   const p = usePrefs();
@@ -79,53 +75,18 @@ export default function ExportScreen() {
     (f) => settings.formats[f],
   );
   const dest = settings.destination;
-  const needsPro = (/** @type {boolean} */ cond) => cond && !ent.pro;
-  // The Schedule row shows the first automation until the Automations list replaces it.
-  const sched = settings.automations[0]?.schedule ?? defaultSchedule();
-  const next = nextOccurrence(sched, Date.now());
+  const entries = useHistory();
+  // The newest run of each automation, for its row.
+  const lastRuns = useMemo(() => {
+    /** @type {Map<string,import('../../../client/store.js').HistoryEntry>} */
+    const m = new Map();
+    for (const e of entries) {
+      const id = historyAutomationId(e);
+      if (id && e.kind !== 'refresh' && !m.has(id)) m.set(id, e);
+    }
+    return m;
+  }, [entries]);
 
-  /** @param {'md'|'json'|'csv'} f */
-  const toggleFormat = (f) => {
-    if (needsPro(f !== 'md')) return router.push('/paywall?from=export');
-    updateSettings((x) => ({ ...x, formats: { ...x.formats, [f]: !x.formats[f] } }));
-  };
-  /** @param {import('../../../core/settings.js').DestinationKind} kind */
-  const chooseDestination = async (kind) => {
-    if (needsPro(kind === 'endpoint')) return router.push('/paywall?from=export');
-    if ((kind === 'vault' || kind === 'files') && (dest.kind !== kind || !dest.folderId)) {
-      try {
-        const folder = await pickFolder();
-        updateSettings((x) => ({
-          ...x,
-          destination: {
-            ...x.destination,
-            kind,
-            folderId: folder.id,
-            folderName: folder.name,
-            subfolder: kind === 'vault' ? 'Screen Time' : '',
-          },
-        }));
-      } catch (error) {
-        if (error instanceof Error && !/cancel/i.test(error.message))
-          setResult({ tone: 'warn', text: error.message });
-      }
-      return;
-    }
-    updateSettings((x) => ({ ...x, destination: { ...x.destination, kind } }));
-    if (kind === 'endpoint' && token === null) setToken(await endpointToken());
-  };
-  const changeFolder = async () => {
-    try {
-      const folder = await pickFolder();
-      updateSettings((x) => ({
-        ...x,
-        destination: { ...x.destination, folderId: folder.id, folderName: folder.name },
-      }));
-    } catch (error) {
-      if (error instanceof Error && !/cancel/i.test(error.message))
-        setResult({ tone: 'warn', text: error.message });
-    }
-  };
   const run = async () => {
     if (demo) return;
     setBusy(true);
@@ -159,12 +120,6 @@ export default function ExportScreen() {
             platform: Platform.OS,
           })
         : '';
-  const folderLabel =
-    dest.kind === 'documents'
-      ? `${documentsLabel()}/${dest.subfolder}`
-      : dest.kind === 'endpoint'
-        ? dest.endpoint || 'Not set'
-        : `${dest.folderName || 'Choose a folder'}/${dest.subfolder}`;
   const footer = 'Files are named by date. Exporting a day again follows the file-exists rule.';
   const cta =
     !formatsOn.length && dest.kind !== 'endpoint'
@@ -189,42 +144,33 @@ export default function ExportScreen() {
 
       <Columns spans={[7, 5]}>
         <Col>
-          <Pressable
-            onPress={() => router.push(ent.pro ? '/schedule' : '/paywall?from=schedule')}
-            accessibilityRole="button"
-            testID="schedule-row"
-          >
-            <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 10,
-                  backgroundColor: color.accentSoft,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Ionicons name="time-outline" size={18} color={color.accentInk} />
-              </View>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
-                  {sched.enabled
-                    ? `Scheduled · ${sched.repeat === 'weekly' ? 'Weekly' : sched.repeat === 'daily' ? 'Daily' : cadenceLabel(sched)}`
-                    : 'Scheduled exports'}
-                </Text>
-                <Text style={s.small}>
-                  {sched.enabled
-                    ? `Next: ${whenLabel(next)}`
-                    : ent.pro
-                      ? 'Off — tap to set up'
-                      : 'A note every morning, with Pro'}
-                </Text>
-              </View>
-              {!ent.pro && <Badge tone="accent">Pro</Badge>}
-              <Ionicons name="chevron-forward" size={16} color={color.muted} />
+          <Label>Automations</Label>
+          {settings.automations.length > 0 && (
+            <Card padded={false}>
+              {settings.automations.map((a, i) => (
+                <AutomationRow
+                  key={a.id}
+                  automation={a}
+                  last={lastRuns.get(a.id) ?? null}
+                  first={i === 0}
+                  index={i}
+                />
+              ))}
             </Card>
-          </Pressable>
+          )}
+          <Button
+            kind="outline"
+            icon="add"
+            label="New automation"
+            onPress={() => router.push(ent.pro ? '/automation/new' : '/paywall?from=schedule')}
+            disabled={settings.automations.length >= maxAutomations}
+            testID="automation-new"
+          />
+          <Text style={s.small}>
+            {ent.pro
+              ? 'Each automation has its own destination, data, format and schedule, and runs on its own.'
+              : 'Automations export on a schedule, each to its own place. A Pro feature.'}
+          </Text>
 
           <Pressable
             onPress={() => router.push('/sync')}
@@ -325,33 +271,10 @@ export default function ExportScreen() {
             </Card>
           </Pressable>
 
-          {canAll && (
-            <>
-              <Label>What to export</Label>
-              {viewOnly ? (
-                <Text style={s.small} testID="export-view-only">
-                  {copy.noOwnDataExport}
-                </Text>
-              ) : (
-                <Segmented
-                  label="What to export"
-                  value={scope}
-                  onChange={(v) => updatePrefs({ exportScope: v })}
-                  options={[
-                    { value: 'phone', label: copy.thisPhone },
-                    { value: 'all', label: 'All devices' },
-                  ]}
-                />
-              )}
-              {scope === 'all' && (
-                <Text style={s.small}>
-                  One note per day with every device that syncs the folder, each listed on its own.
-                  Scheduled exports use this too.
-                </Text>
-              )}
-            </>
-          )}
-
+          <View style={{ gap: 2, marginTop: 8 }}>
+            <Text style={{ fontSize: 20, fontWeight: '700', color: color.ink }}>Export once</Text>
+            <Text style={s.small}>A one-off export by hand, outside your automations.</Text>
+          </View>
           <Label>Range</Label>
           <Segmented
             label="Date range"
@@ -387,148 +310,16 @@ export default function ExportScreen() {
             </Card>
           )}
 
-          {dest.kind !== 'endpoint' && (
-            <Card padded={false}>
-              <View style={{ paddingHorizontal: 14, paddingTop: 12 }}>
-                <Label>Formats</Label>
-              </View>
-              <Choice
-                first
-                checked={settings.formats.md}
-                onPress={() => toggleFormat('md')}
-                title="Markdown note"
-                detail=".md"
-                testID="format-md"
-              />
-              <Choice
-                checked={settings.formats.json}
-                onPress={() => toggleFormat('json')}
-                title="JSON"
-                detail=".json"
-                locked={!ent.pro}
-                testID="format-json"
-              />
-              <Choice
-                checked={settings.formats.csv}
-                onPress={() => toggleFormat('csv')}
-                title="CSV (hourly rows)"
-                detail=".csv"
-                locked={!ent.pro}
-                testID="format-csv"
-              />
-            </Card>
-          )}
-
-          <Card padded={false}>
-            <View style={{ paddingHorizontal: 14, paddingTop: 12 }}>
-              <Label>Destination</Label>
-            </View>
-            <Choice
-              first
-              mark="radio"
-              checked={dest.kind === 'vault'}
-              onPress={() => void chooseDestination('vault')}
-              title="Obsidian vault"
-              hint={dest.kind === 'vault' ? folderLabel : 'Pick your vault folder'}
-              testID="dest-vault"
-            />
-            <Choice
-              mark="radio"
-              checked={dest.kind === 'files'}
-              onPress={() => void chooseDestination('files')}
-              title={copy.folderShortTitle}
-              hint={dest.kind === 'files' ? folderLabel : copy.folderShortHint}
-              testID="dest-files"
-            />
-            <Choice
-              mark="radio"
-              checked={dest.kind === 'documents'}
-              onPress={() => void chooseDestination('documents')}
-              title={copy.onThisPhone}
-              hint={copy.documentsPath}
-              testID="dest-documents"
-            />
-            <Choice
-              mark="radio"
-              checked={dest.kind === 'endpoint'}
-              onPress={() => void chooseDestination('endpoint')}
-              title="Your own endpoint"
-              hint="POST one JSON record per day"
-              locked={!ent.pro}
-              testID="dest-endpoint"
-            />
-            {(dest.kind === 'vault' || dest.kind === 'files') && (
-              <Row
-                title="Folder"
-                hint={folderLabel}
-                right={<Button kind="quiet" label="Change" onPress={() => void changeFolder()} />}
-              />
-            )}
-            {dest.kind === 'endpoint' && (
-              <View style={{ padding: 14, gap: 8, borderTopWidth: 1, borderTopColor: color.faint }}>
-                <TextInput
-                  value={dest.endpoint}
-                  onChangeText={(t) =>
-                    updateSettings((x) => ({
-                      ...x,
-                      destination: { ...x.destination, endpoint: t.trim() },
-                    }))
-                  }
-                  placeholder="https://example.com/ingest"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="url"
-                  accessibilityLabel="Endpoint URL"
-                  style={inputStyle}
-                  testID="endpoint-url"
-                />
-                <TextInput
-                  value={token ?? ''}
-                  onChangeText={setToken}
-                  onEndEditing={() => void setEndpointToken(token ?? '')}
-                  placeholder="Bearer token (optional)"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  secureTextEntry
-                  accessibilityLabel="Bearer token"
-                  style={inputStyle}
-                />
-                {!!dest.endpoint && !validEndpoint(dest.endpoint, copy.localHttp) && (
-                  <Text style={[s.small, { color: color.warn }]}>{copy.endpointRule}</Text>
-                )}
-                <Text style={s.small}>
-                  Each day is sent as one complete JSON snapshot; resending a day should replace it.
-                  The token is kept in the {copy.secretStore}.
-                </Text>
-              </View>
-            )}
-          </Card>
-
-          <Card padded={false}>
-            <View style={{ paddingHorizontal: 14, paddingTop: 12, gap: 8, paddingBottom: 12 }}>
-              <Label>Devices</Label>
-              <Segmented
-                label="Devices"
-                value={settings.devices}
-                onChange={(v) => updateSettings((x) => ({ ...x, devices: v }))}
-                options={[
-                  { value: 'main', label: 'Main device' },
-                  { value: 'each', label: 'Each device' },
-                ]}
-              />
-              <Label>When the file exists</Label>
-              <Segmented
-                label="When the file exists"
-                value={settings.conflict}
-                onChange={(v) => updateSettings((x) => ({ ...x, conflict: v }))}
-                options={[
-                  { value: 'replace', label: 'Replace' },
-                  { value: 'keep', label: 'Keep both' },
-                  { value: 'skip', label: 'Skip' },
-                ]}
-              />
-            </View>
-          </Card>
+          <ExportOptions
+            value={{ ...settings, scope: p.exportScope }}
+            onChange={({ scope: chosen, ...patch }) => {
+              if (chosen) updatePrefs({ exportScope: chosen });
+              if (Object.keys(patch).length) updateSettings((x) => ({ ...x, ...patch }));
+            }}
+            locked={!ent.pro}
+            onPaywall={() => router.push('/paywall?from=export')}
+            onError={(text) => setResult({ tone: 'warn', text })}
+          />
         </Col>
         <Col>
           {!!previewNote && dest.kind !== 'endpoint' && (
@@ -576,17 +367,6 @@ export default function ExportScreen() {
   );
 }
 
-const inputStyle = {
-  height: 44,
-  borderRadius: 10,
-  borderWidth: 1,
-  borderColor: color.line,
-  paddingHorizontal: 12,
-  fontSize: 15,
-  color: color.ink,
-  backgroundColor: color.ground,
-};
-
 /** @param {{icon:string,label:string,onPress:()=>void}} props */
 function Stepper({ icon, label, onPress }) {
   return (
@@ -605,6 +385,51 @@ function Stepper({ icon, label, onPress }) {
       }}
     >
       <Ionicons name={/** @type {any} */ (icon)} size={18} color={color.ink} />
+    </Pressable>
+  );
+}
+
+/** One automation on the Export tab: name, schedule line, its last run; opens its detail.
+ * @param {{automation:import('../../../core/settings.js').Automation,last:import('../../../client/store.js').HistoryEntry|null,first:boolean,index:number}} props */
+function AutomationRow({ automation: a, last, first, index }) {
+  const lastLine = !a.schedule.enabled
+    ? 'Paused'
+    : last
+      ? last.status === 'failed'
+        ? `Last run failed: ${last.message}`
+        : `Last run ${whenLabel(last.at)}`
+      : `Next run ${whenLabel(nextOccurrence(a.schedule, Date.now()))}`;
+  return (
+    <Pressable
+      onPress={() => router.push(`/automation/${a.id}`)}
+      accessibilityRole="button"
+      testID={`automation-${index}`}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+        borderTopWidth: first ? 0 : 1,
+        borderTopColor: color.faint,
+      }}
+    >
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
+          {automationTitle(a)}
+        </Text>
+        <Text style={s.small}>{automationLine(a)}</Text>
+        <Text
+          style={[
+            s.small,
+            last?.status === 'failed' && a.schedule.enabled ? { color: color.warn } : null,
+          ]}
+          numberOfLines={1}
+        >
+          {lastLine}
+        </Text>
+      </View>
+      <Ionicons name="chevron-forward" size={16} color={color.muted} />
     </Pressable>
   );
 }

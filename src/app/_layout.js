@@ -74,7 +74,9 @@ export default function RootLayout() {
       >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
-        <Stack.Screen name="schedule" />
+        <Stack.Screen name="automation/new" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="automation/edit" />
+        <Stack.Screen name="automation/[id]" />
         <Stack.Screen name="pro" />
         <Stack.Screen name="sync" />
         <Stack.Screen name="name-app" options={{ presentation: 'modal' }} />

@@ -1,9 +1,9 @@
 # Pro path after the onboarding trial: the trial already turned the daily schedule on, so this
-# moves its time, then exports 7 days as Markdown + JSON + CSV and checks History.
+# moves its time in the automation editor, then exports by hand (Export once) 7 days as Markdown + JSON + CSV and checks History.
 # Prerequisites: iOS simulator; Debug build on Metro started with EXPO_PUBLIC_SAMPLE_DATA=1;
 #   onboarding-first-note has just passed (Pro status screen, simulated trial, schedule on at
 #   6:00 AM daily).
-# Side effects (sample database only): schedule moved to 6:15 AM daily; JSON and CSV turned on;
+# Side effects (sample database only): the first automation moved to 6:15 AM daily; JSON and CSV turned on;
 #   21 files written to Documents/Sample exports/Screen Time/; one History entry.
 # Coordinate exceptions: none. The recorder could not resolve most taps from its pre-tap tree;
 #   each was converted to the id or label `describe` showed at the tapped point.
@@ -15,27 +15,33 @@ executionPrerequisite: >-
   passed, so the Pro status screen shows 'Free trial active' and the daily schedule is on at
   6:00 AM.
 steps:
-  - echo: 'On Pro status: the trial turned the daily schedule on. Open it'
-  - await: { visible: { text: 'Scheduled exports, On' } }
-  - tap: { text: 'Scheduled exports, On' }
+  - echo: 'On Pro status: the trial turned the first automation on. Open Automations'
+  - await: { visible: { text: 'Automations, 1 on' } }
+  - tap: { text: 'Automations, 1 on' }
+  - await: { visible: { id: automation-0 } }
+  - await: { idle: true }
+  - tap: { id: automation-0 }
+  - await: { visible: { id: automation-sentence } }
+  - await: { visible: { text: Every day at 6:00 } }
+  - tap: { id: automation-edit }
   - await: { visible: { id: schedule-later } }
   - await: { idle: true }
-  - await: { visible: { text: Every day at 6:00 } }
 
-  - echo: Move the time 15 minutes later
+  - echo: Move the time 15 minutes later and save
   - tap: { id: schedule-later }
   - await: { visible: { text: Every day at 6:15 } }
-
-  - echo: Back to Pro status, which shows the new time
-  - tap: { text: Back }
-  - await: { visible: { text: every day at 6:15 } }
+  - tap: { id: automation-save }
+  - await: { visible: { id: automation-sentence } }
+  - await: { visible: { text: Every day at 6:15 } }
   - await: { idle: true }
 
-  - echo: Back to Export. Choose the last 7 days with JSON and CSV
-  - tap: { text: Back }
-  - await: { visible: { id: schedule-row } }
+  - echo: Back to Export. Under Export once, choose the last 7 days with JSON and CSV
+  - tap: { id: automation-back }
+  - await: { visible: { id: automation-0 } }
   - await: { idle: true }
+  - scroll-to: { target: { id: segment-week } }
   - tap: { id: segment-week }
+  - scroll-to: { target: { id: format-csv } }
   - tap: { id: format-json }
   - tap: { id: format-csv }
   # Raw wait kept: the checked state is in the accessibility value, which the runner's tree omits.
