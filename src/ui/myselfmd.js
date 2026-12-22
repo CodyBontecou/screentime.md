@@ -205,7 +205,9 @@ export function MyselfDestination({ profile, account, historyFrom, offerHistory,
             first
             title={`Also send history from ${shortDate(from)}`}
             hint={
-              historyFrom ? 'Sent once, with the next run.' : 'Screen Time keeps about four weeks.'
+              historyFrom
+                ? 'Sent once, in the background, after you save.'
+                : 'Screen Time keeps about four weeks.'
             }
             right={
               <Toggle

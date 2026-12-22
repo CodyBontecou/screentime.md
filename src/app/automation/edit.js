@@ -26,7 +26,7 @@ import {
   settings,
   updateAutomation,
 } from '../../../client/store.js';
-import { setAutomationEnabled, syncBackgroundTask } from '../../../client/background.js';
+import { runDue, setAutomationEnabled, syncBackgroundTask } from '../../../client/background.js';
 import { allowNotifications } from '../../../client/notify.js';
 import { prefs } from '../../../client/prefs.js';
 import { startedState } from '../../../core/automations.js';
@@ -117,6 +117,9 @@ export default function EditAutomationScreen() {
         );
         setError(await syncBackgroundTask());
       }
+      // "Also send history" starts now, in the background (runDue sends it before anything due).
+      if (draft.destination.kind === 'myselfmd' && draft.destination.historyFrom)
+        void runDue().catch(() => {});
       if (isNew) router.replace(`/automation/${savedId}`);
       else router.back();
       // Turning Notify on failure on asks right away; a new automation has it on from the start,

@@ -54,7 +54,8 @@ sent while it isn't connected. Unlike Cloud it isn't end-to-end encrypted: mysel
   refreshes it (up to every hour), so myself.md has today's numbers too; the complete day replaces
   it after midnight.
 - "Also send history from [date]" sends the days from that date through yesterday once (at most
-  90), with `Myselfmd-Upload: backfill`, then clears the setting.
+  90), with `Myselfmd-Upload: backfill`, then clears the setting. It starts right after Save
+  (and is retried at most hourly at later runs while it fails).
 
 ## Failures
 
