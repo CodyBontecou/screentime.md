@@ -1,7 +1,8 @@
 import { categories } from '../shared/core/categories.js';
 import { dateKey } from '../shared/core/days.js';
 import { maxEvery, maxLookbackDays, refreshOptions } from '../shared/core/schedule.js';
-import { validAutomationId } from '../shared/core/settings.js';
+import { startedState } from '../shared/core/automations.js';
+import { maxAutomations, validAutomationId } from '../shared/core/settings.js';
 import { automationFromExport } from './automations.js';
 import { weekOf, weeklyDue } from './nudges.js';
 
@@ -31,6 +32,23 @@ const oneOf = (v, options) => {
   if (typeof v !== 'string' || !options.includes(v)) throw new Error('Invalid choice.');
   return v;
 };
+
+/** An automation id from the window, or null for Export once.
+ * @param {unknown} v @returns {string|null} */
+const automationId = (v) => {
+  if (v === undefined || v === null) return null;
+  if (!validAutomationId(v)) throw new Error('Unknown automation.');
+  return /** @type {string} */ (v);
+};
+
+/** What an export setting changes: an automation's own settings, or Export once's.
+ * @param {DesktopSettings} s @param {string|null} id */
+export function exportTarget(s, id) {
+  if (!id) return s.export;
+  const a = s.export.automations.find((x) => x.id === id);
+  if (!a) throw new Error('This automation was removed.');
+  return a;
+}
 
 /** Turn a settings action from the window into a validated change. The window never writes
  * settings directly; anything not listed here is rejected.
@@ -103,7 +121,8 @@ export function settingsChange(input) {
     }
     case 'exportLayout': {
       const layout = /** @type {'combined'|'split'} */ (oneOf(a.layout, ['combined', 'split']));
-      return (s) => void (s.export.layout = layout);
+      const id = automationId(a.id);
+      return (s) => void (exportTarget(s, id).layout = layout);
     }
     case 'exportDevices': {
       const devices =
@@ -114,22 +133,52 @@ export function settingsChange(input) {
             : (() => {
                 throw new Error('Invalid devices.');
               })();
-      return (s) => void (s.export.devices = devices);
+      const id = automationId(a.id);
+      return (s) => void (exportTarget(s, id).devices = devices);
     }
     case 'exportFormat': {
       const format = /** @type {'md'|'json'|'csv'} */ (oneOf(a.format, ['md', 'json', 'csv']));
       const on = bool(a.on);
-      return (s) => void (s.export.formats[format] = on);
+      const id = automationId(a.id);
+      return (s) => void (exportTarget(s, id).formats[format] = on);
     }
     case 'exportConflict': {
       const mode = /** @type {'replace'|'keep'|'skip'} */ (
         oneOf(a.mode, ['replace', 'keep', 'skip'])
       );
-      return (s) => void (s.export.conflict = mode);
+      const id = automationId(a.id);
+      return (s) => void (exportTarget(s, id).conflict = mode);
     }
     case 'exportSubfolder': {
       const name = text(a.name, 80);
-      return (s) => void (s.export.subfolder = name);
+      const id = automationId(a.id);
+      return (s) => void (exportTarget(s, id).subfolder = name);
+    }
+    case 'automationNew': {
+      // From Export once's settings, on, starting now: it never backfills days before it.
+      return (s) => {
+        if (s.export.automations.length >= maxAutomations)
+          throw new Error(`You can have up to ${maxAutomations} automations.`);
+        const next = automationFromExport(s.export);
+        next.schedule.enabled = true;
+        next.state = startedState(Date.now());
+        s.export.automations.push(next);
+      };
+    }
+    case 'automationName': {
+      const id = automationId(a.id);
+      if (!id || typeof a.name !== 'string' || a.name.length > 60) throw new Error('Invalid name.');
+      const name = a.name.trim();
+      return (s) => {
+        const target = exportTarget(s, id);
+        if ('schedule' in target) target.name = name;
+      };
+    }
+    case 'automationRemove': {
+      const id = automationId(a.id);
+      if (!id) throw new Error('Unknown automation.');
+      // Its files and history stay; only the automation goes.
+      return (s) => void (s.export.automations = s.export.automations.filter((x) => x.id !== id));
     }
     case 'runsHere': {
       const on = bool(a.on);

@@ -1,14 +1,15 @@
 // Fresh desktop profile with no automations: the fictional sample sync folder
 // (desktop/scripts/sample-folder.js) and an export folder inside the profile, with Markdown and
-// JSON chosen for Export once. Turning "Export automatically" on must make automation 1 from
-// these settings.
+// JSON chosen for Export once. A new automation must start from these settings. PROFILE picks
+// another profile folder (desktop-schedule-custom).
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const profile = '/tmp/screentime-md-e2e/desktop-automation-toggle';
+const profile = process.env.PROFILE ?? '/tmp/screentime-md-e2e/desktop-automations';
 const desktop = join(process.cwd(), 'desktop');
 execFileSync('node', ['scripts/prepare.js'], { cwd: desktop, stdio: 'inherit' });
+rmSync(join(profile, 'out'), { recursive: true, force: true });
 execFileSync('node', ['scripts/sample-folder.js', profile], { cwd: desktop, stdio: 'inherit' });
 const file = join(profile, 'data', 'settings.json');
 const settings = JSON.parse(readFileSync(file, 'utf8'));

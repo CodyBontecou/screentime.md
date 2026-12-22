@@ -24,8 +24,14 @@ import { formatMinutes } from '../shared/core/summary.js';
 import { categories } from '../shared/core/categories.js';
 import { goalStatus, parseGoals } from '../shared/core/insights.js';
 import { deviceId } from '../shared/core/sync.js';
-import { windowLabel } from '../shared/core/schedule.js';
-import { settingsChange } from './actions.js';
+import {
+  cadenceLabel,
+  failedDays,
+  nextOccurrence,
+  occurrenceDays,
+  windowLabel,
+} from '../shared/core/schedule.js';
+import { exportTarget, settingsChange } from './actions.js';
 import { Bridge, bridgePort } from './bridge.js';
 import { Cloud } from './cloud.js';
 import { DeviceFiles, withFolder } from './devices.js';
@@ -510,6 +516,18 @@ function stateView() {
       window: windowLabel(first.schedule),
       blockedManual: exporter.blocked(false),
       blockedScheduled: exporter.blocked(true, s.export.automations[0]),
+      // Each automation with what the window shows about it; history entries carry its id.
+      automations: s.export.automations.map((a) => {
+        const at = nextOccurrence(a.schedule, Date.now());
+        return {
+          ...a,
+          cadence: cadenceLabel(a.schedule),
+          window: windowLabel(a.schedule),
+          next: at === null ? null : new Date(at).toISOString(),
+          failed: Object.keys(a.state.failed).length,
+          blocked: exporter.blocked(true, a),
+        };
+      }),
     },
     browsers: s.browsers.map(({ tokenHash: _t, ...b }) => b),
     entitlement: s.entitlement,
@@ -872,10 +890,41 @@ function registerIpc() {
     if (folder) await useSyncFolder(folder);
     return stateView();
   });
-  handle('st:chooseExportFolder', async () => {
-    const folder = await pickFolder('Choose where notes go', settings().export.folder);
-    if (folder) await store.update((s) => void (s.export.folder = folder));
+  /** Export once's folder, or an automation's. */
+  handle('st:chooseExportFolder', async (/** @type {unknown} */ id) => {
+    const key = id === undefined || id === null ? null : String(id);
+    const folder = await pickFolder('Choose where notes go', exportTarget(settings(), key).folder);
+    if (folder) await store.update((s) => void (exportTarget(s, key).folder = folder));
     return stateView();
+  });
+  /** Run an automation now with its own settings: the days its next run would write. */
+  handle('st:runAutomation', async (/** @type {unknown} */ id) => {
+    const a = settings().export.automations.find((x) => x.id === id);
+    if (!a) throw new Error('This automation was removed.');
+    const today = dateKey(new Date());
+    const runs = await exporter.run(
+      occurrenceDays(a.schedule, Date.now()).map((date) => ({
+        date,
+        partial: date >= today,
+        reason: 'manual',
+      })),
+      true,
+      a,
+    );
+    notifyWindow();
+    return runs;
+  });
+  /** Retry an automation's failed days now. */
+  handle('st:retryAutomation', async (/** @type {unknown} */ id) => {
+    const a = settings().export.automations.find((x) => x.id === id);
+    if (!a) throw new Error('This automation was removed.');
+    const runs = await exporter.run(
+      failedDays(a.state).map((date) => ({ date, partial: false, reason: 'retry' })),
+      true,
+      a,
+    );
+    notifyWindow();
+    return runs;
   });
   handle('st:pair', () => bridge.startPairing());
   handle(
@@ -918,8 +967,8 @@ function registerIpc() {
   handle('st:restore', () => purchases.restore());
   handle('st:loadProducts', () => purchases.loadProducts());
   handle('st:openData', () => shell.openPath(dataDir));
-  handle('st:openExportFolder', async () => {
-    const f = settings().export.folder;
+  handle('st:openExportFolder', async (/** @type {unknown} */ id) => {
+    const f = exportTarget(settings(), id === undefined || id === null ? null : String(id)).folder;
     if (f) await shell.openPath(f.path);
   });
   handle('st:deleteData', async () => {

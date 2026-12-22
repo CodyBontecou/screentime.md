@@ -9,7 +9,7 @@ const syncEl = /** @type {HTMLElement} */ (document.getElementById('sync-status'
 /** First-run setup (steps 1–5) and the unlock screen (step 6). `kind`: how this Mac joins the
  * iPhone; `writer`: which device writes the daily note.
  * @typedef {{active:boolean,step:number,kind:'folder'|'cloud'|'solo'|null,writer:'phone'|'mac'|null,restoring:boolean,pairStarted:boolean}} Setup */
-/** @type {{date:string,metric:'focused'|'running',span:number,filter:string,period:Json,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],archived:Json[],deviceEdit:string|null,deviceConfirm:{id:string,type:'deleteFiles'|'delete'}|null,pairing:{code:string,expiresAt:number}|null,cloudLink:{code:string,expiresAt:number}|null,cloudRecovery:string|null,cloudConfirm:''|'leave'|'destroy'|'rotate',syncPick:''|'cloud',open:Set<string>,recent:Json[],preview:Json[]|null,renaming:string|null,setup:Setup}} */
+/** @type {{date:string,metric:'focused'|'running',span:number,filter:string,period:Json,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],archived:Json[],deviceEdit:string|null,deviceConfirm:{id:string,type:'deleteFiles'|'delete'}|null,pairing:{code:string,expiresAt:number}|null,cloudLink:{code:string,expiresAt:number}|null,cloudRecovery:string|null,cloudConfirm:''|'leave'|'destroy'|'rotate',syncPick:''|'cloud',open:Set<string>,recent:Json[],preview:Json[]|null,renaming:string|null,auto:{id:string,confirm:boolean}|null,setup:Setup}} */
 const ui = {
   date: today(),
   span: 1,
@@ -34,6 +34,8 @@ const ui = {
   recent: [],
   preview: null,
   renaming: null,
+  /** The automation open on its own page (Sync & export › an automation). */
+  auto: null,
   setup: {
     active: false,
     step: 1,
@@ -721,7 +723,10 @@ function deviceNode(d) {
 function flowDiagram() {
   const s = ui.state;
   const ex = s.export;
-  const sch = ex.schedule;
+  /** @type {Json[]} */
+  const on = ex.automations.filter((/** @type {Json} */ a) => a.schedule.enabled);
+  const lead = on[0];
+  const folder = lead?.folder ?? ex.folder;
   const method = syncMethod(s);
   const hub = hubState(s);
   const devices = [
@@ -748,17 +753,21 @@ function flowDiagram() {
       : method === 'none'
         ? `${nodeIcon('off')}<span class="node-text"><strong>Not syncing</strong><span class="small muted">Only this Mac is counted</span></span>`
         : `${nodeIcon('folder')}<span class="node-text"><strong title="${esc(s.sync.folder.path)}">${method === 'icloud' ? 'iCloud Drive' : 'Sync folder'}</strong><span class="small muted mono" title="${esc(s.sync.folder.path)}">${esc(baseName(s.sync.folder.path))}</span>${s.sync.downloading ? `<span class="node-sub">${s.sync.downloading} downloading</span>` : hub === 'warn' ? `<span class="node-sub warn-text">${esc(s.sync.health.message)}</span>` : ''}</span>`;
-  const writes = ex.runsHere && ex.folder;
+  const writes = ex.runsHere && folder;
+  // The note's folder: the first automation that is on, else Export once's.
+  const shown = lead ?? ex;
   const notesNode = !ex.runsHere
     ? `${nodeIcon('note')}<span class="node-text"><strong>Another device</strong><span class="small muted">writes the daily note</span></span>`
-    : !ex.folder
+    : !folder
       ? `${nodeIcon('note')}<span class="node-text"><strong>No notes folder</strong><span class="small muted">Choose one below</span></span>`
-      : `${nodeIcon('note')}<span class="node-text"><strong title="${esc(ex.folder.path)}">${esc(baseName(ex.folder.path))}${ex.subfolder ? `<span class="muted">/${esc(ex.subfolder)}</span>` : ''}</strong><span class="small muted">${
-          sch.enabled
-            ? `${sch.repeat === 'weekly' ? `${weekdays[sch.weekday]}s` : 'Daily'} at ${clock(sch.minuteOfDay)}`
-            : 'Only when you export'
+      : `${nodeIcon('note')}<span class="node-text"><strong title="${esc(folder.path)}">${esc(baseName(folder.path))}${shown.subfolder ? `<span class="muted">/${esc(shown.subfolder)}</span>` : ''}</strong><span class="small muted">${
+          on.length > 1
+            ? `${on.length} automations`
+            : lead
+              ? `${cadenceWord(lead)} at ${clock(lead.schedule.minuteOfDay)}`
+              : 'Only when you export'
         }</span><span class="node-sub">${['md', 'json', 'csv']
-          .filter((f) => ex.formats[f])
+          .filter((f) => shown.formats[f])
           .map((f) => `<span class="fmt">${f === 'md' ? 'Markdown' : f.toUpperCase()}</span>`)
           .join('')}</span></span>`;
   return `<section class="card flow-card" data-testid="flow">
@@ -768,7 +777,7 @@ function flowDiagram() {
       <svg class="wire ${flowing}" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${fanIn}</svg>
       <div class="flow-col"><div class="node hub-node tone-${hub}" data-testid="flow-hub" data-method="${method}">${hubNode}<span class="node-dot"></span></div></div>
       <svg class="wire ${writes ? 'flowing' : 'idle'}" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="wire-path ${writes ? '' : 'ghost'}" d="M0,50 L100,50"/></svg>
-      <div class="flow-col"><div class="node notes-node tone-${writes ? (sch.enabled ? 'ok' : 'idle') : 'off'}" data-testid="flow-notes">${notesNode}<span class="node-dot"></span></div></div>
+      <div class="flow-col"><div class="node notes-node tone-${writes ? (lead ? 'ok' : 'idle') : 'off'}" data-testid="flow-notes">${notesNode}<span class="node-dot"></span></div></div>
     </div>
   </section>`;
 }
@@ -944,37 +953,53 @@ function exportStrip(history) {
     )}</div><div class="strip-axis small muted"><span>${esc(shortDay(days[0] ?? today()))}</span><span>Yesterday</span></div>`;
 }
 
-function exportCard() {
-  const s = ui.state;
-  const ex = s.export;
-  const sch = ex.schedule;
+/** "Daily", "Weekly", "Every 2 weeks". @param {Json} a an automation from the state */
+const cadenceWord = (a) =>
+  a.schedule.repeat === 'daily' ? 'Daily' : a.schedule.repeat === 'weekly' ? 'Weekly' : a.cadence;
+/** "Notes" for a folder named Notes, or "no folder". @param {Json} a */
+const folderShort = (a) => (a.folder ? baseName(a.folder.path) : 'no folder');
+/** ".md, .json". @param {Json} job */
+const formatsLabel = (job) =>
+  ['md', 'json', 'csv']
+    .filter((f) => job.formats[f])
+    .map((f) => `.${f}`)
+    .join(', ') || 'no format';
+/** Its name, or "Daily to Notes". @param {Json} a */
+const automationTitle = (a) => a.name || `${cadenceWord(a)} to ${folderShort(a)}`;
+/** "09:00 daily · .md · Notes". @param {Json} a */
+const automationLine = (a) =>
+  `${clock(a.schedule.minuteOfDay)} ${cadenceWord(a).toLowerCase()} · ${formatsLabel(a)} · ${folderShort(a)}`;
+/** "Every day at 09:00, writes yesterday from all devices to Notes as .md." @param {Json} a */
+function automationSentence(a) {
+  const s = a.schedule;
+  const when =
+    s.repeat === 'weekly'
+      ? `Every ${weekdays[s.weekday]} at ${clock(s.minuteOfDay)}`
+      : s.repeat === 'daily'
+        ? `Every day at ${clock(s.minuteOfDay)}`
+        : `${a.cadence} at ${clock(s.minuteOfDay)}`;
+  const from =
+    a.devices === null
+      ? 'all devices'
+      : `${a.devices.length} device${a.devices.length === 1 ? '' : 's'}`;
+  return `${when}, writes ${a.window.toLowerCase()} from ${from} to ${a.folder ? baseName(a.folder.path) : 'a folder you choose'} as ${formatsLabel(a)}.`;
+}
+/** "Mon 9:00 AM". @param {string} iso */
+const runTime = (iso) =>
+  new Date(iso).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+/** The automation open on its own page, or null. */
+const openAutomation = () =>
+  ui.auto
+    ? (ui.state?.export.automations.find((/** @type {Json} */ a) => a.id === ui.auto?.id) ?? null)
+    : null;
+
+/** Data, formats, folder and file rule: Export once's (`id` null) or an automation's.
+ * @param {Json} job @param {string|null} id */
+function exportOptions(job, id) {
   const knownDevices = ui.devices.map((/** @type {Json} */ d) => d.info);
-  const included = (/** @type {string} */ id) => ex.devices === null || ex.devices.includes(id);
-  const blocked = ex.blockedManual.length
-    ? `<div class="warn small">Needs Pro: ${esc(ex.blockedManual.join(', '))}.</div>`
-    : '';
-  const blockedSchedule =
-    sch.enabled && ex.blockedScheduled.length
-      ? '<div class="warn small">Scheduled exports need Pro.</div>'
-      : '';
-  const ok = ex.history.filter((/** @type {Json} */ r) => r.ok).length;
-  const last = ex.history[0];
-  return `<section class="card control-card" data-testid="export-card">
-    <div class="card-head"><h2>Daily notes</h2><button class="btn primary" data-act="export-now" data-testid="export-now" ${ex.folder ? '' : 'disabled'}>Export yesterday</button></div>
-    ${blocked}${blockedSchedule}
-    <div class="export-status">
-      <div><span class="small muted">Last export</span><strong>${last ? `${esc(shortDay(last.date))} · ${last.ok ? 'written' : 'failed'}` : 'None yet'}</strong></div>
-      <div><span class="small muted">Next</span><strong>${sch.enabled && ex.runsHere && ex.next ? esc(new Date(ex.next).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })) : '—'}</strong></div>
-      <div><span class="small muted">Written</span><strong class="num">${ok}</strong></div>
-    </div>
-    ${exportStrip(ex.history)}
-    <div class="field-row"><span class="label"><span>Export automatically</span><span class="small muted">${sch.repeat === 'weekly' ? 'The previous 7 days' : 'Yesterday, a complete day'}</span></span>${sw('Export automatically', sch.enabled, 'sched-toggle', 'data-key="enabled" data-testid="export-auto"')}</div>
-    <div class="field-row"><span class="label"><span>When</span></span><span class="inline"><span class="seg"><button role="radio" aria-checked="${sch.repeat === 'daily'}" data-act="sched" data-key="repeat" data-value="daily">Daily</button><button role="radio" aria-checked="${sch.repeat === 'weekly'}" data-act="sched" data-key="repeat" data-value="weekly">Weekly</button></span>${
-      sch.repeat === 'weekly'
-        ? `<select data-change="weekday" aria-label="Weekday">${weekdays.map((w, i) => `<option value="${i}" ${i === sch.weekday ? 'selected' : ''}>${w}</option>`).join('')}</select>`
-        : ''
-    }<input type="time" value="${clock(sch.minuteOfDay)}" data-change="time" aria-label="Time" /></span></div>
-    <div class="field-row"><span class="label"><span>Notes folder</span><span class="mono small muted" title="${esc(ex.folder?.path ?? '')}">${ex.folder ? esc(ex.folder.path) : 'Not chosen'}</span></span><span class="inline">${ex.folder ? '<button class="btn" data-act="open-export">Open</button>' : ''}<button class="btn ${ex.folder ? '' : 'primary'}" data-act="export-folder" data-testid="export-folder">${ex.folder ? 'Change' : 'Choose folder'}</button></span></div>
+  const included = (/** @type {string} */ dev) => job.devices === null || job.devices.includes(dev);
+  const more = id ? `auto-more` : 'export-more';
+  return `<div class="field-row"><span class="label"><span>Notes folder</span><span class="mono small muted" title="${esc(job.folder?.path ?? '')}" data-testid="${id ? 'automation-folder' : 'export-folder-path'}">${job.folder ? esc(job.folder.path) : 'Not chosen'}</span></span><span class="inline">${job.folder ? '<button class="btn" data-act="open-export">Open</button>' : ''}<button class="btn ${job.folder ? '' : 'primary'}" data-act="export-folder" data-testid="${id ? 'automation-choose-folder' : 'export-folder'}">${job.folder ? 'Change' : 'Choose folder'}</button></span></div>
     <div class="field-row"><span class="label"><span>Formats</span></span><span class="chips">${[
       'md',
       'json',
@@ -982,14 +1007,14 @@ function exportCard() {
     ]
       .map(
         (f) =>
-          `<button class="pill" aria-pressed="${ex.formats[f]}" data-act="format" data-format="${f}">${f === 'md' ? 'Markdown' : f.toUpperCase()}</button>`,
+          `<button class="pill" aria-pressed="${job.formats[f]}" data-act="format" data-format="${f}" data-testid="${id ? 'automation-' : ''}format-${f}">${f === 'md' ? 'Markdown' : f.toUpperCase()}</button>`,
       )
       .join('')}</span></div>
     ${disclosure(
-      'export-more',
+      more,
       '<span>More options</span><span class="small muted">Layout, devices, files</span>',
-      `<div class="field-row"><span class="label"><span>Runs on this Mac</span><span class="small muted">Turn off if another device writes the notes.</span></span>${sw('Runs on this Mac', ex.runsHere, 'runs-here')}</div>
-       <div class="field-row"><span class="label"><span>One note for</span></span><span class="seg" role="radiogroup" aria-label="Note layout"><button role="radio" aria-checked="${ex.layout === 'combined'}" data-act="layout" data-layout="combined" title="A section per device, plus a combined line that says it adds devices.">All devices</button><button role="radio" aria-checked="${ex.layout === 'split'}" data-act="layout" data-layout="split" title="One folder per device.">Each device</button></span></div>
+      `${id ? '' : `<div class="field-row"><span class="label"><span>Runs on this Mac</span><span class="small muted">Turn off if another device writes the notes. Applies to every automation.</span></span>${sw('Runs on this Mac', ui.state.export.runsHere, 'runs-here')}</div>`}
+       <div class="field-row"><span class="label"><span>One note for</span></span><span class="seg" role="radiogroup" aria-label="Note layout"><button role="radio" aria-checked="${job.layout === 'combined'}" data-act="layout" data-layout="combined" title="A section per device, plus a combined line that says it adds devices.">All devices</button><button role="radio" aria-checked="${job.layout === 'split'}" data-act="layout" data-layout="split" title="One folder per device.">Each device</button></span></div>
        <div class="field-row stack"><span class="label"><span>Devices included</span></span><span class="chips">${
          knownDevices
            .map(
@@ -998,7 +1023,7 @@ function exportCard() {
            )
            .join('') || '<span class="small muted">Devices appear here once they sync.</span>'
        }</span></div>
-       <div class="field-row"><span class="label"><span>Subfolder</span></span><input type="text" value="${esc(ex.subfolder)}" data-change="subfolder" aria-label="Subfolder" maxlength="80" /></div>
+       <div class="field-row"><span class="label"><span>Subfolder</span></span><input type="text" value="${esc(job.subfolder)}" data-change="subfolder" aria-label="Subfolder" maxlength="80" /></div>
        <div class="field-row"><span class="label"><span>When the file exists</span></span><span class="seg">${[
          ['replace', 'Replace'],
          ['keep', 'Keep both'],
@@ -1006,13 +1031,158 @@ function exportCard() {
        ]
          .map(
            ([k, l]) =>
-             `<button role="radio" aria-checked="${ex.conflict === k}" data-act="conflict" data-mode="${k}">${l}</button>`,
+             `<button role="radio" aria-checked="${job.conflict === k}" data-act="conflict" data-mode="${k}">${l}</button>`,
          )
-         .join('')}</span></div>
-       <div class="field-row"><span class="label"><span>Refresh today's note</span><span class="small muted">Rewrites today every 2 hours.</span></span>${sw("Refresh today's note", sch.refreshToday, 'sched-toggle', 'data-key="refreshToday"')}</div>
-       <div class="field-row"><span class="label"><span>Retry failed days</span></span>${sw('Retry failed days', sch.retryFailed, 'sched-toggle', 'data-key="retryFailed"')}</div>
-       <div class="field-row"><span class="label"><span>Notify on failure</span></span>${sw('Notify on failure', sch.notifyOnFailure, 'sched-toggle', 'data-key="notifyOnFailure"')}</div>`,
-    )}
+         .join('')}</span></div>`,
+    )}`;
+}
+
+/** An automation's schedule, as in Health.md: repeat (daily, weekly, custom every N days, weeks
+ * or months from a start day), time, days per run, include today, refresh today, retry, notify.
+ * @param {Json} a */
+function scheduleOptions(a) {
+  const sch = a.schedule;
+  return `<div class="field-row"><span class="label"><span>Repeat</span></span><span class="seg" role="radiogroup" aria-label="Repeat">${[
+    ['daily', 'Daily'],
+    ['weekly', 'Weekly'],
+    ['custom', 'Custom'],
+  ]
+    .map(
+      ([k, l]) =>
+        `<button role="radio" aria-checked="${sch.repeat === k}" data-act="sched" data-key="repeat" data-value="${k}" data-testid="sched-repeat-${k}">${l}</button>`,
+    )
+    .join('')}</span></div>
+    ${
+      sch.repeat === 'custom'
+        ? `<div class="field-row"><span class="label"><span>Every</span></span><span class="inline"><input type="number" min="1" max="365" value="${sch.every}" data-change="sched-num" data-key="every" aria-label="Every" data-testid="sched-every" style="width:64px" /><select data-change="sched-text" data-key="unit" aria-label="Unit" data-testid="sched-unit">${[
+            ['day', 'days'],
+            ['week', 'weeks'],
+            ['month', 'months'],
+          ]
+            .map(
+              ([k, l]) => `<option value="${k}" ${sch.unit === k ? 'selected' : ''}>${l}</option>`,
+            )
+            .join('')}</select></span></div>
+    <div class="field-row"><span class="label"><span>Starting</span></span><input type="date" value="${esc(sch.anchor ?? '')}" data-change="sched-text" data-key="anchor" aria-label="Starting" data-testid="sched-anchor" /></div>`
+        : ''
+    }
+    <div class="field-row"><span class="label"><span>${sch.repeat === 'weekly' ? 'Day and time' : 'Time'}</span></span><span class="inline">${
+      sch.repeat === 'weekly'
+        ? `<select data-change="weekday" aria-label="Weekday" data-testid="sched-weekday">${weekdays.map((w, i) => `<option value="${i}" ${i === sch.weekday ? 'selected' : ''}>${w}</option>`).join('')}</select>`
+        : ''
+    }<input type="time" value="${clock(sch.minuteOfDay)}" data-change="time" aria-label="Time" data-testid="sched-time" /></span></div>
+    <div class="field-row"><span class="label"><span>Days per run</span><span class="small muted" data-testid="sched-window">${esc(a.window)}.</span></span><select data-change="sched-num" data-key="lookbackDays" aria-label="Days per run" data-testid="sched-lookback"><option value="" ${sch.lookbackDays === null ? 'selected' : ''}>Match the schedule</option>${Array.from(
+      { length: 31 },
+      (_, i) =>
+        `<option value="${i + 1}" ${sch.lookbackDays === i + 1 ? 'selected' : ''}>${i + 1} day${i ? 's' : ''}</option>`,
+    ).join('')}</select></div>
+    <div class="field-row"><span class="label"><span>Include today</span><span class="small muted">Also writes today so far; the next run rewrites it once the day is complete.</span></span>${sw('Include today', sch.includeToday, 'sched-toggle', 'data-key="includeToday" data-testid="sched-include-today"')}</div>
+    <div class="field-row"><span class="label"><span>Refresh today's note</span><span class="small muted">Rewrites today during the day.</span></span><span class="inline">${
+      sch.refreshToday
+        ? `<select data-change="sched-num" data-key="refreshMinutes" aria-label="Refresh interval" data-testid="sched-refresh-minutes">${[
+            30, 60, 120, 180, 360, 720,
+          ]
+            .map(
+              (m) =>
+                `<option value="${m}" ${sch.refreshMinutes === m ? 'selected' : ''}>${m < 60 ? `Every ${m} min` : m === 60 ? 'Every hour' : `Every ${m / 60} hours`}</option>`,
+            )
+            .join('')}</select>`
+        : ''
+    }${sw("Refresh today's note", sch.refreshToday, 'sched-toggle', 'data-key="refreshToday" data-testid="sched-refresh-today"')}</span></div>
+    <div class="field-row"><span class="label"><span>Retry failed days</span></span>${sw('Retry failed days', sch.retryFailed, 'sched-toggle', 'data-key="retryFailed" data-testid="sched-retry"')}</div>
+    <div class="field-row"><span class="label"><span>Notify on failure</span></span>${sw('Notify on failure', sch.notifyOnFailure, 'sched-toggle', 'data-key="notifyOnFailure" data-testid="sched-notify"')}</div>`;
+}
+
+/** One automation on its own page: what it does, run now, pause, its settings (saved as you
+ * change them), its schedule, recent runs and remove. */
+function automationPage() {
+  const a = openAutomation();
+  if (!a) return `<div class="page"><p class="muted">This automation was removed.</p></div>`;
+  const ex = ui.state.export;
+  const runs = ex.history.filter((/** @type {Json} */ r) => r.automationId === a.id).slice(0, 10);
+  const on = a.schedule.enabled;
+  const status = !on
+    ? 'Paused'
+    : !ex.runsHere
+      ? 'Another device writes the notes'
+      : !a.folder
+        ? 'Choose a folder to start'
+        : a.next
+          ? `Next: ${esc(runTime(a.next))}`
+          : '—';
+  const confirm = ui.auto?.confirm
+    ? `<div class="warn small" data-testid="automation-remove-dialog">This automation stops. Your other automations keep running. Files and days it already exported stay where they are.<div class="inline"><button class="btn danger" data-act="auto-remove" data-testid="automation-remove-confirm">Remove automation</button><button class="btn" data-act="auto-remove-cancel" data-testid="automation-remove-cancel">Cancel</button></div></div>`
+    : '';
+  return `<div class="page automation-page" data-testid="automation-page">
+    <div class="head"><div><button class="link back-link" data-act="auto-close" data-testid="automation-back">‹ Sync &amp; export</button><h1 data-testid="automation-title">${esc(automationTitle(a))}</h1><p class="small muted" data-testid="automation-sentence">${esc(automationSentence(a))}</p></div></div>
+    ${a.blocked.length ? '<div class="warn small">Scheduled exports need Pro.</div>' : ''}
+    ${a.failed ? `<div class="warn small" data-testid="automation-failed">${a.failed} failed day${a.failed === 1 ? '' : 's'} to retry.<div class="inline"><button class="btn" data-act="auto-retry" data-testid="automation-retry">Retry now</button></div></div>` : ''}
+    <div class="grid top">
+      <section class="card control-card" data-testid="automation-summary">
+        <div class="card-head"><h2>Automation</h2><span class="inline"><button class="btn primary" data-act="auto-run" data-testid="automation-run" ${a.folder ? '' : 'disabled'}>Run now</button><button class="btn" data-act="auto-pause" data-testid="automation-pause">${on ? 'Pause' : 'Resume'}</button></span></div>
+        <div class="field-row"><span class="label"><span>Name</span><span class="small muted">Empty: named after its schedule and folder.</span></span><input type="text" value="${esc(a.name)}" placeholder="${esc(`${cadenceWord(a)} to ${folderShort(a)}`)}" data-change="auto-name" aria-label="Name" maxlength="60" data-testid="automation-name" /></div>
+        <div class="field-row"><span class="label"><span>Run automatically</span><span class="small muted" data-testid="automation-next">${status}</span></span>${sw('Run automatically', on, 'sched-toggle', 'data-key="enabled" data-testid="automation-enabled"')}</div>
+        ${exportOptions(a, a.id)}
+        <div class="field-row"><span class="label"><span>Remove automation</span><span class="small muted">Files it wrote stay where they are.</span></span><button class="btn danger" data-act="auto-ask-remove" data-testid="automation-remove">Remove</button></div>
+        ${confirm}
+      </section>
+      <section class="card control-card" data-testid="automation-schedule">
+        <div class="card-head"><h2>Schedule</h2></div>
+        ${scheduleOptions(a)}
+      </section>
+    </div>
+    <section class="card control-card" data-testid="automation-runs">
+      <div class="card-head"><h2>Recent runs</h2><span class="small muted">${runs.length ? '' : 'None yet'}</span></div>
+      ${runs
+        .map(
+          (/** @type {Json} */ r, /** @type {number} */ i) =>
+            `<div class="mini-row" data-testid="automation-run-${i}"><span class="label"><span>${esc(shortDay(r.date))} · ${r.ok ? 'written' : 'failed'}</span><span class="small muted">${esc(r.message)} · ${esc(r.reason)} · ${esc(ago(r.at))}</span></span><span class="badge ${r.ok ? 'ok' : 'stale'}">${r.ok ? 'Done' : 'Failed'}</span></div>`,
+        )
+        .join('')}
+    </section>
+  </div>`;
+}
+
+function exportCard() {
+  const s = ui.state;
+  const ex = s.export;
+  /** @type {Json[]} */
+  const autos = ex.automations;
+  const blocked = ex.blockedManual.length
+    ? `<div class="warn small">Needs Pro: ${esc(ex.blockedManual.join(', '))}.</div>`
+    : '';
+  const ok = ex.history.filter((/** @type {Json} */ r) => r.ok).length;
+  const last = ex.history[0];
+  /** @type {Map<string,Json>} */
+  const lastRuns = new Map();
+  for (const r of ex.history)
+    if (r.automationId && !lastRuns.has(r.automationId)) lastRuns.set(r.automationId, r);
+  const rows = autos
+    .map((/** @type {Json} */ a, /** @type {number} */ i) => {
+      const r = lastRuns.get(a.id);
+      const status = !a.schedule.enabled
+        ? 'Paused'
+        : r
+          ? `Last ${shortDay(r.date)} · ${r.ok ? 'written' : 'failed'}`
+          : a.next
+            ? `Next ${runTime(a.next)}`
+            : '—';
+      return `<button class="mini-row automation-row" data-act="auto-open" data-id="${esc(a.id)}" data-testid="automation-${i}"><span class="label"><span>${esc(automationTitle(a))}</span><span class="small muted">${esc(automationLine(a))}</span></span><span class="small ${a.failed ? 'warn-text' : 'muted'}">${esc(a.failed ? `${a.failed} failed` : status)} ›</span></button>`;
+    })
+    .join('');
+  return `<section class="card control-card" data-testid="export-card">
+    <div class="card-head"><h2>Daily notes</h2><button class="btn primary" data-act="auto-new" data-testid="automation-new" ${autos.length >= 10 ? 'disabled' : ''}>New automation</button></div>
+    ${blocked}
+    <div class="export-status">
+      <div><span class="small muted">Last export</span><strong>${last ? `${esc(shortDay(last.date))} · ${last.ok ? 'written' : 'failed'}` : 'None yet'}</strong></div>
+      <div><span class="small muted">Next</span><strong data-testid="export-next">${ex.runsHere && ex.next ? esc(runTime(ex.next)) : '—'}</strong></div>
+      <div><span class="small muted">Written</span><strong class="num">${ok}</strong></div>
+    </div>
+    ${exportStrip(ex.history)}
+    <div class="field-row stack"><span class="label"><span>Automations</span><span class="small muted">${autos.length ? 'Each writes notes on its own schedule, with its own folder and formats.' : 'None yet. An automation writes notes on its own schedule.'}</span></span></div>
+    <div class="automation-list" data-testid="automation-list">${rows}</div>
+    <div class="field-row"><span class="label"><span>Export once</span><span class="small muted">A one-off export by hand, outside your automations.</span></span><button class="btn" data-act="export-now" data-testid="export-now" ${ex.folder ? '' : 'disabled'}>Export yesterday</button></div>
+    ${exportOptions(ex, null)}
     ${disclosure(
       'preview',
       "<span>Preview yesterday's note</span>",
@@ -1533,7 +1703,7 @@ function render() {
       /** @type {HTMLElement|null} */ (main.querySelector(`[data-change="${keep}"]`))?.focus();
     return;
   }
-  main.innerHTML = ui.span > 1 ? periodPage() : overviewPage();
+  main.innerHTML = ui.auto ? automationPage() : ui.span > 1 ? periodPage() : overviewPage();
   restoreFields();
   placeBars();
   void fillIcons();
@@ -1613,6 +1783,18 @@ async function run(work, ok) {
 
 /** @param {Record<string,unknown>} action @param {string} [ok] */
 const act = (action, ok) => run(api.act(action), ok);
+
+/** The automation whose page is open, or null for Export once (and setup's first automation). */
+const scopeId = () => ui.auto?.id ?? null;
+/** What the export controls on screen change: the open automation, or Export once. */
+const job = () => openAutomation() ?? ui.state.export;
+/** Open an automation's page. @param {string|null} id */
+function openPage(id) {
+  if (!id) return;
+  ui.auto = { id, confirm: false };
+  main.scrollTop = 0;
+  void refresh();
+}
 
 /** Bring the Sync & export section into view. */
 function showSync() {
@@ -1756,9 +1938,51 @@ document.addEventListener('click', (event) => {
       ui.renaming = null;
       return render();
     case 'export-folder':
-      return void run(api.chooseExportFolder());
+      return void run(api.chooseExportFolder(scopeId()));
     case 'open-export':
-      return void run(api.openExportFolder());
+      return void run(api.openExportFolder(scopeId()));
+    case 'auto-new': {
+      const before = new Set(s.export.automations.map((/** @type {Json} */ a) => a.id));
+      return void run(
+        api.act({ type: 'automationNew' }).then((/** @type {Json} */ next) => {
+          const made = next.export.automations.find((/** @type {Json} */ a) => !before.has(a.id));
+          if (made) openPage(made.id);
+        }),
+      );
+    }
+    case 'auto-open':
+      return openPage(d.id ?? null);
+    case 'auto-close':
+      ui.auto = null;
+      void refresh().then(showSync);
+      return;
+    case 'auto-run':
+      return void run(
+        api.runAutomation(ui.auto?.id).then((/** @type {Json[]} */ runs) => {
+          const bad = runs.find((r) => !r.ok);
+          if (bad) throw new Error(bad.message);
+        }),
+        'Run finished.',
+      );
+    case 'auto-retry':
+      return void run(api.retryAutomation(ui.auto?.id), 'Retried failed days.');
+    case 'auto-pause':
+      return void act({
+        type: 'schedule',
+        id: ui.auto?.id,
+        patch: { enabled: !openAutomation()?.schedule.enabled },
+      });
+    case 'auto-ask-remove':
+    case 'auto-remove-cancel':
+      if (ui.auto) ui.auto.confirm = d.act === 'auto-ask-remove';
+      return render();
+    case 'auto-remove': {
+      const id = ui.auto?.id;
+      ui.auto = null;
+      return void run(api.act({ type: 'automationRemove', id }), 'Automation removed.').then(
+        showSync,
+      );
+    }
     case 'duplicates':
       return void act({ type: 'duplicates', mode: d.mode });
     case 'pair':
@@ -1772,30 +1996,40 @@ document.addEventListener('click', (event) => {
         d.delete ? 'Browser unpaired and its data deleted.' : 'Browser unpaired.',
       );
     case 'layout':
-      return void act({ type: 'exportLayout', layout: d.layout });
+      return void act({ type: 'exportLayout', layout: d.layout, id: scopeId() });
     case 'include-device': {
       const ids = ui.devices.map((/** @type {Json} */ x) => x.info.id);
-      const current = s.export.devices ?? ids;
+      const current = job().devices ?? ids;
       const next = current.includes(d.id)
         ? current.filter((/** @type {string} */ x) => x !== d.id)
         : [...current, d.id];
-      return void act({ type: 'exportDevices', devices: next.length === ids.length ? null : next });
+      return void act({
+        type: 'exportDevices',
+        devices: next.length === ids.length ? null : next,
+        id: scopeId(),
+      });
     }
     case 'format':
       return void act({
         type: 'exportFormat',
         format: d.format,
-        on: !s.export.formats[d.format ?? ''],
+        on: !job().formats[d.format ?? ''],
+        id: scopeId(),
       });
     case 'conflict':
-      return void act({ type: 'exportConflict', mode: d.mode });
+      return void act({ type: 'exportConflict', mode: d.mode, id: scopeId() });
     case 'sched-toggle':
       return void act({
         type: 'schedule',
-        patch: { [d.key ?? '']: !s.export.schedule[d.key ?? ''] },
+        id: scopeId() ?? undefined,
+        patch: { [d.key ?? '']: !(openAutomation() ?? s.export).schedule[d.key ?? ''] },
       });
     case 'sched':
-      return void act({ type: 'schedule', patch: { [d.key ?? '']: d.value } });
+      return void act({
+        type: 'schedule',
+        id: scopeId() ?? undefined,
+        patch: { [d.key ?? '']: d.value },
+      });
     case 'runs-here':
       return void act({ type: 'runsHere', on: !s.export.runsHere });
     case 'export-now':
@@ -1893,19 +2127,22 @@ document.addEventListener('change', (event) => {
   const kind = el.dataset?.change;
   if (!kind) return;
   if (kind === 'device-name') return void act({ type: 'deviceName', name: el.value });
-  if (kind === 'subfolder') return void act({ type: 'exportSubfolder', name: el.value });
+  const id = scopeId() ?? undefined;
+  if (kind === 'subfolder') return void act({ type: 'exportSubfolder', name: el.value, id });
+  if (kind === 'auto-name') return void act({ type: 'automationName', name: el.value, id });
   if (kind === 'weekday')
-    return void act({ type: 'schedule', patch: { weekday: Number(el.value) } });
+    return void act({ type: 'schedule', id, patch: { weekday: Number(el.value) } });
   if (kind === 'sched-num')
     return void act({
       type: 'schedule',
+      id,
       patch: { [el.dataset.key ?? '']: el.value === '' ? null : Number(el.value) },
     });
   if (kind === 'sched-text' && el.value)
-    return void act({ type: 'schedule', patch: { [el.dataset.key ?? '']: el.value } });
+    return void act({ type: 'schedule', id, patch: { [el.dataset.key ?? '']: el.value } });
   if (kind === 'time') {
     const [h = 0, m = 0] = el.value.split(':').map(Number);
-    return void act({ type: 'schedule', patch: { minuteOfDay: h * 60 + m } });
+    return void act({ type: 'schedule', id, patch: { minuteOfDay: h * 60 + m } });
   }
   if (kind === 'exclude-app' && el.value) {
     const app = ui.recent.find((/** @type {Json} */ a) => a.identifier === el.value);
