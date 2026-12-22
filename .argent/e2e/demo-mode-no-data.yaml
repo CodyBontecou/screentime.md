@@ -2,14 +2,17 @@
 # Onboarding Screen Time step → "See it with demo data" → Today and Trends populated under the
 # "Demo data, not your usage" banner → Export preview with the write button disabled → Exit demo
 # returns to setup → finish setup → empty Today offers demo → demo again → Exit demo → empty state.
-# Prerequisites: iOS simulator (reports no Screen Time data access, like a non-EU reviewer); a
+# Prerequisites: iOS simulator; the test declines Screen Time if it asks (or it has already been
+#   declined), so the app has no Screen Time data access, like a non-EU reviewer; a
 #   fresh install of a Debug build; Metro started WITHOUT EXPO_PUBLIC_SAMPLE_DATA, with
 #   EXPO_PUBLIC_DEV_PRO=1 only so the finished setup has Pro (demo itself never grants Pro; without
 #   Pro it shows Today and Trends only). Run: argent e2e run demo-mode-no-data --platform ios
 #   --device <simulator udid>
 # Side effects: onboarding completed in the real (not sample) database, the daily schedule on.
 #   Nothing is written to the export folder: the demo preview is never written.
-# Coordinate exceptions: none.
+# Coordinate exceptions:
+# - Don't Allow on the Screen Time prompt: a system alert outside the app's tree; its label also
+#   matches inside "Allow" text, so it is tapped at its fixed place (left button).
 version: 2
 requires:
   platform: ios
@@ -25,10 +28,26 @@ steps:
   - await: { idle: true }
   - tap: { id: onboarding-continue }
 
-  - echo: Screen Time step. The simulator has no data access, so demo is offered
+  - echo: Screen Time step. Decline the iOS prompt; with no access, demo is offered
   - await: { visible: { id: onboarding-allow } }
   - await: { idle: true }
   - tap: { id: onboarding-allow }
+  # A simulator that hasn't answered Screen Time yet (fresh, or after a keychain reset) shows the
+  # real Family Controls prompt; one that already declined returns "not granted" with no prompt.
+  # Don't Allow gives the same no-access state a reviewer outside the EU gets. The prompt comes up
+  # a moment after the tap, so wait for it to settle before checking.
+  - wait: 3000
+  - when: { visible: { text: Would Like to Access App & Website Usage } }
+    steps:
+      # A system alert outside the app's tree; "Allow" is also part of "Don't Allow", so the left
+      # button is tapped at its fixed place.
+      - tap: { x: 0.315, y: 0.645 }
+      - tool: await-ui-element
+        args:
+          condition: hidden
+          selector:
+            text: Would Like to Access App & Website Usage
+          timeoutMs: 10000
   - await:
       visible: { id: onboarding-demo }
       timeout: 15000
@@ -52,9 +71,10 @@ steps:
       timeout: 15000
   - await: { visible: { id: demo-banner } }
 
-  - echo: Export shows the preview, with writing disabled and explained
+  - echo: Export shows Automations and the Export once preview, with writing disabled and explained
   - tap: { id: tab-export }
   - await: { visible: { id: automation-new }, timeout: 15000 }
+  - await: { visible: { text: Export once } }
   - scroll-to: { target: { id: export-preview } }
   - await: { visible: { id: export-preview } }
   - scroll-to: { target: { id: export-demo-note } }
