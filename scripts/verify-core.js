@@ -1848,3 +1848,35 @@ console.log('core: names, categories, insights ok');
   assert.equal(summary.openUrl, 'https://myself.md/cloud/apps');
   console.log('core: myself.md ok');
 }
+
+// Late phone use (core/late-use.js): the reference for myself.md's screentime.late_phone_minutes,
+// checked against the shared vectors ingest also runs (docs/late-phone-minutes-vectors.json).
+{
+  const { lateUse, lateUseId, zonedMs } = await import('../core/late-use.js');
+  const { readFile } = await import('node:fs/promises');
+  const { fileURLToPath } = await import('node:url');
+  const { dirname, join } = await import('node:path');
+  const path = join(
+    dirname(fileURLToPath(import.meta.url)),
+    '..',
+    'docs',
+    'late-phone-minutes-vectors.json',
+  );
+  const file = JSON.parse(await readFile(path, 'utf8'));
+  assert.equal(file.measure, lateUseId);
+  assert.ok(file.vectors.length >= 10);
+  for (const v of file.vectors) assert.deepEqual(lateUse(v.evening, v.next), v.want, v.name);
+  /** @param {string} d @param {number} h @param {string} z */
+  const at = (d, h, z) => new Date(zonedMs(d, h, z)).toISOString();
+  assert.equal(at('2026-06-01', 23, 'Europe/Berlin'), '2026-06-01T21:00:00.000Z');
+  assert.equal(
+    at('2026-03-08', 2, 'America/New_York'),
+    '2026-03-08T07:00:00.000Z',
+    'after the gap',
+  );
+  assert.equal(at('2026-11-01', 1, 'America/New_York'), '2026-11-01T05:00:00.000Z', 'first of two');
+  assert.throws(() =>
+    lateUse(file.vectors[0].evening, { ...file.vectors[0].next, date: '2026-03-12' }),
+  );
+  console.log('core: late phone use ok');
+}
