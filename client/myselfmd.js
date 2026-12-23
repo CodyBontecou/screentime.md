@@ -265,13 +265,7 @@ async function uploadOne(c, f, kind) {
       if (!r.ok) throw new MyselfError(myselfFailure(r.status, json));
       const receipt = receiptResult(json);
       if (receipt.ok) return;
-      throw new MyselfError({
-        error: receipt.code,
-        reason: '',
-        message: receipt.message,
-        fix: { kind: null, url: null },
-        retry: receipt.retry,
-      });
+      throw new MyselfError(receipt.failure);
     } catch (error) {
       const failure = error instanceof MyselfError ? error.failure : null;
       if (!failure || stopsRun(failure) || !failure.retry || attempt >= 1) throw error;

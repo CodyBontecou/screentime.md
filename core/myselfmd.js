@@ -5,6 +5,7 @@
 //
 // What goes up: this device's own device-day file (core/sync.js serializeDeviceDay), unchanged,
 // one day per upload. Nothing else leaves the device; the user adds the destination and signs in.
+import { dateKey, localDays } from './days.js';
 
 export const productionServer = 'https://myself.md';
 export const artifactKind = 'screentime_device_day';
@@ -13,6 +14,8 @@ export const ingestContentType = 'application/x-healthmd-agent-data-ingest';
 export const scope = 'myselfmd.connect';
 /** Most items one /v1/ingest/known call takes. */
 export const maxKnownItems = 400;
+/** How far back "Also send history" offers to go: what Screen Time keeps (about four weeks). */
+export const historyDays = 28;
 
 /** @typedef {'apple'|'android'|'macos'} MyselfPlatform */
 /** @typedef {{origin:string,issuer:string,resource:string}} MyselfServer */
@@ -20,7 +23,7 @@ export const maxKnownItems = 400;
 /** @typedef {{store:'app_store',transaction_id:string}|{store:'google_play',product_id:string,purchase_token:string}|{store:'test',product_id:string,reference:string,expires_at:null}} MyselfPurchase */
 /** What a failed request means for the run: the text for its history entry, the fix to offer,
  * and whether to try again on its own (transport trouble) or wait for the person.
- * @typedef {{error:string,reason:string,message:string,fix:{kind:'signin'|'storage'|'restore'|'consent'|'update'|null,url:string|null},retry:boolean}} MyselfFailure */
+ * @typedef {{error:string,reason:string,message:string,fix:{kind:'signin'|'storage'|'restore'|'consent'|'update'|'plan'|null,url:string|null},retry:boolean}} MyselfFailure */
 
 /** The server's sign-in and API addresses. `origin` is myself.md, or the staging Worker in
  * development builds. @param {string} [origin] @returns {MyselfServer} */
@@ -205,6 +208,11 @@ export function myselfFailure(status, body) {
   }
   if (status === 403 && error === 'consent_required')
     return out('Not sent: a parent or guardian needs to approve myself.md.', 'consent');
+  if (status === 403 && (error === 'history_limit' || reason === 'history_limit'))
+    return {
+      ...out('Not sent: older than the history your myself.md plan keeps.', 'plan'),
+      fix: { kind: 'plan', url: url ?? `${productionServer}/cloud/apps` },
+    };
   if (status === 403) {
     if (reason === 'plan_inactive')
       return out('Not sent: your myself.md plan has ended.', 'storage');
@@ -228,22 +236,30 @@ export function myselfFailure(status, body) {
  * day the same way, so the run stops at the first and marks the rest with it. */
 export const stopsRun = (/** @type {MyselfFailure} */ f) => !f.retry && f.fix.kind !== null;
 
-/** A receipt (`healthmd.agent_ingest_response` v1): accepted, or the rejection to record.
- * `transient` may be retried; truncated, checksum_invalid and manifest_incomplete never are.
- * @param {unknown} body @returns {{ok:true}|{ok:false,code:string,message:string,retry:boolean}} */
+/** Whether a failed day is worth trying again later. A day older than the history the plan
+ * keeps (403 `history_limit`) never will be, so it isn't kept as a failed day to retry; days are
+ * sent newest first, so the run stops there (every day after it is older). */
+export const retriesLater = (/** @type {MyselfFailure} */ f) => f.fix.kind !== 'plan';
+
+/** A receipt (`healthmd.agent_ingest_response` v1): accepted, or the failure to record.
+ * `transient` may be retried; truncated, checksum_invalid and manifest_incomplete never are;
+ * @param {unknown} body @returns {{ok:true}|{ok:false,failure:MyselfFailure}} */
 export function receiptResult(body) {
   const r = /** @type {{outcome?:unknown,rejection?:{code?:unknown}}} */ (body ?? {});
   if (r.outcome === 'accepted') return { ok: true };
   const code = typeof r.rejection?.code === 'string' ? r.rejection.code : 'unknown';
-  return {
-    ok: false,
-    code,
-    retry: code === 'transient',
-    message:
-      code === 'transient'
-        ? 'myself.md could not store this day just now. It is tried again at the next run.'
-        : `myself.md did not accept this day (${code}).`,
-  };
+  /** @param {string} message @param {MyselfFailure['fix']} fix @param {boolean} retry */
+  const fail = (message, fix, retry) => ({
+    ok: /** @type {const} */ (false),
+    failure: { error: code, reason: '', message, fix, retry },
+  });
+  if (code === 'transient')
+    return fail(
+      'myself.md could not store this day just now. It is tried again at the next run.',
+      { kind: null, url: null },
+      true,
+    );
+  return fail(`myself.md did not accept this day (${code}).`, { kind: null, url: null }, false);
 }
 
 /** The connection summary a destination row shows, from `GET /v1/connection` (or a connect
@@ -272,4 +288,10 @@ export function usedLabel(bytes) {
   if (bytes < 1e6) return `${Math.max(0, Math.round(bytes / 1e3))} KB used`;
   if (bytes < 1e9) return `${Math.round(bytes / 1e6)} MB used`;
   return `${(bytes / 1e9).toFixed(1)} GB used`;
+}
+
+/** The first day "Also send history" offers, YYYY-MM-DD: `historyDays` through yesterday.
+ * @param {Date} now */
+export function historyStart(now) {
+  return localDays(dateKey(new Date(now.getTime() - 864e5)), historyDays)[0]?.date ?? '';
 }

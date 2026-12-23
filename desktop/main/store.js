@@ -6,8 +6,10 @@ import { migrateAutomations, parseDesktopAutomations } from './automations.js';
 /** `internal`: inside the app's own data folder (the cloud mirror), so no bookmark is needed.
  * @typedef {{path:string,bookmark:string|null,internal?:boolean}} Folder */
 /** @typedef {{id:string,browser:string,name:string,tokenHash:string,pairedAt:string,lastSeen:string|null}} PairedBrowser */
-/** `automationId`: the automation that ran it; absent for Export once.
- * @typedef {{date:string,at:string,ok:boolean,files:number,message:string,reason:string,automationId?:string}} ExportRun */
+/** `automationId`: the automation that ran it; absent for Export once. `final`: a failed day
+ * never worth retrying (older than the myself.md plan's history). `fix`: what a failed
+ * myself.md run offers (sign in, storage, restore Pro…; shared/core/myselfmd.js).
+ * @typedef {{date:string,at:string,ok:boolean,files:number,message:string,reason:string,automationId?:string,final?:boolean,fix?:import('../shared/core/myselfmd.js').MyselfFailure['fix']}} ExportRun */
 /** @typedef {{
  *   device:{id:string,name:string},
  *   sync:{folder:Folder|null,duplicates:DuplicateMode,cloud:import('./cloud.js').CloudSettings},

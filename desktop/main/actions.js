@@ -3,6 +3,7 @@ import { dateKey } from '../shared/core/days.js';
 import { maxEvery, maxLookbackDays, refreshOptions } from '../shared/core/schedule.js';
 import { startedState } from '../shared/core/automations.js';
 import { maxAutomations, validAutomationId } from '../shared/core/settings.js';
+import { historyStart } from '../shared/core/myselfmd.js';
 import { automationFromExport } from './automations.js';
 import { weekOf, weeklyDue } from './nudges.js';
 
@@ -172,6 +173,33 @@ export function settingsChange(input) {
       return (s) => {
         const target = exportTarget(s, id);
         if ('schedule' in target) target.name = name;
+      };
+    }
+    case 'automationDestination': {
+      // A folder, or myself.md (Pro). Its connection is the main process's to end: leaving
+      // myself.md disconnects (index.js act).
+      const id = automationId(a.id);
+      const kind = /** @type {'folder'|'myselfmd'} */ (oneOf(a.kind, ['folder', 'myselfmd']));
+      if (!id) throw new Error('Unknown automation.');
+      return (s) => {
+        const target = s.export.automations.find((x) => x.id === id);
+        if (!target) throw new Error('This automation was removed.');
+        if (target.destination === kind) return;
+        if (kind === 'myselfmd' && !s.entitlement.pro) throw new Error('myself.md needs Pro.');
+        target.destination = kind;
+        target.account = '';
+        // "Also send history" is on the first time, as on the phone.
+        target.historyFrom = kind === 'myselfmd' ? historyStart(new Date()) : null;
+      };
+    }
+    case 'myselfHistory': {
+      const id = automationId(a.id);
+      const on = bool(a.on);
+      if (!id) throw new Error('Unknown automation.');
+      return (s) => {
+        const target = s.export.automations.find((x) => x.id === id);
+        if (!target || target.destination !== 'myselfmd') throw new Error('Unknown automation.');
+        target.historyFrom = on ? historyStart(new Date()) : null;
       };
     }
     case 'automationRemove': {

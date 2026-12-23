@@ -45,7 +45,9 @@ import { firstAutomationView } from './automations.js';
 import { nextRun } from '../shared/core/automations.js';
 import { Purchases } from './purchases.js';
 import { clipToActive, SiteStore } from './sites.js';
-import { defaultDesktopSettings, removeDir, SettingsStore } from './store.js';
+import { MyselfDesktop, MyselfError } from './myselfmd.js';
+import { historyStart } from '../shared/core/myselfmd.js';
+import { defaultDesktopSettings, readText, removeDir, SettingsStore } from './store.js';
 import { Tracker } from './tracker.js';
 import { appView, freshness, overviewView, periodView, sessionsView } from './views.js';
 import { viewOnlyDevices } from '../shared/core/multi-device.js';
@@ -240,6 +242,30 @@ async function flush(date) {
   await writeNames().catch((error) => console.error('names', error));
 }
 
+/** myself.md, or (test runs, `--myselfmd-server=https://…`) its staging server. Test runs
+ * keep the upload credential in the data folder, without Keychain prompts; with
+ * `--browser-log=<file>` they write the sign-in page's address there instead of opening it, and
+ * with `--myselfmd-days=<dir>` they send fictional day files from that folder (`<date>.json`)
+ * instead of this Mac's own, so no real usage reaches a test server. */
+const myselfArg = devArg('myselfmd-server');
+const browserLog = devArg('browser-log');
+const myselfDays = devArg('myselfmd-days');
+const myself = new MyselfDesktop({
+  dir: dataDir,
+  ...(myselfArg && /^https:\/\/[a-z0-9.-]+$/.test(myselfArg) ? { origin: myselfArg } : {}),
+  safe: myselfArg ? null : safeStorage,
+  device: () => settings().device,
+  proof: () => purchases.proof(),
+  open: (url) => (browserLog ? appendFile(browserLog, `${url}\n`) : shell.openExternal(url)),
+  // This Mac's own file for the day, rebuilt first so today is up to the minute.
+  ownDay: async (date) => {
+    if (myselfDays)
+      return /^\d{4}-\d{2}-\d{2}$/.test(date) ? readText(join(myselfDays, `${date}.json`)) : null;
+    await flush(date);
+    return readText(files.localFile(date));
+  },
+});
+
 const exporter = new Exporter({
   settings,
   update: (change) => store.update(change),
@@ -252,6 +278,7 @@ const exporter = new Exporter({
   labels: async () => nicknames(await deviceChoices()),
   flush,
   notify,
+  myself,
 });
 
 const purchases = new Purchases({
@@ -417,6 +444,13 @@ async function act(action) {
   const change = settingsChange(action);
   const before = settings();
   const next = await store.update(change);
+  // An automation that left myself.md, or was removed, disconnects (its days stay there).
+  for (const a of before.export.automations)
+    if (
+      a.destination === 'myselfmd' &&
+      next.export.automations.find((x) => x.id === a.id)?.destination !== 'myselfmd'
+    )
+      void myself.disconnect(a.id).catch((error) => console.error('myself.md', error));
   if (
     next.tracking.startAtLogin !== before.tracking.startAtLogin ||
     next.onboarded !== before.onboarded
@@ -514,6 +548,8 @@ function stateView() {
       ...first,
       next: next === null ? null : new Date(next).toISOString(),
       window: windowLabel(first.schedule),
+      // The first day "Also send history" offers to myself.md.
+      historyStart: historyStart(new Date()),
       blockedManual: exporter.blocked(false),
       blockedScheduled: exporter.blocked(true, s.export.automations[0]),
       // Each automation with what the window shows about it; history entries carry its id.
@@ -925,6 +961,51 @@ function registerIpc() {
     );
     notifyWindow();
     return runs;
+  });
+  /** Sign in to myself.md in the browser and connect this automation; then its history (if
+   * "Also send history" is on) starts right away. */
+  handle('st:myselfConnect', async (/** @type {unknown} */ input) => {
+    const i = /** @type {Record<string,unknown>} */ (
+      input && typeof input === 'object' ? input : {}
+    );
+    const a = settings().export.automations.find((x) => x.id === i.id);
+    if (!a || a.destination !== 'myselfmd') throw new Error('This automation was removed.');
+    if (exporter.blocked(true, a).length) throw new Error('myself.md needs Pro.');
+    /** @param {unknown} v */
+    const line = (v) => (typeof v === 'string' ? v.slice(0, 120) : '');
+    const provider = i.provider === 'apple' || i.provider === 'google' ? i.provider : undefined;
+    const summary = await myself.connect(
+      { id: a.id, name: line(i.name), schedule: line(i.schedule) },
+      provider,
+    );
+    await store.update((s) => {
+      const target = s.export.automations.find((x) => x.id === a.id);
+      if (target) target.account = summary.email;
+    });
+    notifyWindow();
+    void exporter
+      .sendHistory(a.id, Date.now(), true)
+      .then(() => notifyWindow())
+      .catch((error) => console.error('myself.md history', error));
+    return summary;
+  });
+  handle('st:myselfCancel', () => myself.cancelSignIn());
+  /** The account and storage an automation sends to; `connected` false without a credential. */
+  handle('st:myselfStatus', async (/** @type {unknown} */ id) => {
+    const a = settings().export.automations.find((x) => x.id === id);
+    if (!a || a.destination !== 'myselfmd' || !(await myself.isConnected(a.id)))
+      return { connected: false };
+    try {
+      return { connected: true, ...(await myself.status(a.id)) };
+    } catch (error) {
+      const failure = error instanceof MyselfError ? error.failure : null;
+      return {
+        connected: true,
+        email: a.account,
+        error: error instanceof Error ? error.message : 'myself.md could not be reached.',
+        fix: failure?.fix ?? null,
+      };
+    }
   });
   handle('st:pair', () => bridge.startPairing());
   handle(

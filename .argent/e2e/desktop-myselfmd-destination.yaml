@@ -1,0 +1,113 @@
+# Desktop myself.md destination (Sync & export › an automation), against the myself.md staging
+# server: New automation, Sends to myself.md ("Also send history" on by default), "Sign in with
+# the same account" (the app's browser sign-in with its 127.0.0.1 callback, played by a script as
+# the staging reviewer), the account shows, the history goes once, Run now sends to myself.md,
+# then Remove with the canvas text disconnects it.
+#
+# Prerequisites: a Mac with the desktop deps installed; network access to
+#   https://myself-md-staging.costream.workers.dev; secret MYSELFMD_STAGING_REVIEWER (the staging
+#   reviewer password, from the ingest workstream's local reviewer file) in ~/.argent/secrets.env,
+#   never committed. Test Pro via --dev-pro (a staging test purchase).
+# Side effects: the fictional profile at /tmp/screentime-md-e2e/desktop-myselfmd; on staging, the
+#   reviewer account gets about four weeks of a fictional Mac's days (device e2e-myself-mac,
+#   core/sample.js; never this Mac's own usage: --myselfmd-days) and one connection that Remove
+#   disconnects. The days stay on staging (re-sends are deduplicated by content).
+# Coordinate exceptions: none.
+version: 3
+requires:
+  platform: chromium
+steps:
+  # The runner boots the first launch before step 1, so the profile is reset under a running
+  # app; the second launch starts a fresh app on the fresh profile and closes the first one.
+  - launch:
+      chromium:
+        path: ../../desktop
+        args: &args
+          - --data-dir=/tmp/screentime-md-e2e/desktop-myselfmd/data
+          - --dev-pro
+          - --myselfmd-server=https://myself-md-staging.costream.workers.dev
+          - --browser-log=/tmp/screentime-md-e2e/desktop-myselfmd/browser.log
+          - --myselfmd-days=/tmp/screentime-md-e2e/desktop-myselfmd/own
+  - echo: 'Setup: fresh sample profile, no automations, fictional own days'
+  - script:
+      path: scripts/desktop-myselfmd-setup.mjs
+      timeout: 120000
+  - launch:
+      chromium:
+        path: ../../desktop
+        args: *args
+  - await:
+      visible: { id: hourly-trend }
+      timeout: 20000
+  - await: { idle: true }
+
+  - echo: 'New automation, then Sends to myself.md: Connect shows, history on by default'
+  - scroll-to: { target: { id: automation-new } }
+  - tap: { id: automation-new }
+  - await: { visible: { id: automation-page } }
+  - tap: { id: automation-dest-myselfmd }
+  - await: { visible: { id: myselfmd-connect } }
+  - assert: { visible: { id: myselfmd-continue-apple } }
+  - assert: { visible: { id: myselfmd-history, checked: true } }
+  - await:
+      text:
+        {
+          in: { id: automation-sentence },
+          contains: 'Every day at 09:00, sends yesterday from This Mac to myself.md as records.',
+        }
+  - await: { text: { in: { id: automation-next }, equals: Connect to myself.md to start } }
+
+  - echo: 'Sign in with the same account: the browser part is played by a script'
+  - tap: { id: myselfmd-continue-other }
+  - await: { visible: { id: myselfmd-signing } }
+  - script:
+      path: scripts/desktop-myselfmd-signin.mjs
+      env: { REVIEWER_PASSWORD: '{{secret:MYSELFMD_STAGING_REVIEWER}}' }
+      timeout: 180000
+  - await:
+      text: { in: { id: myselfmd-account }, contains: '@' }
+      timeout: 30000
+  - await: { visible: { id: myselfmd-storage } }
+  - script:
+      path: scripts/desktop-myselfmd-check.mjs
+      env: { WANT: 'connected' }
+      timeout: 30000
+
+  - echo: 'The history goes once, in the background'
+  - script:
+      path: scripts/desktop-myselfmd-check.mjs
+      env: { WANT: 'history' }
+      timeout: 180000
+  - await: { hidden: { id: myselfmd-history } }
+
+  - echo: 'Run now: yesterday goes to myself.md (or is already there)'
+  - tap: { id: automation-run }
+  - await:
+      text: { in: { id: automation-run-0 }, contains: '· manual ·' }
+      timeout: 60000
+  - assert: { text: { in: { id: automation-run-0 }, contains: myself.md } }
+  - assert: { text: { in: { id: automation-run-0 }, contains: Done } }
+
+  - echo: 'Remove: the canvas text, then it disconnects'
+  - tap: { id: automation-remove }
+  - await:
+      text:
+        {
+          in: { id: automation-remove-dialog },
+          contains: 'Days already sent stay in your myself.md account. To delete them, go to myself.md › Apps and storage.',
+        }
+  - tap: { id: automation-remove-confirm }
+  - await: { visible: { text: None yet. An automation writes notes on its own schedule. } }
+  - script:
+      path: scripts/desktop-myselfmd-check.mjs
+      env: { WANT: 'gone' }
+      timeout: 30000
+shutdown:
+  # A run that stopped after connecting removes its automation, which disconnects it on staging.
+  - wait: 1000
+  - when: { visible: { id: automation-remove } }
+    steps:
+      - tap: { id: automation-remove }
+      - await: { visible: { id: automation-remove-confirm } }
+      - tap: { id: automation-remove-confirm }
+      - await: { hidden: { id: automation-page } }

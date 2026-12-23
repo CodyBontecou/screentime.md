@@ -9,7 +9,7 @@ const syncEl = /** @type {HTMLElement} */ (document.getElementById('sync-status'
 /** First-run setup (steps 1–5) and the unlock screen (step 6). `kind`: how this Mac joins the
  * iPhone; `writer`: which device writes the daily note.
  * @typedef {{active:boolean,step:number,kind:'folder'|'cloud'|'solo'|null,writer:'phone'|'mac'|null,restoring:boolean,pairStarted:boolean}} Setup */
-/** @type {{date:string,metric:'focused'|'running',span:number,filter:string,period:Json,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],archived:Json[],deviceEdit:string|null,deviceConfirm:{id:string,type:'deleteFiles'|'delete'}|null,pairing:{code:string,expiresAt:number}|null,cloudLink:{code:string,expiresAt:number}|null,cloudRecovery:string|null,cloudConfirm:''|'leave'|'destroy'|'rotate',syncPick:''|'cloud',open:Set<string>,recent:Json[],preview:Json[]|null,renaming:string|null,auto:{id:string,confirm:boolean}|null,setup:Setup}} */
+/** @type {{date:string,metric:'focused'|'running',span:number,filter:string,period:Json,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],archived:Json[],deviceEdit:string|null,deviceConfirm:{id:string,type:'deleteFiles'|'delete'}|null,pairing:{code:string,expiresAt:number}|null,cloudLink:{code:string,expiresAt:number}|null,cloudRecovery:string|null,cloudConfirm:''|'leave'|'destroy'|'rotate',syncPick:''|'cloud',open:Set<string>,recent:Json[],preview:Json[]|null,renaming:string|null,auto:{id:string,confirm:boolean}|null,myself:{id:string,status:Json|null,signing:boolean},setup:Setup}} */
 const ui = {
   date: today(),
   span: 1,
@@ -36,6 +36,8 @@ const ui = {
   renaming: null,
   /** The automation open on its own page (Sync & export › an automation). */
   auto: null,
+  /** Its myself.md account and storage (read when the page opens), and a sign-in under way. */
+  myself: { id: '', status: null, signing: false },
   setup: {
     active: false,
     step: 1,
@@ -956,14 +958,19 @@ function exportStrip(history) {
 /** "Daily", "Weekly", "Every 2 weeks". @param {Json} a an automation from the state */
 const cadenceWord = (a) =>
   a.schedule.repeat === 'daily' ? 'Daily' : a.schedule.repeat === 'weekly' ? 'Weekly' : a.cadence;
-/** "Notes" for a folder named Notes, or "no folder". @param {Json} a */
-const folderShort = (a) => (a.folder ? baseName(a.folder.path) : 'no folder');
-/** ".md, .json". @param {Json} job */
+/** @param {Json} a */
+const toMyself = (a) => a.destination === 'myselfmd';
+/** "Notes" for a folder named Notes, "myself.md", or "no folder". @param {Json} a */
+const folderShort = (a) =>
+  toMyself(a) ? 'myself.md' : a.folder ? baseName(a.folder.path) : 'no folder';
+/** ".md, .json", or "records" for myself.md. @param {Json} job */
 const formatsLabel = (job) =>
-  ['md', 'json', 'csv']
-    .filter((f) => job.formats[f])
-    .map((f) => `.${f}`)
-    .join(', ') || 'no format';
+  toMyself(job)
+    ? 'records'
+    : ['md', 'json', 'csv']
+        .filter((f) => job.formats[f])
+        .map((f) => `.${f}`)
+        .join(', ') || 'no format';
 /** Its name, or "Daily to Notes". @param {Json} a */
 const automationTitle = (a) => a.name || `${cadenceWord(a)} to ${folderShort(a)}`;
 /** "09:00 daily · .md · Notes". @param {Json} a */
@@ -978,6 +985,8 @@ function automationSentence(a) {
       : s.repeat === 'daily'
         ? `Every day at ${clock(s.minuteOfDay)}`
         : `${a.cadence} at ${clock(s.minuteOfDay)}`;
+  if (toMyself(a))
+    return `${when}, sends ${a.window.toLowerCase()} from This Mac to myself.md as records.`;
   const from =
     a.devices === null
       ? 'all devices'
@@ -1037,11 +1046,73 @@ function exportOptions(job, id) {
     )}`;
 }
 
+/** "Nov 24". @param {string} date YYYY-MM-DD */
+const monthDay = (date) =>
+  new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+/** The fix a failed myself.md run or status offers: Sign in (connects again), Manage storage,
+ * Open myself.md (a parent's approval) or Restore Pro. @param {Json} fix @param {string} testId */
+function myselfFix(fix, testId) {
+  if (!fix) return '';
+  const url = fix.url || ui.myself.status?.openUrl || '';
+  if (fix.kind === 'signin')
+    return `<button class="btn" data-act="myself-connect" data-provider="" data-testid="${testId}">Sign in</button>`;
+  if (fix.kind === 'restore')
+    return `<button class="btn" data-act="restore" data-testid="${testId}">Restore Pro</button>`;
+  if ((fix.kind === 'storage' || fix.kind === 'consent' || fix.kind === 'plan') && url)
+    return `<button class="btn" data-act="myself-open" data-url="${esc(url)}" data-testid="${testId}">${fix.kind === 'storage' ? 'Manage storage' : 'Open myself.md'}</button>`;
+  return '';
+}
+
+/** The myself.md destination on an automation's page: Connect (canvas wording), or the account
+ * with its storage, and "Also send history from [date]" until it has gone. @param {Json} a */
+function myselfOptions(a) {
+  const st = ui.myself.id === a.id ? ui.myself.status : null;
+  const signing = ui.myself.id === a.id && ui.myself.signing;
+  const connected = st ? st.connected : !!a.account;
+  const history =
+    !connected || a.historyFrom
+      ? `<div class="field-row"><span class="label"><span>Also send history from ${esc(monthDay(a.historyFrom ?? ui.state.export.historyStart))}</span><span class="small muted" data-testid="myselfmd-history-hint">${a.historyFrom ? (connected ? 'Sending in the background.' : 'Sent once, in the background, right after you connect.') : 'Screen Time on this Mac from before you connect.'}</span></span>${sw('Also send history', !!a.historyFrom, 'myself-history', 'data-testid="myselfmd-history"')}</div>`
+      : '';
+  const account = connected
+    ? `<div class="field-row"><span class="label"><span data-testid="myselfmd-account">${esc(st?.email || a.account || 'myself.md')}</span><span class="small ${st?.error ? 'warn-text' : 'muted'}" data-testid="myselfmd-account-hint">${esc(st?.error || usedLabel(st?.usedBytes ?? null) || 'myself.md')}</span></span><span class="inline">${st?.error ? myselfFix(st.fix, 'myselfmd-status-fix') : ''}${st?.openUrl ? `<button class="btn" data-act="myself-open" data-url="${esc(st.openUrl)}" data-testid="myselfmd-storage">Storage</button>` : ''}</span></div>`
+    : signing
+      ? `<div class="field-row" data-testid="myselfmd-signing"><span class="label"><span>Finish signing in in your browser</span><span class="small muted">myself.md opened in your browser. Come back here when it says you're connected.</span></span><button class="btn" data-act="myself-cancel" data-testid="myselfmd-cancel">Cancel</button></div>`
+      : `<div class="field-row stack" data-testid="myselfmd-connect"><span class="label"><span>Connect to myself.md</span><span class="small muted">Send your exports to your own myself.md account, where you explore them on the web and your agents can find patterns in them. Encrypted at rest; unlike screentime.md Cloud, myself.md can read it. Nothing is shared until you choose who sees what.</span></span><span class="inline"><button class="btn primary" data-act="myself-connect" data-provider="apple" data-testid="myselfmd-continue-apple">Continue with Apple</button><button class="btn" data-act="myself-connect" data-provider="google" data-testid="myselfmd-continue-google">Continue with Google</button></span><span class="small muted">Already use myself.md? <button class="link" data-act="myself-connect" data-provider="" data-testid="myselfmd-continue-other">Sign in with the same account.</button></span></div>`;
+  return `${account}
+    <div class="field-row stack"><span class="label"><span class="small muted">Sends this Mac's screen time as myself.md records. Days myself.md already has are skipped.</span></span></div>
+    ${history}`;
+}
+
+/** "1.2 GB used" (shared/core/myselfmd.js usedLabel). @param {number|null} bytes */
+function usedLabel(bytes) {
+  if (bytes === null) return '';
+  if (bytes < 1e6) return `${Math.max(0, Math.round(bytes / 1e3))} KB used`;
+  if (bytes < 1e9) return `${Math.round(bytes / 1e6)} MB used`;
+  return `${(bytes / 1e9).toFixed(1)} GB used`;
+}
+
+/** Read the open automation's myself.md account and storage. */
+async function loadMyself() {
+  const a = openAutomation();
+  if (!a || !toMyself(a)) return;
+  const id = a.id;
+  try {
+    const status = await api.myselfStatus(id);
+    if (ui.auto?.id !== id) return;
+    ui.myself = { ...ui.myself, id, status };
+  } catch {
+    // Shown from the saved account until the next try.
+  }
+  render();
+}
+
 /** An automation's schedule, as in Health.md: repeat (daily, weekly, custom every N days, weeks
  * or months from a start day), time, days per run, include today, refresh today, retry, notify.
  * @param {Json} a */
 function scheduleOptions(a) {
   const sch = a.schedule;
+  const sends = toMyself(a);
   return `<div class="field-row"><span class="label"><span>Repeat</span></span><span class="seg" role="radiogroup" aria-label="Repeat">${[
     ['daily', 'Daily'],
     ['weekly', 'Weekly'],
@@ -1076,8 +1147,8 @@ function scheduleOptions(a) {
       (_, i) =>
         `<option value="${i + 1}" ${sch.lookbackDays === i + 1 ? 'selected' : ''}>${i + 1} day${i ? 's' : ''}</option>`,
     ).join('')}</select></div>
-    <div class="field-row"><span class="label"><span>Include today</span><span class="small muted">Also writes today so far; the next run rewrites it once the day is complete.</span></span>${sw('Include today', sch.includeToday, 'sched-toggle', 'data-key="includeToday" data-testid="sched-include-today"')}</div>
-    <div class="field-row"><span class="label"><span>Refresh today's note</span><span class="small muted">Rewrites today during the day.</span></span><span class="inline">${
+    <div class="field-row"><span class="label"><span>Include today</span><span class="small muted">${sends ? 'Also sends today so far; the next run sends it again once the day is complete.' : 'Also writes today so far; the next run rewrites it once the day is complete.'}</span></span>${sw('Include today', sch.includeToday, 'sched-toggle', 'data-key="includeToday" data-testid="sched-include-today"')}</div>
+    <div class="field-row"><span class="label"><span>${sends ? 'Refresh today' : "Refresh today's note"}</span><span class="small muted">${sends ? 'Sends today again during the day, only when it changed.' : 'Rewrites today during the day.'}</span></span><span class="inline">${
       sch.refreshToday
         ? `<select data-change="sched-num" data-key="refreshMinutes" aria-label="Refresh interval" data-testid="sched-refresh-minutes">${[
             30, 60, 120, 180, 360, 720,
@@ -1093,6 +1164,9 @@ function scheduleOptions(a) {
     <div class="field-row"><span class="label"><span>Notify on failure</span></span>${sw('Notify on failure', sch.notifyOnFailure, 'sched-toggle', 'data-key="notifyOnFailure" data-testid="sched-notify"')}</div>`;
 }
 
+/** "History" for a myself.md history send; other reasons as they are. @param {string} reason */
+const reasonLabel = (reason) => (reason === 'backfill' ? 'History' : reason);
+
 /** One automation on its own page: what it does, run now, pause, its settings (saved as you
  * change them), its schedule, recent runs and remove. */
 function automationPage() {
@@ -1101,17 +1175,28 @@ function automationPage() {
   const ex = ui.state.export;
   const runs = ex.history.filter((/** @type {Json} */ r) => r.automationId === a.id).slice(0, 10);
   const on = a.schedule.enabled;
+  const myself = toMyself(a);
   const status = !on
     ? 'Paused'
-    : !ex.runsHere
-      ? 'Another device writes the notes'
-      : !a.folder
-        ? 'Choose a folder to start'
+    : myself
+      ? !a.account
+        ? 'Connect to myself.md to start'
         : a.next
           ? `Next: ${esc(runTime(a.next))}`
-          : '—';
+          : '—'
+      : !ex.runsHere
+        ? 'Another device writes the notes'
+        : !a.folder
+          ? 'Choose a folder to start'
+          : a.next
+            ? `Next: ${esc(runTime(a.next))}`
+            : '—';
+  const others = ex.automations.filter((/** @type {Json} */ x) => x.id !== a.id);
+  const removeText = myself
+    ? `This automation stops.${others[0] ? ` Your other automations, like ${esc(automationTitle(others[0]))}, keep running.` : ''} Days already sent stay in your myself.md account. To delete them, go to myself.md › Apps and storage.`
+    : 'This automation stops. Your other automations keep running. Files and days it already exported stay where they are.';
   const confirm = ui.auto?.confirm
-    ? `<div class="warn small" data-testid="automation-remove-dialog">This automation stops. Your other automations keep running. Files and days it already exported stay where they are.<div class="inline"><button class="btn danger" data-act="auto-remove" data-testid="automation-remove-confirm">Remove automation</button><button class="btn" data-act="auto-remove-cancel" data-testid="automation-remove-cancel">Cancel</button></div></div>`
+    ? `<div class="warn small" data-testid="automation-remove-dialog">${removeText}<div class="inline"><button class="btn danger" data-act="auto-remove" data-testid="automation-remove-confirm">Remove automation</button><button class="btn" data-act="auto-remove-cancel" data-testid="automation-remove-cancel">Cancel</button></div></div>`
     : '';
   return `<div class="page automation-page" data-testid="automation-page">
     <div class="head"><div><button class="link back-link" data-act="auto-close" data-testid="automation-back">‹ Sync &amp; export</button><h1 data-testid="automation-title">${esc(automationTitle(a))}</h1><p class="small muted" data-testid="automation-sentence">${esc(automationSentence(a))}</p></div></div>
@@ -1119,11 +1204,12 @@ function automationPage() {
     ${a.failed ? `<div class="warn small" data-testid="automation-failed">${a.failed} failed day${a.failed === 1 ? '' : 's'} to retry.<div class="inline"><button class="btn" data-act="auto-retry" data-testid="automation-retry">Retry now</button></div></div>` : ''}
     <div class="grid top">
       <section class="card control-card" data-testid="automation-summary">
-        <div class="card-head"><h2>Automation</h2><span class="inline"><button class="btn primary" data-act="auto-run" data-testid="automation-run" ${a.folder ? '' : 'disabled'}>Run now</button><button class="btn" data-act="auto-pause" data-testid="automation-pause">${on ? 'Pause' : 'Resume'}</button></span></div>
-        <div class="field-row"><span class="label"><span>Name</span><span class="small muted">Empty: named after its schedule and folder.</span></span><input type="text" value="${esc(a.name)}" placeholder="${esc(`${cadenceWord(a)} to ${folderShort(a)}`)}" data-change="auto-name" aria-label="Name" maxlength="60" data-testid="automation-name" /></div>
+        <div class="card-head"><h2>Automation</h2><span class="inline"><button class="btn primary" data-act="auto-run" data-testid="automation-run" ${(myself ? a.account : a.folder) ? '' : 'disabled'}>Run now</button><button class="btn" data-act="auto-pause" data-testid="automation-pause">${on ? 'Pause' : 'Resume'}</button></span></div>
+        <div class="field-row"><span class="label"><span>Name</span><span class="small muted">Empty: named after its schedule and ${myself ? 'destination' : 'folder'}.</span></span><input type="text" value="${esc(a.name)}" placeholder="${esc(`${cadenceWord(a)} to ${folderShort(a)}`)}" data-change="auto-name" aria-label="Name" maxlength="60" data-testid="automation-name" /></div>
         <div class="field-row"><span class="label"><span>Run automatically</span><span class="small muted" data-testid="automation-next">${status}</span></span>${sw('Run automatically', on, 'sched-toggle', 'data-key="enabled" data-testid="automation-enabled"')}</div>
-        ${exportOptions(a, a.id)}
-        <div class="field-row"><span class="label"><span>Remove automation</span><span class="small muted">Files it wrote stay where they are.</span></span><button class="btn danger" data-act="auto-ask-remove" data-testid="automation-remove">Remove</button></div>
+        <div class="field-row"><span class="label"><span>Sends to</span></span><span class="seg" role="radiogroup" aria-label="Destination"><button role="radio" aria-checked="${!myself}" data-act="auto-dest" data-kind="folder" data-testid="automation-dest-folder">A folder</button><button role="radio" aria-checked="${myself}" data-act="auto-dest" data-kind="myselfmd" data-testid="automation-dest-myselfmd" ${ui.state.entitlement.pro ? '' : 'title="Needs Pro"'}>myself.md</button></span></div>
+        ${myself ? myselfOptions(a) : exportOptions(a, a.id)}
+        <div class="field-row"><span class="label"><span>Remove automation</span><span class="small muted">${myself ? 'Days it sent stay in your myself.md account.' : 'Files it wrote stay where they are.'}</span></span><button class="btn danger" data-act="auto-ask-remove" data-testid="automation-remove">Remove</button></div>
         ${confirm}
       </section>
       <section class="card control-card" data-testid="automation-schedule">
@@ -1136,7 +1222,7 @@ function automationPage() {
       ${runs
         .map(
           (/** @type {Json} */ r, /** @type {number} */ i) =>
-            `<div class="mini-row" data-testid="automation-run-${i}"><span class="label"><span>${esc(shortDay(r.date))} · ${r.ok ? 'written' : 'failed'}</span><span class="small muted">${esc(r.message)} · ${esc(r.reason)} · ${esc(ago(r.at))}</span></span><span class="badge ${r.ok ? 'ok' : 'stale'}">${r.ok ? 'Done' : 'Failed'}</span></div>`,
+            `<div class="mini-row" data-testid="automation-run-${i}"><span class="label"><span>${esc(shortDay(r.date))} · ${r.ok ? (myself ? 'sent' : 'written') : 'failed'}</span><span class="small muted">${esc(r.message)} · ${esc(reasonLabel(r.reason))} · ${esc(ago(r.at))}</span></span><span class="inline">${r.ok ? '' : myselfFix(r.fix, `automation-fix-${i}`)}<span class="badge ${r.ok ? 'ok' : 'stale'}">${r.ok ? 'Done' : 'Failed'}</span></span></div>`,
         )
         .join('')}
     </section>
@@ -1792,8 +1878,9 @@ const job = () => openAutomation() ?? ui.state.export;
 function openPage(id) {
   if (!id) return;
   ui.auto = { id, confirm: false };
+  if (ui.myself.id !== id) ui.myself = { id, status: null, signing: false };
   main.scrollTop = 0;
-  void refresh();
+  void refresh().then(loadMyself);
 }
 
 /** Bring the Sync & export section into view. */
@@ -1964,6 +2051,50 @@ document.addEventListener('click', (event) => {
         }),
         'Run finished.',
       );
+    case 'auto-dest':
+      return void act({ type: 'automationDestination', id: ui.auto?.id, kind: d.kind }).then(() => {
+        ui.myself = { id: ui.auto?.id ?? '', status: null, signing: false };
+      });
+    case 'myself-history':
+      return void act({
+        type: 'myselfHistory',
+        id: ui.auto?.id,
+        on: !openAutomation()?.historyFrom,
+      });
+    case 'myself-connect': {
+      const a = openAutomation();
+      if (!a) return;
+      ui.myself = {
+        id: a.id,
+        status: ui.myself.id === a.id ? ui.myself.status : null,
+        signing: true,
+      };
+      render();
+      return void api
+        .myselfConnect({
+          id: a.id,
+          provider: d.provider || undefined,
+          name: automationTitle(a),
+          schedule: automationSentence(a),
+        })
+        .then(
+          () => {
+            ui.myself.signing = false;
+            toast('Connected to myself.md.');
+            return refresh().then(loadMyself);
+          },
+          (/** @type {unknown} */ e) => {
+            ui.myself.signing = false;
+            const text = String(e instanceof Error ? e.message : e);
+            if (/cancelled/i.test(text)) return refresh();
+            return run(Promise.reject(e));
+          },
+        );
+    }
+    case 'myself-cancel':
+      return void api.myselfCancel();
+    case 'myself-open':
+      return void api.openExternal(d.url);
     case 'auto-retry':
       return void run(api.retryAutomation(ui.auto?.id), 'Retried failed days.');
     case 'auto-pause':
