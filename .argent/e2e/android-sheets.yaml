@@ -1,0 +1,42 @@
+# Android: New automation, the paywall and Connect to myself.md open as sheets (PR #143) and close
+# again. New automation and the paywall use react-native-screens' formSheet on Android; Connect is
+# an RN Modal that draws its own sheet over a dimmed strip that closes it. With Pro (sample
+# purchase) the test goes New automation → myself.md → Connect (Google listed) → the strip closes
+# it → Cancel. Without Pro, New automation opens the paywall sheet instead, and its Close closes it.
+# Prerequisites: Android emulator; Debug build on Metro started with EXPO_PUBLIC_SAMPLE_DATA=1
+#   EXPO_PUBLIC_SKIP_ONBOARDING=1 (`adb reverse tcp:8081 tcp:8081`). Works on a fresh install.
+# Side effects: none (nothing is saved; no sign-in, no network).
+# Coordinate exceptions: none.
+version: 3
+requires:
+  platform: android
+steps:
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: today-total }
+      timeout: 90000
+  - tap: { id: tab-export }
+  - await: { visible: { id: automation-new } }
+  - tap: { id: automation-new }
+  - echo: Without Pro, the paywall sheet opens and closes
+  - when:
+      visible: { id: screen-paywall }
+    steps:
+      - assert: { visible: { id: paywall-close } }
+      - tap: { id: paywall-close }
+      - await: { hidden: { id: screen-paywall } }
+      - assert: { visible: { id: automation-new } }
+  - echo: With Pro, the New automation sheet, then the Connect sheet
+  - when:
+      visible: { id: screen-automation-new }
+    steps:
+      - tap: { id: new-dest-myselfmd }
+      - tap: { id: automation-new-continue }
+      - await: { visible: { id: myselfmd-connect-open } }
+      - tap: { id: myselfmd-connect-open }
+      - await: { visible: { id: myselfmd-connect } }
+      - assert: { visible: { id: myselfmd-continue-google } }
+      - assert: { visible: { id: myselfmd-continue-apple } }
+      - tap: { id: myselfmd-connect-backdrop }
+      - await: { hidden: { id: myselfmd-connect } }
+      - assert: { visible: { id: myselfmd-connect-open } }

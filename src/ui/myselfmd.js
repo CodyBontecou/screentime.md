@@ -75,7 +75,9 @@ export function ConnectSheet({ visible, profile, onConnected, onClose }) {
         <Pressable
           accessibilityLabel="Close"
           onPress={onClose}
-          style={{ height: 48, backgroundColor: 'rgba(0,0,0,0.35)' }}
+          // Taller than the status bar it sits under (statusBarTranslucent), so it stays tappable.
+          style={{ height: 72, backgroundColor: 'rgba(0,0,0,0.35)' }}
+          testID="myselfmd-connect-backdrop"
         />
       )}
       <SafeAreaView
