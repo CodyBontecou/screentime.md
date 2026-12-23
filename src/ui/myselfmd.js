@@ -4,17 +4,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Banner, Button, Card, Label, Row, Title, Toggle, TopLink, color, s } from './kit.js';
 import { connectMyself, myselfStatus } from '../../client/myselfmd.js';
-import { usedLabel } from '../../core/myselfmd.js';
-import { dateKey, localDays } from '../../core/days.js';
+import { historyStart as coreHistoryStart, usedLabel } from '../../core/myselfmd.js';
 import { device } from '../../client/platform.js';
 
-/** How far back "Also send history" can go: what Screen Time keeps (about four weeks). */
-const historyDays = 28;
-
-/** The first day "Also send history" offers, YYYY-MM-DD. */
-export function historyStart(now = new Date()) {
-  return localDays(dateKey(new Date(now.getTime() - 864e5)), historyDays)[0]?.date ?? '';
-}
+/** The first day "Also send history" offers, YYYY-MM-DD (core/myselfmd.js). */
+export const historyStart = (now = new Date()) => coreHistoryStart(now);
 
 /** "Nov 24". @param {string} date YYYY-MM-DD */
 export function shortDate(date) {
@@ -271,7 +265,7 @@ export function MyselfFix({ entry, profile, openUrl, onConnected, testID = 'myse
         testID={testID}
       />
     );
-  if ((fix.kind === 'storage' || fix.kind === 'consent') && url)
+  if ((fix.kind === 'storage' || fix.kind === 'consent' || fix.kind === 'plan') && url)
     return (
       <Button
         kind="outline"

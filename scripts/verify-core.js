@@ -1704,6 +1704,8 @@ console.log('core: names, categories, insights ok');
     issuer: 'https://staging.example.dev/auth/realms/myselfmd',
     resource: 'https://staging.example.dev/v1',
   });
+  // "Also send history" starts four weeks back, through yesterday, on the local calendar.
+  assert.equal(m.historyStart(new Date(2026, 2, 29, 10)), '2026-03-01');
   const prod = m.myselfServer();
   const q = m.authorizeQuery(prod, {
     client: m.oauthClients.phone.id,
@@ -1812,9 +1814,28 @@ console.log('core: names, categories, insights ok');
   }
   assert.deepEqual(m.receiptResult({ outcome: 'accepted' }), { ok: true });
   const transient = m.receiptResult({ outcome: 'rejected', rejection: { code: 'transient' } });
-  assert.equal(transient.ok === false && transient.retry, true);
+  assert.equal(transient.ok === false && transient.failure.retry, true);
   const broken = m.receiptResult({ outcome: 'rejected', rejection: { code: 'checksum_invalid' } });
-  assert.equal(broken.ok === false && broken.retry, false);
+  assert.equal(broken.ok === false && broken.failure.retry, false);
+  // Older than the plan's history: a failed run with myself.md to open, never retried, and it
+  // stops the run (the days after it are older still).
+  const old = m.myselfFailure(403, {
+    error: 'history_limit',
+    reason: 'history_limit',
+    fix_url: '/cloud/apps',
+  });
+  assert.equal(old.message, 'Not sent: older than the history your myself.md plan keeps.');
+  assert.deepEqual(old.fix, { kind: 'plan', url: 'https://myself.md/cloud/apps' });
+  assert.equal(m.stopsRun(old), true);
+  assert.equal(m.retriesLater(old), false);
+  assert.equal(
+    m.myselfFailure(403, {
+      error: 'history_limit',
+      fix_url: 'https://staging.example.dev/cloud/apps',
+    }).fix.url,
+    'https://staging.example.dev/cloud/apps',
+  );
+  assert.equal(m.retriesLater(m.myselfFailure(401, null)), true);
   const summary = m.connectionSummary({
     status: {
       account: { email: 'a•••@example.com' },

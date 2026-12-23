@@ -25,7 +25,7 @@ import {
 } from './store.js';
 import { notifyFailure } from './notify.js';
 import { MyselfError } from './myselfmd.js';
-import { stopsRun } from '../core/myselfmd.js';
+import { retriesLater, stopsRun } from '../core/myselfmd.js';
 import { dateKey, localDays } from '../core/days.js';
 import { syncIfDue } from './sync.js';
 import { syncState } from './sync-state.js';
@@ -56,7 +56,9 @@ async function exportDays(dates, kind, failed, run) {
     const whole = error instanceof MyselfError && stopsRun(error.failure);
     if (dates.length === 1 || error instanceof ProRequiredError || whole) {
       if (whole && dates.length > 1) addHistoryFailure(dates, kind, run.job, error);
-      for (const date of dates) failed[date] = message(error);
+      // Older than the myself.md plan's history: never worth retrying.
+      if (!(error instanceof MyselfError) || retriesLater(error.failure))
+        for (const date of dates) failed[date] = message(error);
       return { ok: false, error };
     }
   }
@@ -68,7 +70,8 @@ async function exportDays(dates, kind, failed, run) {
       await runExport([date], kind, run);
       delete failed[date];
     } catch (error) {
-      failed[date] = message(error);
+      if (!(error instanceof MyselfError) || retriesLater(error.failure))
+        failed[date] = message(error);
       first ??= error;
     }
   }

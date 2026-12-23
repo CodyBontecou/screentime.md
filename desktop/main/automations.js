@@ -12,8 +12,10 @@ import { emptyScheduleState } from '../shared/core/schedule.js';
 /** A desktop automation: like the phone's (core/settings.js Automation), with the Mac's own
  * data choices (one combined note or one per device, which devices) and a bookmarked folder.
  * Its run state lives with it in settings.json. `name` empty means "named after its cadence
- * and destination".
- * @typedef {{id:string,name:string,folder:import('./store.js').Folder|null,subfolder:string,layout:'combined'|'split',devices:string[]|null,formats:{md:boolean,json:boolean,csv:boolean},conflict:'replace'|'keep'|'skip',schedule:import('../shared/core/settings.js').Schedule,state:import('../shared/core/schedule.js').ScheduleState}} DesktopAutomation */
+ * and destination". `destination` 'myselfmd' sends this Mac's own days to myself.md instead
+ * of writing notes (main/myselfmd.js): then `account` is the signed-in email shown, and
+ * `historyFrom` the first day of the one-time history send still to do.
+ * @typedef {{id:string,name:string,destination:'folder'|'myselfmd',account:string,historyFrom:string|null,folder:import('./store.js').Folder|null,subfolder:string,layout:'combined'|'split',devices:string[]|null,formats:{md:boolean,json:boolean,csv:boolean},conflict:'replace'|'keep'|'skip',schedule:import('../shared/core/settings.js').Schedule,state:import('../shared/core/schedule.js').ScheduleState}} DesktopAutomation */
 
 /** @param {unknown} x @returns {Record<string,any>} */
 const obj = (x) => (x && typeof x === 'object' ? /** @type {Record<string,any>} */ (x) : {});
@@ -58,6 +60,12 @@ export function parseDesktopAutomation(value) {
   return {
     id: a.id,
     name: typeof a.name === 'string' ? a.name.slice(0, 60).trim() : '',
+    destination: a.destination === 'myselfmd' ? 'myselfmd' : 'folder',
+    account: typeof a.account === 'string' ? a.account.slice(0, 120) : '',
+    historyFrom:
+      typeof a.historyFrom === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.historyFrom)
+        ? a.historyFrom
+        : null,
     folder: parseFolder(a.folder),
     subfolder: safeSubfolder(typeof a.subfolder === 'string' ? a.subfolder : '') || 'Screen Time',
     layout: a.layout === 'split' ? 'split' : 'combined',
@@ -117,6 +125,9 @@ export function automationFromExport(ex) {
   return {
     id: randomUUID().slice(0, 18),
     name: '',
+    destination: 'folder',
+    account: '',
+    historyFrom: null,
     folder: ex.folder,
     subfolder: ex.subfolder,
     layout: ex.layout,

@@ -11,6 +11,9 @@ import { mergedAliases, renamed, withAliases } from '../main/names.js';
 import { goalAlerts, summaryDates, weekOf, weeklyDue } from '../main/nudges.js';
 import { extensionLinks, icloudChoice, legalLinks } from '../main/setup.js';
 import { Exporter, exportFiles } from '../main/exporter.js';
+import { MyselfDesktop } from '../main/myselfmd.js';
+import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
 import { clipToActive, parseSiteSession } from '../main/sites.js';
 import {
   defaultDesktopSettings,
@@ -1796,6 +1799,342 @@ await test('app view: one app across days and devices, its hours, sessions and n
   assert.equal(phone.sessions, null);
   assert.equal(phone.total, '40m');
   assert.equal(phone.change, null);
+});
+
+/** A stand-in for myself.md's app API (docs/cloud/app-api.md): sign-in with PKCE, connect,
+ * known, ingest, status and disconnect, enough to drive main/myselfmd.js end to end. */
+async function fakeMyself() {
+  const st = {
+    /** @type {string|null} */ challenge: null,
+    /** @type {string|null} */ credential: null,
+    /** @type {Map<string,string>} */ stored: new Map(),
+    /** @type {{date:string,kind:string,partial:boolean}[]} */ uploads: [],
+    /** @type {Record<string,unknown>|null} */ connectBody: null,
+    known: 0,
+    deleted: 0,
+    /** @type {number|'history'|null} */ failIngest: null,
+  };
+  const server = createServer((req, res) => {
+    const chunks = /** @type {Buffer[]} */ ([]);
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const body = Buffer.concat(chunks);
+      const url = new URL(req.url ?? '/', 'http://x');
+      /** @param {number} status @param {unknown} json */
+      const send = (status, json) => {
+        res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(json));
+      };
+      const auth = req.headers.authorization ?? '';
+      if (url.pathname.endsWith('/protocol/openid-connect/token')) {
+        const form = new URLSearchParams(body.toString());
+        const verifier = form.get('code_verifier') ?? '';
+        const ok =
+          form.get('code') === 'code-1' &&
+          createHash('sha256').update(verifier).digest('base64url') === st.challenge;
+        return ok ? send(200, { access_token: 'at-1' }) : send(400, { error: 'invalid_grant' });
+      }
+      if (url.pathname === '/v1/connections' && auth === 'Bearer at-1') {
+        st.connectBody = JSON.parse(body.toString());
+        st.credential = `mup_${'a'.repeat(43)}`;
+        return send(201, {
+          upload_credential: st.credential,
+          status: { account: { email: 'sample@myself.invalid' }, storage: { used_bytes: 2048 } },
+        });
+      }
+      if (!st.credential || auth !== `Bearer ${st.credential}`)
+        return send(401, { error: 'unauthorized', reason: 'signed_out' });
+      if (url.pathname === '/v1/connection' && req.method === 'DELETE') {
+        st.deleted++;
+        st.credential = null;
+        res.writeHead(204).end();
+        return;
+      }
+      if (url.pathname === '/v1/connection')
+        return send(200, {
+          account: { email: 'sample@myself.invalid' },
+          storage: { used_bytes: 4096 },
+          open_url: 'https://myself.invalid/cloud/apps',
+        });
+      if (url.pathname === '/v1/ingest/known') {
+        st.known++;
+        const items = JSON.parse(body.toString()).items;
+        return send(200, {
+          known: items.map((/** @type {any} */ i) => st.stored.get(i.owner_date) === i.sha256),
+        });
+      }
+      if (url.pathname === '/v1/ingest') {
+        if (st.failIngest === 'history')
+          return send(403, {
+            error: 'history_limit',
+            reason: 'history_limit',
+            fix_url: '/cloud/apps',
+          });
+        if (st.failIngest) return send(st.failIngest, { error: 'quota_exceeded' });
+        const nl = body.indexOf(10);
+        const manifest = JSON.parse(body.subarray(0, nl).toString());
+        const bytes = body.subarray(nl + 1);
+        assert.equal(createHash('sha256').update(bytes).digest('hex'), manifest.sha256);
+        assert.equal(manifest.platform, 'macos');
+        st.stored.set(manifest.owner_date, manifest.sha256);
+        st.uploads.push({
+          date: manifest.owner_date,
+          kind: String(req.headers['myselfmd-upload']),
+          partial: manifest.completeness.type === 'partial',
+        });
+        return send(200, { outcome: 'accepted' });
+      }
+      send(404, {});
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', () => r(undefined)));
+  const address = server.address();
+  const origin = `http://127.0.0.1:${address && typeof address === 'object' ? address.port : 0}`;
+  return { st, origin, close: () => server.close() };
+}
+
+/** A fictional Mac day file. @param {string} date @param {boolean} partial @param {number} n */
+const macDay = (date, partial, n) =>
+  serializeDeviceDay(
+    { id: 'mac-sample', name: 'Sample Mac', platform: 'macos', kind: 'computer' },
+    date,
+    'UTC',
+    Array.from({ length: n }, (_, i) => ({
+      type: /** @type {const} */ ('applications'),
+      source: /** @type {const} */ ('native-usage'),
+      start: `${date}T0${i}:00:00.000Z`,
+      end: `${date}T0${i + 1}:00:00.000Z`,
+      native: {
+        identifier: 'Notes',
+        displayName: 'Notes',
+        durationMs: 30 * M,
+        granularity: /** @type {const} */ ('hourly-aggregate'),
+        deviceName: 'Sample Mac',
+      },
+    })),
+    { partial, now: new Date(`${date}T12:00:00Z`) },
+  );
+
+await test('myself.md: browser sign-in on 127.0.0.1, connect, dedupe, stop when signed out, disconnect', async () => {
+  const fake = await fakeMyself();
+  const dir = join(tmp, 'myself');
+  /** @type {Record<string,string|null>} */
+  const days = {};
+  /** @type {string[]} */
+  const opened = [];
+  const myself = new MyselfDesktop({
+    dir,
+    origin: fake.origin,
+    safe: null,
+    device: () => ({ id: 'mac-sample', name: 'Sample Mac' }),
+    proof: () => ({ store: 'dev' }),
+    retryMs: 1,
+    // The "browser": check the request, then come back to the app's listener with a code.
+    open: async (url) => {
+      opened.push(url);
+      const u = new URL(url);
+      const q = u.searchParams;
+      assert.equal(q.get('client_id'), 'screentime-desktop');
+      assert.equal(q.get('code_challenge_method'), 'S256');
+      assert.equal(q.get('kc_idp_hint'), 'apple');
+      assert.match(q.get('redirect_uri') ?? '', /^http:\/\/127\.0\.0\.1:\d+\/oauth$/);
+      fake.st.challenge = q.get('code_challenge');
+      const back = new URL(q.get('redirect_uri') ?? '');
+      back.searchParams.set('code', 'code-1');
+      back.searchParams.set('state', q.get('state') ?? '');
+      const page = await fetch(back);
+      assert.match(await page.text(), /Connected to myself\.md/);
+    },
+    ownDay: async (date) => days[date] ?? null,
+  });
+  assert.equal(await myself.isConnected('auto-1'), false);
+  const notConnected = await myself.send(
+    'auto-1',
+    [{ date: '2026-03-01', partial: false }],
+    'scheduled',
+  );
+  assert.equal(notConnected[0]?.outcome, 'failed');
+  const summary = await myself.connect(
+    { id: 'auto-1', name: 'Daily to myself.md', schedule: 'Every day' },
+    'apple',
+  );
+  assert.equal(summary.email, 'sample@myself.invalid');
+  assert.equal(opened.length, 1);
+  assert.deepEqual(/** @type {any} */ (fake.st.connectBody)?.device, {
+    id: 'mac-sample',
+    name: 'Sample Mac',
+    platform: 'macos',
+  });
+  assert.equal(/** @type {any} */ (fake.st.connectBody)?.purchase?.store, 'test');
+  assert.ok(await myself.isConnected('auto-1'));
+  assert.ok(
+    !(await readFile(join(dir, 'myselfmd.json'), 'utf8')).includes('at-1'),
+    'no token kept',
+  );
+
+  days['2026-03-01'] = macDay('2026-03-01', false, 2);
+  days['2026-03-02'] = macDay('2026-03-02', true, 1);
+  days['2026-02-28'] = null; // never recorded
+  const first = await myself.send(
+    'auto-1',
+    [
+      { date: '2026-02-28', partial: false },
+      { date: '2026-03-01', partial: false },
+      { date: '2026-03-02', partial: true },
+    ],
+    'scheduled',
+  );
+  assert.deepEqual(
+    first.map((r) => [r.date, r.outcome]),
+    [
+      ['2026-02-28', 'empty'],
+      ['2026-03-02', 'sent'],
+      ['2026-03-01', 'sent'],
+    ],
+  );
+  assert.deepEqual(
+    fake.st.uploads.map((u) => [u.date, u.partial]),
+    [
+      ['2026-03-02', true],
+      ['2026-03-01', false],
+    ],
+  );
+  // Refresh today: unchanged bytes are a `known` answer, not an upload; changed ones go up.
+  const again = await myself.send('auto-1', [{ date: '2026-03-02', partial: true }], 'refresh');
+  assert.equal(again[0]?.outcome, 'unchanged');
+  days['2026-03-02'] = macDay('2026-03-02', true, 2);
+  const changed = await myself.send('auto-1', [{ date: '2026-03-02', partial: true }], 'refresh');
+  assert.equal(changed[0]?.outcome, 'sent');
+  assert.equal(fake.st.uploads.length, 3);
+  assert.equal(fake.st.uploads[2]?.kind, 'scheduled');
+  // Storage full stops the run: every remaining day fails with the same message and fix.
+  fake.st.failIngest = 403;
+  days['2026-02-27'] = macDay('2026-02-27', false, 1);
+  days['2026-02-26'] = macDay('2026-02-26', false, 1);
+  const full = await myself.send(
+    'auto-1',
+    [
+      { date: '2026-02-26', partial: false },
+      { date: '2026-02-27', partial: false },
+    ],
+    'backfill',
+  );
+  assert.ok(full.every((r) => r.outcome === 'failed' && r.failure.fix.kind === 'storage'));
+  // Older than the plan's history: a 403 history_limit fails the run, with myself.md to open.
+  fake.st.failIngest = 'history';
+  const old = await myself.send('auto-1', [{ date: '2026-02-27', partial: false }], 'backfill');
+  assert.equal(old[0]?.outcome === 'failed' && old[0].failure.fix.kind, 'plan');
+  fake.st.failIngest = null;
+  assert.equal((await myself.status('auto-1')).usedBytes, 4096);
+  await myself.disconnect('auto-1');
+  assert.equal(fake.st.deleted, 1);
+  assert.equal(await myself.isConnected('auto-1'), false);
+  const out = await myself.send('auto-1', [{ date: '2026-03-01', partial: false }], 'manual');
+  assert.equal(out[0]?.outcome === 'failed' && out[0].failure.fix.kind, 'signin');
+  // A second sign-in replaces one still waiting for its browser.
+  const stuck = new MyselfDesktop({
+    dir,
+    origin: fake.origin,
+    safe: null,
+    device: () => ({ id: 'mac-sample', name: 'Sample Mac' }),
+    proof: () => ({ store: 'dev' }),
+    open: () => {},
+    ownDay: async () => null,
+  });
+  const waiting = stuck.connect({ id: 'auto-2', name: 'x', schedule: 'y' });
+  await new Promise((r) => setTimeout(r, 20));
+  stuck.cancelSignIn();
+  await assert.rejects(waiting, /cancelled/);
+  fake.close();
+});
+
+await test('myself.md automations: refresh today, history once, any device sends its own days', async () => {
+  const data = join(tmp, 'myself-auto');
+  const store = new SettingsStore(data, defaultDesktopSettings('m', 'Mac'));
+  await store.load();
+  const start = Date.parse('2026-03-02T08:00:00');
+  await store.update((s) => {
+    s.entitlement.pro = true;
+    s.export.runsHere = false; // the phone writes the notes; this Mac still sends its own days
+  });
+  await store.update(settingsChange({ type: 'automationNew' }));
+  const id = store.value.export.automations[0]?.id ?? '';
+  assert.throws(() => settingsChange({ type: 'automationDestination', id, kind: 'elsewhere' }));
+  await store.update(settingsChange({ type: 'automationDestination', id, kind: 'myselfmd' }));
+  await store.update((s) => {
+    const a = s.export.automations[0];
+    if (!a) throw new Error('no automation');
+    assert.equal(a.destination, 'myselfmd');
+    assert.ok(a.historyFrom, 'history is on the first time');
+    a.historyFrom = '2026-02-27';
+    a.account = 'sample@myself.invalid';
+    a.state.enabledAt = start - 24 * H;
+    a.state.handledThrough = start - 20 * H;
+    a.schedule.refreshToday = true;
+    a.schedule.refreshMinutes = 60;
+  });
+  /** @type {{days:string[],kind:string}[]} */
+  const sent = [];
+  let failHistory = true;
+  const exporter = new Exporter({
+    settings: () => store.value,
+    update: (c) => store.update(c),
+    read: async () => ({ days: [], pending: [] }),
+    flush: async () => {},
+    notify: () => {},
+    myself: {
+      send: async (_id, days, kind) => {
+        sent.push({ days: days.map((d) => d.date), kind });
+        return days.map((d) =>
+          kind === 'backfill' && failHistory
+            ? {
+                date: d.date,
+                partial: d.partial,
+                outcome: /** @type {const} */ ('failed'),
+                failure: {
+                  error: '401',
+                  reason: 'signed_out',
+                  message: 'Not sent: signed out of myself.md.',
+                  fix: { kind: /** @type {const} */ ('signin'), url: null },
+                  retry: false,
+                },
+              }
+            : { date: d.date, partial: d.partial, outcome: /** @type {const} */ ('sent') },
+        );
+      },
+    },
+  });
+  assert.deepEqual(exporter.blocked(true, store.value.export.automations[0]), []);
+  await exporter.tick(start + 2 * H); // 10:00
+  assert.deepEqual(sent[0], { days: ['2026-02-27', '2026-02-28', '2026-03-01'], kind: 'backfill' });
+  assert.ok(store.value.export.automations[0]?.historyFrom, 'kept after a failure');
+  assert.deepEqual(store.value.export.automations[0]?.state.failed, {}, 'history retries itself');
+  const failedRun = store.value.export.history.find((r) => !r.ok);
+  assert.equal(failedRun?.fix?.kind, 'signin');
+  assert.equal(failedRun?.reason, 'backfill');
+  // Then the 9:00 run (yesterday) and today's refresh, both to myself.md.
+  assert.ok(
+    sent.some((x) => x.days.includes('2026-03-02') && x.kind !== 'backfill'),
+    'refresh today',
+  );
+  const count = sent.length;
+  await exporter.tick(start + 2 * H + 30 * M);
+  assert.equal(sent.length, count, 'history waits an hour; refresh waits its interval');
+  failHistory = false;
+  await exporter.tick(start + 3 * H + 5 * M);
+  assert.equal(store.value.export.automations[0]?.historyFrom, null, 'history sent once');
+  assert.ok(sent.slice(count).some((x) => x.kind === 'backfill'));
+  assert.ok(
+    sent.slice(count).some((x) => x.days.includes('2026-03-02')),
+    'refreshed again',
+  );
+  // Leaving myself.md clears its account and history.
+  await store.update(settingsChange({ type: 'automationDestination', id, kind: 'folder' }));
+  assert.equal(store.value.export.automations[0]?.account, '');
+  await store.update((s) => void (s.entitlement.pro = false));
+  assert.throws(() =>
+    settingsChange({ type: 'automationDestination', id, kind: 'myselfmd' })(store.value),
+  );
 });
 
 if (failures) {

@@ -39,6 +39,32 @@ The API is the myself.md `cloud` branch's `docs/cloud/app-api.md`. Code:
   Obsidian, keep running. Days already sent stay in your myself.md account. To delete them, go to
   myself.md › Apps and storage."
 
+## Desktop
+
+- Code: `desktop/main/myselfmd.js` (sign-in, connect, upload, status, disconnect),
+  `desktop/main/exporter.js` `runMyself` and `sendHistory`, the automation page in
+  `desktop/renderer/app.js`.
+- Sign-in opens myself.md in the person's browser (client `screentime-desktop`) and waits on a
+  one-time listener at `http://127.0.0.1:<port>/oauth` for up to ten minutes; Cancel or a second
+  Connect ends it. The upload credential is kept per automation in `myselfmd.json` in the app's
+  data folder, sealed with the Keychain (Electron `safeStorage`). The access token is never
+  stored.
+- An automation's page has **Sends to: A folder | myself.md** (Pro). With myself.md the folder,
+  formats and file options are hidden; Connect offers Continue with Apple / Google and "Already
+  use myself.md? Sign in with the same account."; once connected the account shows with its
+  storage. "Also send history from [date]" is on when myself.md is picked and shows until it has
+  gone. Unlike the phone (no Save on the desktop), the history starts right after Connect.
+- A myself.md automation runs on every Mac that has it, even when another device writes the
+  notes ("Runs on this Mac" off): each device sends its own days. Refresh today works as for
+  folders; an unchanged today costs one `known` request.
+- Recent runs show "sent", "History" for the history send, and the fix on a failed run (Sign in,
+  Manage storage, Open myself.md, Restore Pro). Leaving myself.md or removing the automation
+  disconnects it, with the same Remove text as the phone.
+- Test runs only (not the Mac App Store build): `--myselfmd-server=https://…` (staging; the
+  credential stays unsealed in the data folder), `--browser-log=<file>` (write the sign-in address
+  instead of opening a browser) and `--myselfmd-days=<dir>` (send fictional day files instead of
+  this Mac's own). The e2e test `desktop-myselfmd-destination` uses all three.
+
 ## What it sends
 
 Only this device's own device-day files, byte for byte what it writes to a sync folder
@@ -51,8 +77,9 @@ sent while it isn't connected. Unlike Cloud it isn't end-to-end encrypted: mysel
 - Each run first asks `POST /v1/ingest/known` with the days' sha256 and sends only the days that
   changed, newest first, one request at a time. An unchanged re-send costs one small request.
 - Today is sent as a partial day (`completeness: partial`) when the automation includes today or
-  refreshes it (up to every hour), so myself.md has today's numbers too; the complete day replaces
-  it after midnight.
+  refreshes it ("Refresh today": every 2 hours by default, up to every 30 minutes), so myself.md
+  has today's numbers too; the complete day replaces it after midnight. A refresh with nothing
+  new is one `known` request and no upload.
 - "Also send history from [date]" sends the days from that date through yesterday once (at most
   90), with `Myselfmd-Upload: backfill`, then clears the setting. It starts right after Save
   (and is retried at most hourly at later runs while it fails).
@@ -61,16 +88,17 @@ sent while it isn't connected. Unlike Cloud it isn't end-to-end encrypted: mysel
 
 `core/myselfmd.js` `myselfFailure` turns an answer into the run's message and fix:
 
-| Answer                                 | Message (History)                                                                    | Fix            |
-| -------------------------------------- | ------------------------------------------------------------------------------------ | -------------- |
-| 401 signed_out / disconnected          | Not sent: signed out of myself.md. / … this device was disconnected on myself.md.    | Sign in        |
-| 403 quota_exceeded storage_full        | Not sent: myself.md storage is full.                                                 | Manage storage |
-| 403 plan_inactive                      | Not sent: your myself.md plan has ended.                                             | Manage storage |
-| 403 app_plan_inactive                  | Not sent: this app's paid plan has ended.                                            | Restore        |
-| 403 consent_required                   | Not sent: a parent or guardian needs to approve myself.md.                           | Open the link  |
-| 402 purchase_required                  | Not connected: your screentime.md Pro purchase belongs to another myself.md account. | Restore        |
-| 409, 401 wrong_app                     | Not sent: myself.md rejected this app / data type.                                   | Update         |
-| 429, 5xx, network, `transient` receipt | Retried once, then the day fails and is tried again at the next run.                 | none           |
+| Answer                                 | Message (History)                                                                    | Fix                            |
+| -------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------ |
+| 401 signed_out / disconnected          | Not sent: signed out of myself.md. / … this device was disconnected on myself.md.    | Sign in                        |
+| 403 quota_exceeded storage_full        | Not sent: myself.md storage is full.                                                 | Manage storage                 |
+| 403 plan_inactive                      | Not sent: your myself.md plan has ended.                                             | Manage storage                 |
+| 403 app_plan_inactive                  | Not sent: this app's paid plan has ended.                                            | Restore                        |
+| 403 history_limit                      | Not sent: older than the history your myself.md plan keeps.                          | Open myself.md (never retried) |
+| 403 consent_required                   | Not sent: a parent or guardian needs to approve myself.md.                           | Open the link                  |
+| 402 purchase_required                  | Not connected: your screentime.md Pro purchase belongs to another myself.md account. | Restore                        |
+| 409, 401 wrong_app                     | Not sent: myself.md rejected this app / data type.                                   | Update                         |
+| 429, 5xx, network, `transient` receipt | Retried once, then the day fails and is tried again at the next run.                 | none                           |
 
 A failure every day would hit (signed out, storage full, plan) stops the run: the remaining days
 fail with the same message instead of being tried one by one, and are tried again at the next
