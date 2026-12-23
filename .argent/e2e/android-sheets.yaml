@@ -18,10 +18,16 @@ steps:
   - tap: { id: tab-export }
   - await: { visible: { id: automation-new } }
   - tap: { id: automation-new }
-  - echo: Without Pro, the paywall sheet opens and closes
+  - echo: Let the sheet finish opening before choosing a branch
+  - wait: 1500
+  - await: { idle: true }
+  - echo: Without Pro (no New automation sheet), the paywall sheet must open and close
   - when:
-      visible: { id: screen-paywall }
+      hidden: { id: screen-automation-new }
     steps:
+      - await:
+          visible: { id: screen-paywall }
+          timeout: 15000
       - assert: { visible: { id: paywall-close } }
       - tap: { id: paywall-close }
       - await: { hidden: { id: screen-paywall } }
