@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Linking, Modal, Platform, ScrollView, Text, View } from 'react-native';
+import { Linking, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Banner, Button, Card, Label, Row, Title, Toggle, TopLink, color, s } from './kit.js';
@@ -59,14 +59,35 @@ export function ConnectSheet({ visible, profile, onConnected, onClose }) {
   };
   /** @type {('apple'|'google')[]} */
   const providers = Platform.OS === 'android' ? ['google', 'apple'] : ['apple', 'google'];
+  const android = Platform.OS === 'android';
   return (
     <Modal
       visible={visible}
       animationType="slide"
-      presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
+      // iOS: the system page sheet. Android has none for a Modal, so it draws one: a card from
+      // the bottom over a dimmed screen, like the iOS sheet (canvas note).
+      {...(android
+        ? { transparent: true, statusBarTranslucent: true }
+        : { presentationStyle: /** @type {const} */ ('pageSheet') })}
       onRequestClose={onClose}
     >
-      <SafeAreaView style={{ flex: 1, backgroundColor: color.ground }} testID="myselfmd-connect">
+      {android && (
+        <Pressable
+          accessibilityLabel="Close"
+          onPress={onClose}
+          // Taller than the status bar it sits under (statusBarTranslucent), so it stays tappable.
+          style={{ height: 72, backgroundColor: 'rgba(0,0,0,0.35)' }}
+          testID="myselfmd-connect-backdrop"
+        />
+      )}
+      <SafeAreaView
+        edges={android ? ['bottom'] : ['top', 'bottom', 'left', 'right']}
+        style={[
+          { flex: 1, backgroundColor: color.ground },
+          android && { borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden' },
+        ]}
+        testID="myselfmd-connect"
+      >
         <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
           <TopLink label="Cancel" onPress={onClose} testID="myselfmd-connect-cancel" />
           <Title>Connect to myself.md</Title>
