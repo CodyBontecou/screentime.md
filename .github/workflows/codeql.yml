@@ -7,9 +7,14 @@
 #                    javascript-typescript, no build needed (build-mode: none), a few minutes
 #   analyze-nightly  schedule and workflow_dispatch only, because it builds the native app like
 #                    nightly.yml does:
-#                    - swift (macOS, our Macs via pick-runner): expo prebuild -p ios, an unsigned Debug `xcodebuild build`,
+#                    - swift (macOS): expo prebuild -p ios, an unsigned Debug `xcodebuild build`,
 #                      plus the desktop app's Swift front-app helper (desktop/native)
 #                    - java-kotlin (Ubuntu): expo prebuild -p android, `:app:assembleDebug`
+#
+# The Swift scan stays on hosted macOS, not our Macs: CodeQL's build tracer injects libtrace.dylib
+# (x86_64/arm64) into every process, and macOS 27 on our runners refuses it for its arm64e system
+# binaries such as git ("missing compatible architecture"), so `database finalize` fails (CodeQL
+# 2.27.7, tried 2026-12-25 on the mini).
 #
 # paths-ignore below only filters the interpreted languages. For Swift and Java/Kotlin, CodeQL
 # scans whatever the build compiles, so results may also point at generated code under ios/ or
@@ -36,49 +41,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Our Macs first (any runner labelled screentime-mac: the mini or the MacBook); GitHub-hosted macOS
-  # only for fork PRs and Dependabot runs (outside code never runs on our Macs) and as a last
-  # resort when none of our runners is online. Without the CI_RUNNER_TOKEN secret it can't see
-  # the runners and picks our Macs. The fork check here is not the security boundary: a fork's
-  # pull_request run uses the fork's copy of this file. "Require approval for all external
-  # contributors" (already set) is.
-  pick-runner:
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      macos: ${{ steps.pick.outputs.macos }}
-      where: ${{ steps.pick.outputs.where }}
-    steps:
-      - name: Choose our Macs or hosted macOS
-        id: pick
-        env:
-          RUNNER_TOKEN: ${{ secrets.CI_RUNNER_TOKEN }}
-          SAME_REPO: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-          ACTOR: ${{ github.actor }}
-        run: |
-          set -uo pipefail
-          label=screentime-mac
-          hosted='"macos-latest"'
-          mac="[\"self-hosted\",\"macOS\",\"$label\"]"
-          pick() {
-            echo "macos=$1" >> "$GITHUB_OUTPUT"
-            echo "where=$2" >> "$GITHUB_OUTPUT"
-            echo "macOS jobs run on: $2 ($3)"
-            exit 0
-          }
-          [ "$SAME_REPO" = true ] || pick "$hosted" hosted "pull request from a fork"
-          case "$ACTOR" in dependabot*) pick "$hosted" hosted "Dependabot run" ;; esac
-          [ -n "$RUNNER_TOKEN" ] || pick "$mac" mac "no CI_RUNNER_TOKEN, so our Macs by default"
-          online=$(curl -fsS --max-time 20 \
-            -H "Authorization: Bearer $RUNNER_TOKEN" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runners?per_page=100" |
-            jq --arg l "$label" '[.runners[] | select(.status == "online") | select(any(.labels[]; .name == $l))] | length') \
-            || pick "$mac" mac "could not list runners, so our Macs by default"
-          [ "${online:-0}" -gt 0 ] && pick "$mac" mac "$online runner(s) online"
-          pick "$hosted" hosted "no runner online"
-
   analyze-pr:
     name: Analyze (${{ matrix.language }})
     if: ${{ github.event_name != 'workflow_dispatch' }}
@@ -115,9 +77,7 @@ jobs:
   analyze-nightly:
     name: Analyze (${{ matrix.language }})
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-    needs: pick-runner
-    # Swift builds on our Macs (pick-runner); Java/Kotlin stays on Ubuntu.
-    runs-on: ${{ matrix.language == 'swift' && fromJSON(needs.pick-runner.outputs.macos) || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout }}
     permissions:
       security-events: write
@@ -128,7 +88,7 @@ jobs:
       matrix:
         include:
           - language: swift
-            runner: pick-runner
+            runner: macos-latest
             timeout: 120
           - language: java-kotlin
             runner: ubuntu-latest
