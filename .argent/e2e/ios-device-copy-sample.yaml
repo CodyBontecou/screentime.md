@@ -1,0 +1,63 @@
+# iOS copy names the device it runs on and iOS as the background scheduler: Export ("This iPhone",
+# "On this iPhone", "Files › On My iPhone", "Show this iPhone in the desktop app"), the Goals
+# footer ("otherwise this iPhone", "when iOS gives the app background time") and the Scheduled
+# exports footer ("iOS decides…", "late Screen Time data"). On an iPad run it with
+# `--var DEVICE=iPad`: the iPhone build runs there and must say iPad.
+#
+# Prerequisites: iOS simulator (iPhone or iPad); Debug build of tech.isolated.screentime on Metro
+#   started with EXPO_PUBLIC_SAMPLE_DATA=1; onboarding done (onboarding-first-note) with the
+#   destination left at "On this <device>" and no sync folder chosen.
+# Side effects: none (reads only; nothing is changed or exported).
+# Coordinate exceptions: none. The recorder kept points for the tab and row taps (its pre-tap tree
+#   missed them); they replay through the ids `describe` showed at those points.
+version: 2
+requires:
+  platform: ios
+vars:
+  DEVICE: iPhone
+steps:
+  - echo: Restart screentime.md (sample, onboarded). Expect Today
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: view-phone }
+      timeout: 30000
+  - await:
+      visible: { id: tab-export }
+      timeout: 10000
+  - await: { idle: true }
+
+  - echo: Export tab. Expect this device named by its kind
+  - tap: { id: tab-export }
+  - await: { visible: { id: sync-row } }
+  - await: { idle: true }
+  - await: { visible: { text: 'Show this {{var:DEVICE}} in the desktop app' } }
+  - await: { text: { in: { id: segment-phone }, contains: 'This {{var:DEVICE}}' } }
+  - scroll-to: { target: { id: dest-documents } }
+  - await:
+      {
+        text:
+          { in: { id: dest-documents }, contains: 'Files › On My {{var:DEVICE}} › screentime.md' },
+      }
+  - await: { text: { in: { id: dest-documents }, contains: 'On this {{var:DEVICE}}' } }
+
+  - echo: Goals & weekly summary. Expect the footer to name this device and iOS
+  - scroll-to: { target: { id: nudges-row }, direction: up }
+  - tap: { id: nudges-row }
+  - await: { visible: { id: nudges-weekly } }
+  - await: { idle: true }
+  - scroll-to: { target: { id: nudges-done } }
+  - await:
+      visible:
+        text: 'otherwise this {{var:DEVICE}}. Alerts are checked when you open the app and when iOS gives the app background time, which iOS decides'
+
+  - echo: Done, back on Export; open Scheduled exports. Expect the iOS footer
+  - tap: { id: nudges-done }
+  - await: { visible: { id: nudges-row } }
+  - await: { idle: true }
+  - scroll-to: { target: { id: schedule-row }, direction: up }
+  - tap: { id: schedule-row }
+  - await: { visible: { id: schedule-later } }
+  - await: { idle: true }
+  - scroll-to: { target: { text: iOS decides when background work runs } }
+  - await: { visible: { text: iOS decides when background work runs } }
+  - await: { visible: { text: "so late Screen Time data isn't cut off" } }

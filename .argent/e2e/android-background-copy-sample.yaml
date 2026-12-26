@@ -1,0 +1,49 @@
+# Android copy names Android as the background scheduler, not iOS: the Goals footer ("when
+# Android gives the app background time, which Android decides") and the Scheduled exports
+# footer ("Android decides when background work runs… late usage data"). Export's sync row
+# says "this phone".
+#
+# Prerequisites: Android emulator or phone; Debug build of tech.isolated.screentime on Metro
+#   started with EXPO_PUBLIC_SAMPLE_DATA=1 (reachable through `adb reverse`); onboarding done
+#   (sample build: Get started → … → Start 7-day free trial → See today) and no sync folder
+#   chosen. English locale.
+# Side effects: none (reads only; nothing is changed or exported).
+# Coordinate exceptions: none. The recorder kept a point for the Export tab tap (the label sits
+#   in an unlabelled child view); it replays through the tab's id, tab-export.
+version: 2
+requires:
+  platform: android
+steps:
+  - echo: Restart screentime.md (sample, onboarded). Expect Today
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: today-total }
+      timeout: 30000
+  - await:
+      visible: { id: tile-yesterday }
+      timeout: 15000
+  - await: { idle: true }
+
+  - echo: Export tab, then Goals & weekly summary. Expect the footer to name Android, not iOS
+  - tap: { id: tab-export }
+  - await: { visible: { id: nudges-row } }
+  - await: { idle: true }
+  - await: { visible: { text: Show this phone in the desktop app } }
+  - tap: { id: nudges-row }
+  - await: { visible: { id: nudges-weekly } }
+  - await: { idle: true }
+  - scroll-to: { target: { id: nudges-done } }
+  - await:
+      visible:
+        text: otherwise this phone. Alerts are checked when you open the app and when Android gives the app background time, which Android decides
+
+  - echo: Done, back on Export; open Scheduled exports. Expect the Android footer
+  - tap: { id: nudges-done }
+  - await: { visible: { id: schedule-row } }
+  - await: { idle: true }
+  - tap: { id: schedule-row }
+  - await: { visible: { id: schedule-later } }
+  - await: { idle: true }
+  - scroll-to: { target: { text: Android decides when background work runs } }
+  - await: { visible: { text: Android decides when background work runs } }
+  - await: { visible: { text: "so late usage data isn't cut off" } }
