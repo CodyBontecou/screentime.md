@@ -11,6 +11,11 @@
 #                      plus the desktop app's Swift front-app helper (desktop/native)
 #                    - java-kotlin (Ubuntu): expo prebuild -p android, `:app:assembleDebug`
 #
+# The Swift scan stays on hosted macOS, not our Macs: CodeQL's build tracer injects libtrace.dylib
+# (x86_64/arm64) into every process, and macOS 27 on our runners refuses it for its arm64e system
+# binaries such as git ("missing compatible architecture"), so `database finalize` fails (CodeQL
+# 2.27.7, tried 2026-12-25 on the mini).
+#
 # paths-ignore below only filters the interpreted languages. For Swift and Java/Kotlin, CodeQL
 # scans whatever the build compiles, so results may also point at generated code under ios/ or
 # android/ and at dependencies compiled from node_modules (Expo modules, CocoaPods).
