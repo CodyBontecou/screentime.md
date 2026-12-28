@@ -1,0 +1,40 @@
+# Checks that the app with the 2026-12 dependency bump (gesture-handler 3.5.2, Expo SDK 58 patch
+# releases, Reanimated 4.8.1, Worklets 0.14.1) launches on an Android emulator with fictional sample data and that
+# the Today, Trends, Export and History tabs and the Pro screen render without an error screen.
+#
+# Prerequisites: an Android emulator with a standalone build (no Metro needed) made with EXPO_PUBLIC_SAMPLE_DATA=1
+#   EXPO_PUBLIC_SKIP_ONBOARDING=1 (and EXPO_PUBLIC_ALLOW_SAMPLE=1 for a Release build). Works on a
+#   fresh install: the build skips onboarding by itself and uses only sample data.
+# Side effects: none (read-only navigation).
+version: 2
+requires:
+  platform: android
+steps:
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: today-total }
+      timeout: 90000
+  - assert:
+      visible: { id: today-change }
+  - await: { idle: true }
+  - tap: { id: tab-trends }
+  - await:
+      visible: { id: trends-insights }
+      timeout: 20000
+  - tap: { id: tab-export }
+  - await:
+      visible: { id: screen-export }
+      timeout: 20000
+  - tap: { id: tab-history }
+  - await: { idle: true }
+  - tap: { id: tab-today }
+  - await:
+      visible: { id: today-total }
+      timeout: 15000
+  - tap: { id: pro-chip }
+  - await:
+      visible: { id: screen-pro }
+      timeout: 15000
+  - tap: { id: tab-today }
+  - await:
+      visible: { id: today-total }
