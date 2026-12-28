@@ -99,5 +99,16 @@ make_ipa e_app_false false "$ST" true;            expect e_app_false fail
 make_ipa f_ext_false true "$ST" false;            expect f_ext_false fail
 make_ipa g_no_ext true "" "";                     expect g_no_ext pass
 
+# A store release refuses every QA switch client/env.js reads, including the skip-onboarding one.
+for flag in $(grep -oE 'process\.env\.EXPO_PUBLIC_[A-Z0-9_]+' "$(dirname "$script")/../client/env.js" | sed 's/process\.env\.//' | sort -u); do
+  status=0
+  out=$(env "$flag=1" "$script" --no-upload 2>&1) || status=$?
+  if [ $status -ne 0 ] && echo "$out" | grep -q "refusing to build a store release.*"; then
+    echo "PASS refuses $flag"
+  else
+    echo "FAIL refuses $flag: exit $status"; failures=$((failures + 1))
+  fi
+done
+
 [ $failures -eq 0 ] || { echo "$failures failed"; exit 1; }
 echo "all passed"

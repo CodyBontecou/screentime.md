@@ -10,6 +10,7 @@
     "moduleResolution": "NodeNext",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["node"],
+    "paths": { "string_decoder": ["./node_modules/@types/node/string_decoder.d.ts"] },
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noImplicitReturns": true,

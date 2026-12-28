@@ -2,7 +2,7 @@ import { getJSON, setJSON } from './db.js';
 import { parseSettings } from '../core/settings.js';
 import { emptyScheduleState } from '../core/schedule.js';
 import { freeEntitlement } from '../core/plans.js';
-import { devPro } from './env.js';
+import { devPro, skipOnboarding } from './env.js';
 
 /** @typedef {import('../core/settings.js').Settings} Settings */
 /** @typedef {{id:string,at:number,kind:'manual'|'scheduled'|'retry'|'refresh'|'first',dates:string[],formats:string[],destination:string,status:'done'|'failed'|'partial'|'skipped',files:number,message:string}} HistoryEntry */
@@ -25,6 +25,8 @@ export function touch() {
 }
 
 let settingsCache = parseSettings(getJSON('settings', null));
+if (skipOnboarding && !settingsCache.onboarded)
+  settingsCache = { ...settingsCache, onboarded: true };
 export function settings() {
   return settingsCache;
 }

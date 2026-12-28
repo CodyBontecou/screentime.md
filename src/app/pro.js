@@ -18,9 +18,10 @@ export default function ProScreen() {
   const [message, setMessage] = useState('');
   const now = Date.now();
   const inTrial = ent.pro && ent.trialEndsAt !== null && ent.trialEndsAt > now;
+  const length = ent.trialDays ?? trialDays;
   const trialDay =
     inTrial && ent.trialEndsAt
-      ? Math.min(trialDays, trialDays - Math.ceil((ent.trialEndsAt - now) / 86400000) + 1)
+      ? Math.min(length, length - Math.ceil((ent.trialEndsAt - now) / 86400000) + 1)
       : 0;
   const date = (/** @type {number|null} */ ms) =>
     ms
@@ -125,7 +126,7 @@ export default function ProScreen() {
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             <Text style={{ fontSize: 13, fontWeight: '600', color: color.ink }}>Trial</Text>
             <Text style={[mono, { fontSize: 13, color: color.text2 }]}>
-              day {trialDay} of {trialDays}
+              day {trialDay} of {length}
             </Text>
           </View>
           <View
@@ -134,7 +135,7 @@ export default function ProScreen() {
             <View
               style={{
                 height: 6,
-                width: `${(trialDay / trialDays) * 100}%`,
+                width: `${(trialDay / length) * 100}%`,
                 backgroundColor: color.accent,
                 borderRadius: 3,
               }}

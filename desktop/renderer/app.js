@@ -9,7 +9,7 @@ const syncEl = /** @type {HTMLElement} */ (document.getElementById('sync-status'
 /** First-run setup (steps 1–5) and the unlock screen (step 6). `kind`: how this Mac joins the
  * iPhone; `writer`: which device writes the daily note.
  * @typedef {{active:boolean,step:number,kind:'folder'|'cloud'|'solo'|null,writer:'phone'|'mac'|null,restoring:boolean,pairStarted:boolean}} Setup */
-/** @type {{date:string,metric:'focused'|'running',span:number,filter:string,period:Json,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],archived:Json[],deviceEdit:string|null,deviceConfirm:{id:string,type:'deleteFiles'|'delete'}|null,pairing:{code:string,expiresAt:number}|null,cloudLink:{code:string,expiresAt:number}|null,cloudRecovery:string|null,cloudConfirm:''|'leave'|'destroy',syncPick:''|'cloud',open:Set<string>,recent:Json[],preview:Json[]|null,renaming:string|null,setup:Setup}} */
+/** @type {{date:string,metric:'focused'|'running',span:number,filter:string,period:Json,state:Json,overview:Json,icons:Map<string,string|null>,devices:Json[],viewOnly:Json[],archived:Json[],deviceEdit:string|null,deviceConfirm:{id:string,type:'deleteFiles'|'delete'}|null,pairing:{code:string,expiresAt:number}|null,cloudLink:{code:string,expiresAt:number}|null,cloudRecovery:string|null,cloudConfirm:''|'leave'|'destroy'|'rotate',syncPick:''|'cloud',open:Set<string>,recent:Json[],preview:Json[]|null,renaming:string|null,setup:Setup}} */
 const ui = {
   date: today(),
   span: 1,
@@ -638,6 +638,10 @@ function placeBars() {
 
 // ---------- Sync & export (the bottom of the one page) ----------
 
+/** What changing the cloud sync key does, for the confirmation. @param {string} here */
+const rotateText = (here) =>
+  `A new key replaces the current one and the recovery key. Removed devices, and anyone with the old key or recovery key, can't read anything synced after this. Your other devices stop syncing until they join again with a code from this ${here}.`;
+
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /** Node icons for the flow diagram (stroke, 24-unit box). */
@@ -788,15 +792,17 @@ function cloudControls(s) {
     : '';
   const confirm =
     ui.cloudConfirm === 'leave'
-      ? `<div class="warn small">This Mac stops cloud sync and its files are removed from the cloud. Your other devices keep syncing. The sync key isn’t revoked: anyone who has it can still read new files. To shut them out, delete cloud data and start a new group.<div class="inline"><button class="btn danger" data-act="cloud-leave" data-testid="cloud-leave-confirm">Stop on this Mac</button><button class="btn" data-act="cloud-cancel">Cancel</button></div></div>`
+      ? `<div class="warn small">This Mac stops cloud sync and its files are removed from the cloud. Your other devices keep syncing. The sync key isn’t revoked: anyone who has it can still read new files. To shut them out, change the key from a device that stays.<div class="inline"><button class="btn danger" data-act="cloud-leave" data-testid="cloud-leave-confirm">Stop on this Mac</button><button class="btn" data-act="cloud-cancel">Cancel</button></div></div>`
       : ui.cloudConfirm === 'destroy'
         ? `<div class="warn small">Every device's synced files are deleted from screentime.md Cloud and the key stops working everywhere. Data on each device stays.<div class="inline"><button class="btn danger" data-act="cloud-destroy" data-testid="cloud-destroy-confirm">Delete cloud data</button><button class="btn" data-act="cloud-cancel">Cancel</button></div></div>`
-        : '';
+        : ui.cloudConfirm === 'rotate'
+          ? `<div class="warn small">${esc(rotateText('Mac'))}<div class="inline"><button class="btn danger" data-act="cloud-rotate" data-testid="cloud-rotate-confirm">Change key</button><button class="btn" data-act="cloud-cancel">Cancel</button></div></div>`
+          : '';
   return `<div class="row flat"><span class="label"><span>On, end-to-end encrypted</span><span class="small muted" data-testid="cloud-last">${c.lastAt ? `Last synced ${esc(ago(new Date(c.lastAt).toISOString()))}` : 'Not synced yet'}</span></span><button class="btn" data-act="cloud-sync" data-testid="cloud-sync">Sync now</button></div>
     ${c.error ? `<div class="warn small" data-testid="cloud-error">${esc(c.error)}</div>` : ''}
     ${!c.pro ? '<div class="warn small">Pro has ended, so cloud sync is paused.</div>' : ''}
     ${recovery}${link}${confirm}
-    <div class="inline"><button class="btn primary" data-act="cloud-link" data-testid="cloud-link">Add a device</button><button class="btn" data-act="cloud-recovery" data-testid="cloud-show-recovery">Recovery key</button><button class="btn" data-act="cloud-ask-leave" data-testid="cloud-leave">Stop on this Mac</button><button class="btn danger" data-act="cloud-ask-destroy" data-testid="cloud-destroy">Delete cloud data</button></div>`;
+    <div class="inline"><button class="btn primary" data-act="cloud-link" data-testid="cloud-link">Add a device</button><button class="btn" data-act="cloud-recovery" data-testid="cloud-show-recovery">Recovery key</button><button class="btn" data-act="cloud-ask-rotate" data-testid="cloud-rotate">Change key</button><button class="btn" data-act="cloud-ask-leave" data-testid="cloud-leave">Stop on this Mac</button><button class="btn danger" data-act="cloud-ask-destroy" data-testid="cloud-destroy">Delete cloud data</button></div>`;
 }
 
 /** The sync folder's place, health and the phone it waits for. @param {Json} s */
@@ -1470,8 +1476,49 @@ async function load() {
   if (ui.open.has('preview')) ui.preview = await api.preview();
 }
 
+/** Key for a text field inside a `data-form` form, so it can be found again after a redraw. */
+function fieldKey(/** @type {HTMLInputElement} */ input) {
+  const form = input.closest('form[data-form]');
+  if (!(form instanceof HTMLElement) || !input.name) return null;
+  return `${form.dataset.form}|${form.dataset.id ?? ''}|${input.name}`;
+}
+
+/** Remember what was typed into forms (join code, rename) and return a function that puts it
+ * back, with focus and caret, after `main.innerHTML` is replaced. */
+function saveFormFields() {
+  const active = document.activeElement;
+  /** @type {Map<string, {value: string, focus: boolean, start: number|null, end: number|null}>} */
+  const saved = new Map();
+  for (const input of main.querySelectorAll('form[data-form] input[type="text"]')) {
+    if (!(input instanceof HTMLInputElement)) continue;
+    const key = fieldKey(input);
+    if (key && (input.value !== input.defaultValue || input === active))
+      saved.set(key, {
+        value: input.value,
+        focus: input === active,
+        start: input.selectionStart,
+        end: input.selectionEnd,
+      });
+  }
+  return () => {
+    if (!saved.size) return;
+    for (const input of main.querySelectorAll('form[data-form] input[type="text"]')) {
+      if (!(input instanceof HTMLInputElement)) continue;
+      const key = fieldKey(input);
+      const was = key && saved.get(key);
+      if (!was) continue;
+      input.value = was.value;
+      if (was.focus && !(document.activeElement instanceof HTMLInputElement)) {
+        input.focus();
+        if (was.start !== null && was.end !== null) input.setSelectionRange(was.start, was.end);
+      }
+    }
+  };
+}
+
 function render() {
   if (!ui.state) return;
+  const restoreFields = saveFormFields();
   const keep =
     document.activeElement instanceof HTMLInputElement
       ? document.activeElement.dataset.change
@@ -1481,11 +1528,13 @@ function render() {
   document.body.dataset.screen = mode;
   if (mode !== 'app') {
     main.innerHTML = setupScreen(mode);
+    restoreFields();
     if (keep)
       /** @type {HTMLElement|null} */ (main.querySelector(`[data-change="${keep}"]`))?.focus();
     return;
   }
   main.innerHTML = ui.span > 1 ? periodPage() : overviewPage();
+  restoreFields();
   placeBars();
   void fillIcons();
   const s = ui.state;
@@ -1632,8 +1681,25 @@ document.addEventListener('click', (event) => {
       return void run(api.cloudSyncNow());
     case 'cloud-ask-leave':
     case 'cloud-ask-destroy':
-      ui.cloudConfirm = d.act === 'cloud-ask-leave' ? 'leave' : 'destroy';
+    case 'cloud-ask-rotate':
+      ui.cloudConfirm =
+        d.act === 'cloud-ask-leave'
+          ? 'leave'
+          : d.act === 'cloud-ask-destroy'
+            ? 'destroy'
+            : 'rotate';
       return render();
+    case 'cloud-rotate':
+      ui.cloudConfirm = '';
+      ui.cloudLink = null;
+      return void api.cloudRotate().then(
+        (/** @type {Json} */ r) => {
+          ui.cloudRecovery = r.recovery;
+          toast('Cloud sync key changed.');
+          return refresh();
+        },
+        (/** @type {unknown} */ e) => run(Promise.reject(e)),
+      );
     case 'cloud-cancel':
       ui.cloudConfirm = '';
       return render();

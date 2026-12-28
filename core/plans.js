@@ -1,5 +1,6 @@
 /** @typedef {'yearly'|'weekly'|'lifetime'} PlanId */
-/** @typedef {{pro:boolean,plan:PlanId|null,expiresAt:number|null,trialEndsAt:number|null,checkedAt:number}} Entitlement */
+/** @typedef {{pro:boolean,plan:PlanId|null,expiresAt:number|null,trialEndsAt:number|null,checkedAt:number,trialDays?:number}} Entitlement */
+/* `trialDays` is the length of the trial in progress, when the store's offer gave one. */
 
 export const productIds = /** @type {const} */ ({
   yearly: 'tech.isolated.screentime.pro.yearly',

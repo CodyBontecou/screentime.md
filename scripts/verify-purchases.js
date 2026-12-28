@@ -203,6 +203,15 @@ reset();
 store.onRequest = () => setImmediate(() => store.onError?.({ code: 'user-cancelled' }));
 await assert.rejects(purchases.buy(yearly), /cancelled/);
 assert.equal(db.has('trial-started'), false, 'A cancelled trial leaves no marker');
+// A cancel that rejects requestPurchase itself is reported the same way.
+store.onRequest = () => {
+  throw Object.assign(new Error('User cancelled the purchase'), { code: 'user-cancelled' });
+};
+await assert.rejects(purchases.buy(yearly), /^Error: cancelled$/);
+store.onRequest = () => {
+  throw new Error('Store unavailable');
+};
+await assert.rejects(purchases.buy(yearly), /Store unavailable/);
 store.onRequest = (/** @type {string} */ sku) => {
   store.subscriptions = [{ productId: sku, isActive: true }];
   setImmediate(() => store.onPurchase?.({ productId: sku, purchaseState: 'purchased' }));

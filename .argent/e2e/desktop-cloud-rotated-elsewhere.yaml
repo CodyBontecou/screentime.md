@@ -1,0 +1,171 @@
+# screentime.md Cloud key change, seen from both sides on the Mac (issue #28, PR #62).
+# A second device ("QA Peer", scripts/cloud-peer.mjs: the real core/cloud.js client with synthetic
+# files only) starts a group and the Mac joins it with a pairing code. The peer changes the key:
+# its old key must now get 410, the Mac's Sync now must show "The sync key was changed on another
+# device", Stop on this Mac must succeed although the group is gone, and joining again with the
+# peer's new code must bring QA Peer's files back. The peer checks the Mac uploaded under the new
+# key. Then the Mac changes the key itself (Change key, confirm): a new recovery key shows, the
+# card keeps syncing without error, QA Peer leaves the mirror, and the peer's key now gets 410.
+#
+# Prerequisites: a LOCAL sync server on 127.0.0.1:8797 that accepts test proofs, with the current
+# cloud/schema.sql (it needs the `moved` table). In cloud/:
+#   npx wrangler d1 execute screentime-md-cloud --local --file=schema.sql
+#   npx wrangler dev --local --port 8797 --ip 127.0.0.1 --var ALLOW_DEV_PROOF:1
+# and `node desktop/scripts/prepare.js` once (as `npm start` does). The first script step resets
+# the Mac's data folder (onboarded, cloud off) and the peer's key before the app launches.
+# Run: argent e2e run desktop-cloud-rotated-elsewhere --platform chromium
+# Side effects: rewrites /tmp/claude-501/qa/data-rotated-elsewhere (the app records this Mac's
+# front app into it while open) and /tmp/claude-501/qa/peer-rotate; creates, rotates and deletes
+# groups on the LOCAL server only (rotated ids stay retired there). Never touches the real
+# server (sync.screentime.md), the real app's data, iCloud or any Screen Time data.
+# Coordinate exceptions: none.
+version: 3
+requires:
+  platform: chromium
+steps:
+  - echo: "Fresh state: the Mac's data folder (onboarded, cloud off) and no peer key"
+  - script:
+      path: scripts/cloud-peer.mjs
+      env:
+        PEER_ACTION: reset
+  - launch:
+      chromium:
+        path: ../../desktop
+        args:
+          - --data-dir=/tmp/claude-501/qa/data-rotated-elsewhere
+          - --dev-pro
+          - --cloud-base=http://127.0.0.1:8797
+  - echo: Peer device (script) starts a cloud group with a synthetic phone and
+      offers a pairing code
+  - script:
+      path: scripts/cloud-peer.mjs
+      env:
+        PEER_ACTION: start
+  - tap:
+      id: sync-status
+  - tap:
+      id: sync-method-cloud
+  - type:
+      into:
+        id: cloud-code
+      text: '{{output:code}}'
+  - await:
+      visible:
+        text: QA Peer
+        within:
+          id: flow
+      timeout: 15000
+  - await:
+      text:
+        in:
+          id: cloud-last
+        contains: Last synced
+      timeout: 10000
+  - echo: Mac joined; QA Peer shown. Peer changes the key on its side (old key must
+      get 410), re-uploads and offers a new code
+  - script:
+      path: scripts/cloud-peer.mjs
+      env:
+        PEER_ACTION: rotate
+  - tap:
+      id: cloud-sync
+  - await:
+      text:
+        in:
+          id: cloud-error
+        contains: The sync key was changed on another device
+      timeout: 15000
+  - tap:
+      id: cloud-leave
+  - await:
+      visible:
+        id: cloud-leave-confirm
+      timeout: 5000
+  - tap:
+      id: cloud-leave-confirm
+  - await:
+      visible:
+        id: cloud-code
+      timeout: 10000
+  - assert:
+      hidden:
+        text: QA Peer
+  - echo: Mac off cloud, no error. Join again with the peer's new code; expect QA
+      Peer back
+  - type:
+      into:
+        id: cloud-code
+      text: '{{output:code}}'
+  - await:
+      visible:
+        text: QA Peer
+        within:
+          id: flow
+      timeout: 15000
+  - assert:
+      hidden:
+        id: cloud-error
+  - script:
+      path: scripts/cloud-peer.mjs
+      env:
+        PEER_ACTION: check
+  - echo: Mac back in the group under the new key. Now change the key from this Mac;
+      expect a new recovery key and the card still syncing
+  - tap:
+      id: cloud-rotate
+  - await:
+      visible:
+        id: cloud-rotate-confirm
+      timeout: 5000
+  - tap:
+      id: cloud-rotate-confirm
+  - await:
+      visible:
+        id: cloud-recovery
+      timeout: 15000
+  - await:
+      text:
+        in:
+          id: cloud-last
+        contains: Last synced
+      timeout: 10000
+  - assert:
+      hidden:
+        id: cloud-error
+  - assert:
+      hidden:
+        text: QA Peer
+  - script:
+      path: scripts/cloud-peer.mjs
+      env:
+        PEER_ACTION: shut-out
+  - tap:
+      text: I saved it
+  - await:
+      hidden:
+        id: cloud-recovery
+      timeout: 5000
+  - await:
+      idle: true
+shutdown:
+  - echo: "Clean up: delete the Mac's cloud group, then the peer's (no-op once gone)"
+  - when:
+      visible:
+        id: cloud-destroy
+    steps:
+      - tap:
+          id: cloud-destroy
+      - await:
+          visible:
+            id: cloud-destroy-confirm
+          timeout: 5000
+      - tap:
+          id: cloud-destroy-confirm
+      - await:
+          visible:
+            id: cloud-start
+          timeout: 15000
+  - script:
+      path: scripts/cloud-peer.mjs
+      env:
+        PEER_ACTION: destroy

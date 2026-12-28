@@ -23,7 +23,7 @@ import { ProofError, parseProof, verifyProof } from './stores.js';
 /** `PURCHASE_SECRET` keys the purchase hashes. `RATE` limits the unauthenticated and store-calling
  * requests per IP. `storeFetch` replaces fetch for the store APIs in tests.
  * @typedef {import('./stores.js').StoreEnv & {DB:D1,BLOBS:R2,PURCHASE_SECRET?:string,RATE?:RateLimit,storeFetch?:import('./stores.js').Fetch}} Env */
-/** @typedef {{id:string,paidUntil:number|null}} Group */
+/** @typedef {{id:string,paidUntil:number|null,purchase:string}} Group */
 
 const limits = {
   fileBytes: 8 * 1024 * 1024,
@@ -42,6 +42,9 @@ const limits = {
   retentionMs: 30 * 86400000,
   // Groups deleted per scheduled run, to stay within a run's subrequests; the next run goes on.
   purgePerRun: 5,
+  // Batches of 500 blobs one delete request or whole purge run handles (2 subrequests each, so
+  // about 20 plus a few: within the Workers free plan's 50 subrequests).
+  deleteBatches: 10,
 };
 const idPattern = /^[0-9a-z]{26}$/;
 const tokenPattern = /^[0-9a-z]{52}$/;
@@ -70,21 +73,34 @@ function same(a, b) {
   return diff === 0;
 }
 
-/** The group a request is authorized for, or null. @param {Request} request @param {Env} env
- * @returns {Promise<Group|null>} */
+/** The group a request is authorized for; `moved` when its key was replaced (rotation); null
+ * otherwise. @param {Request} request @param {Env} env @returns {Promise<Group|'moved'|null>} */
 async function authorize(request, env) {
   const m = /^Bearer ([0-9a-z]{26})\.([0-9a-z]{52})$/.exec(
     request.headers.get('authorization') ?? '',
   );
   if (!m?.[1] || !m[2]) return null;
-  /** @type {{ auth_hash: string, paid_until: number|null }|null} */
-  const row = await env.DB.prepare('select auth_hash, paid_until from groups where id = ?')
+  /** @type {{ auth_hash: string, paid_until: number|null, purchase: string }|null} */
+  const row = await env.DB.prepare(
+    'select auth_hash, paid_until, purchase from groups where id = ?',
+  )
     .bind(m[1])
     .first();
-  return row && same(row.auth_hash, await sha256(m[2]))
-    ? { id: m[1], paidUntil: row.paid_until }
+  if (!row) return (await moved(m[1], env)) ? 'moved' : null;
+  return same(row.auth_hash, await sha256(m[2]))
+    ? { id: m[1], paidUntil: row.paid_until, purchase: row.purchase }
     : null;
 }
+
+/** Whether a group id was replaced by a key rotation. @param {string} id @param {Env} env */
+async function moved(id, env) {
+  return !!(await env.DB.prepare('select 1 as x from moved where id = ?').bind(id).first());
+}
+const movedError = () =>
+  fail(
+    410,
+    'The sync key was changed on another device. Stop cloud sync here, then join again with a code from one of your devices.',
+  );
 
 /** @param {Group} group */
 const lapsed = (group) => group.paidUntil !== null && group.paidUntil + limits.graceMs < Date.now();
@@ -173,6 +189,8 @@ async function createGroup(request, env) {
   const existing = await env.DB.prepare('select auth_hash from groups where id = ?')
     .bind(group)
     .first();
+  // An old key (or its recovery key) can't bring a rotated group back.
+  if (!existing && (await moved(group, env))) return movedError();
   // Joining a group needs only its key: the purchase that started it covers it.
   if (existing) return same(existing.auth_hash, hash) ? json({ ok: true }) : fail(409, 'Taken.');
   if (!(await allowed(request, env, 'create'))) return slowDown();
@@ -203,6 +221,38 @@ async function renewGroup(request, group, env) {
     .bind(paid.paidUntil, paid.purchase, group.id)
     .run();
   return warned(json({ ok: true, paidUntil: paid.paidUntil }), warnings);
+}
+
+/** Move the group to a new sync key (docs/cloud-sync.md, "Changing the key"): create the new
+ * group with the same purchase and paid-until, remember the old id, then delete everything the
+ * old group stored. Devices still on the old key then get 410 instead of reading on. The new
+ * group replaces the old one, so it takes no purchase check and doesn't count against the cap.
+ * Sending the same new key again finishes a rotation that was cut off.
+ * @param {Request} request @param {Group} group @param {Env} env */
+async function rotateGroup(request, group, env) {
+  const { group: next, token } = await body(request);
+  if (typeof next !== 'string' || !idPattern.test(next) || next === group.id)
+    return fail(400, 'Invalid group.');
+  if (typeof token !== 'string' || !tokenPattern.test(token)) return fail(400, 'Invalid token.');
+  if (!(await allowed(request, env, 'create'))) return slowDown();
+  const hash = await sha256(token);
+  /** @type {{ auth_hash: string }|null} */
+  const existing = await env.DB.prepare('select auth_hash from groups where id = ?')
+    .bind(next)
+    .first();
+  if (existing ? !same(existing.auth_hash, hash) : await moved(next, env))
+    return fail(409, 'Taken.');
+  await env.DB.batch([
+    env.DB.prepare(
+      `insert into groups (id, auth_hash, seq, bytes, files, created_at, paid_until, purchase)
+       values (?, ?, 0, 0, 0, ?, ?, ?) on conflict (id) do nothing`,
+    ).bind(next, hash, Date.now(), group.paidUntil, group.purchase),
+    env.DB.prepare(
+      'insert into moved (id, moved_at) values (?, ?) on conflict (id) do nothing',
+    ).bind(group.id, Date.now()),
+  ]);
+  await deleteGroup(group.id, env);
+  return json({ ok: true, paidUntil: group.paidUntil }, 201);
 }
 
 /** @param {URL} url @param {string} group @param {Env} env */
@@ -309,10 +359,16 @@ async function deleteFile(group, hid, env) {
   return json({ ok: true });
 }
 
-/** Everything of the group: blobs, index, pairings, the group itself.
- * @param {string} group @param {Env} env */
-async function deleteGroup(group, env) {
+/** Everything of the group: blobs, index, pairings, the group itself. A request deletes at most
+ * `limits.deleteBatches` batches of blobs, to stay within the Worker's subrequest limit; when
+ * files remain it answers `{done:false}` and the caller asks again.
+ * @param {string} group @param {Env} env
+ * @param {{batches:number}} [budget] batches left, shared by the groups of one run
+ * @returns {Promise<boolean>} whether the group is gone */
+async function deleteGroupStep(group, env, budget = { batches: limits.deleteBatches }) {
   for (;;) {
+    if (budget.batches <= 0) return false;
+    budget.batches--;
     /** @type {{results:{ hid: string }[]}} */
     const { results } = await env.DB.prepare(
       'select hid from files where group_id = ? and deleted = 0 limit 500',
@@ -332,7 +388,12 @@ async function deleteGroup(group, env) {
     env.DB.prepare('delete from pairings where group_id = ?').bind(group),
     env.DB.prepare('delete from groups where id = ?').bind(group),
   ]);
-  return json({ ok: true });
+  return true;
+}
+
+/** @param {string} group @param {Env} env */
+async function deleteGroup(group, env) {
+  return json({ ok: true, done: await deleteGroupStep(group, env) });
 }
 
 /** @param {Request} request @param {string} group @param {Env} env */
@@ -347,12 +408,23 @@ async function offerPairing(request, group, env) {
   const [, added] = await env.DB.batch([
     env.DB.prepare('delete from pairings where expires_at < ?').bind(now),
     env.DB.prepare(
-      `insert or replace into pairings (id, group_id, blob, expires_at)
+      `insert into pairings (id, group_id, blob, expires_at)
        select ?1, ?2, ?3, ?4 where (select count(*) from pairings
          where group_id = ?2 and id != ?1 and expires_at >= ?5) < ?6
+       on conflict (id) do update set blob = excluded.blob, expires_at = excluded.expires_at
+         where pairings.group_id = excluded.group_id
        returning id`,
     ).bind(id, group, blob, now + limits.pairingMs, now, limits.pairingsPerGroup),
   ]);
+  if (!added?.results.length) {
+    // The id may belong to another group's open pairing, which is never overwritten.
+    const taken = await env.DB.prepare(
+      'select 1 as taken from pairings where id = ? and group_id != ?',
+    )
+      .bind(id, group)
+      .first();
+    if (taken) return fail(409, 'Pairing code already in use.');
+  }
   if (!added?.results.length)
     return fail(429, 'Too many open pairing codes. Use one or wait 15 minutes.');
   return json({ ok: true }, 201);
@@ -369,7 +441,12 @@ export async function purge(env, now) {
   )
     .bind(now - limits.retentionMs, limits.purgePerRun)
     .all();
-  for (const { id } of results) await deleteGroup(id, env);
+  // One budget for the whole run, so it stays within the subrequest limit however many groups.
+  const budget = { batches: limits.deleteBatches };
+  for (const { id } of results) {
+    if (budget.batches <= 0) break;
+    await deleteGroupStep(id, env, budget);
+  }
   return { groups: results.length };
 }
 
@@ -400,6 +477,7 @@ export default {
           : slowDown();
 
       const group = await authorize(request, env);
+      if (group === 'moved') return movedError();
       if (!group) return fail(401, 'This device is no longer in the sync group.');
       const id = group.id;
       // Reading and deleting keep working after Pro ends; adding data doesn't.
@@ -407,6 +485,8 @@ export default {
       if (path === '/v1/group' && method === 'DELETE') return await deleteGroup(id, env);
       if (path === '/v1/group/proof' && method === 'POST')
         return await renewGroup(request, group, env);
+      if (path === '/v1/group/rotate' && method === 'POST')
+        return await rotateGroup(request, group, env);
       if (path === '/v1/pairings' && method === 'POST')
         return lapsed(group) ? lapsedError() : await offerPairing(request, id, env);
       const file = /^\/v1\/files\/([0-9a-z]{26})$/.exec(path);
