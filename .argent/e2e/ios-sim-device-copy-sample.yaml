@@ -1,11 +1,11 @@
 # iOS copy names the device it runs on and iOS as the background scheduler: Export ("This iPhone",
 # "On this iPhone", "Files › On My iPhone", "Show this iPhone in the desktop app"), the Goals
 # footer ("otherwise this iPhone", "when iOS gives the app background time") and the Scheduled
-# exports footer ("iOS decides…", "late Screen Time data"). On an iPad run it with
-# `--var DEVICE=iPad`: the iPhone build runs there and must say iPad.
+# exports footer ("iOS decides…", "late Screen Time data"). The iPad variant is
+# ipad-device-copy-sample (same steps, DEVICE=iPad).
 #
-# Prerequisites: iOS simulator (iPhone or iPad); Debug build of tech.isolated.screentime on Metro
-#   started with EXPO_PUBLIC_SAMPLE_DATA=1. Works from a fresh install: the test walks
+# Prerequisites: iPhone simulator; build of tech.isolated.screentime made with
+#   EXPO_PUBLIC_SAMPLE_DATA=1 (a standalone Release build also needs EXPO_PUBLIC_ALLOW_SAMPLE=1). Works from a fresh install: the test walks
 #   onboarding itself when it is shown (destination left at "On this <device>"). No sync folder
 #   chosen.
 # Side effects: on a fresh install, onboarding is completed (sample data, simulated trial, one
