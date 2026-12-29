@@ -9,6 +9,8 @@ export const device = Platform.OS === 'ios' && Platform.isPad ? 'iPad' : 'iPhone
 export const copy = {
   /** "This iPhone" / "This phone": this device's own series. */
   thisPhone: android ? 'This phone' : `This ${device}`,
+  /** "phone" / "iPhone" / "iPad", lower-case after "this". */
+  deviceNoun: android ? 'phone' : device,
   /** The app's own export folder as a destination. */
   onThisPhone: android ? 'In the app' : `On this ${device}`,
   documentsHint: android
@@ -63,6 +65,12 @@ export const copy = {
   viewOnlyRow: android
     ? 'View only: Usage Access is off for this phone'
     : `View only: this ${device} has no Screen Time data access`,
+  /** The system that decides when background work runs. */
+  backgroundOS: android ? 'Android' : 'iOS',
+  /** When background runs are unavailable. */
+  backgroundOff: android
+    ? 'Background work is restricted for screentime.md, so exports, sync and nudges run when you open the app. Allow background use in Settings › Apps › screentime.md › App battery usage.'
+    : 'Background App Refresh is off, so exports, sync and nudges run when you open the app. Turn it on in Settings › General for them to run in the background.',
   usageAccess: android ? 'Usage Access' : 'Screen Time access',
   /** What the access screen says the app reads. */
   reads: android

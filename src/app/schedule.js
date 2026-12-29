@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
@@ -334,9 +334,10 @@ export default function ScheduleScreen() {
         </>
       )}
       <Text style={s.small}>
-        iOS decides when background work runs. A missed run catches up at the next chance or when
-        you open the app. Unless you include today, days are exported once they are complete, so
-        late Screen Time data isn't cut off.
+        {copy.backgroundOS} decides when background work runs. A missed run catches up at the next
+        chance or when you open the app. Unless you include today, days are exported once they are
+        complete, so late{Platform.OS === 'android' ? ' usage' : ' Screen Time'} data isn&apos;t cut
+        off.
       </Text>
     </Screen>
   );
