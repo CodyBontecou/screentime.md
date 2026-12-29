@@ -339,6 +339,20 @@ export async function buy(offer) {
   return 'active';
 }
 
+/** The free trial StoreKit reports for an active subscription. Unlike 'trial-started' it survives
+ * a reinstall or a new phone. Null on Android: Play doesn't say whether a purchase is in its trial.
+ * @param {import('expo-iap').Purchase[]} purchases @param {string} productId @param {number} now
+ * @returns {{endsAt:number,days:number}|null} */
+function storeTrial(purchases, productId, now) {
+  for (const p of purchases) {
+    if (p.productId !== productId || !('offerIOS' in p)) continue;
+    const endsAt = p.expirationDateIOS;
+    if (!endsAt || endsAt <= now || !/^free.?trial$/i.test(p.offerIOS?.paymentMode ?? '')) continue;
+    return { endsAt, days: Math.max(1, Math.round((endsAt - p.transactionDate) / 86400000)) };
+  }
+  return null;
+}
+
 /** Ask the store which plan is active and cache it for background runs. */
 export async function refreshEntitlement() {
   if (sampleMode || devPro) return entitlement();
@@ -366,6 +380,11 @@ export async function refreshEntitlement() {
     getJSON('trial-started', null)
   );
   const trialMs = (trial?.days ?? trialDays) * 86400000;
+  const inTrial = !sub
+    ? null
+    : trial && trial.productId === sub.productId && now - trial.at < trialMs
+      ? { endsAt: trial.at + trialMs, days: trial.days ?? trialDays }
+      : storeTrial(purchases, sub.productId, now);
   /** @type {import('../core/plans.js').Entitlement} */
   const next = lifetime
     ? { pro: true, plan: 'lifetime', expiresAt: null, trialEndsAt: null, checkedAt: now }
@@ -374,13 +393,8 @@ export async function refreshEntitlement() {
           pro: true,
           plan: planFor(sub.productId),
           expiresAt: sub.expirationDateIOS ?? null,
-          trialEndsAt:
-            trial && trial.productId === sub.productId && now - trial.at < trialMs
-              ? trial.at + trialMs
-              : null,
-          ...(trial && trial.productId === sub.productId && now - trial.at < trialMs
-            ? { trialDays: trial.days ?? trialDays }
-            : {}),
+          trialEndsAt: inTrial?.endsAt ?? null,
+          ...(inTrial ? { trialDays: inTrial.days } : {}),
           checkedAt: now,
         }
       : { ...freeEntitlement(), checkedAt: now };
