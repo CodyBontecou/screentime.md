@@ -1015,7 +1015,12 @@ function Paywall({ note, onPro }) {
             </View>
           ) : (
             <>
-              <PlanList offers={plans.offers} plan={plans.plan} onPick={plans.setPlan} />
+              <PlanList
+                offers={plans.offers}
+                loading={plans.loading}
+                plan={plans.plan}
+                onPick={plans.setPlan}
+              />
               {!!plans.offer?.trial && <TrialTimeline offer={plans.offer} />}
               <BuyFooter plans={plans} />
             </>

@@ -48,37 +48,62 @@ export const buyTimeoutMs = 3 * 60000;
 /** Offline, Pro stays on this long past the last store check (or the iOS expiry date). */
 const offlineGraceMs = 3 * 86400000;
 
+/** The last purchase StoreKit confirmed in this run. StoreKit can take a moment to list a new
+ * purchase among the active ones, so for `confirmedMs` a check that doesn't find it yet still
+ * counts it as Pro. */
+/** @type {null|{productId:string,expiresAt:number|null,at:number}} */
+let confirmed = null;
+const confirmedMs = 60000;
+/** Entitlement checks overlap (coming back from the payment sheet starts one). Each gets a
+ * number, so one that started earlier but ends later can't overwrite a newer answer. */
+let checks = 0;
+let savedCheck = 0;
+
 /** @param {BuyResult} result */
 function settle(result) {
   pending?.resolve(result);
   pending = null;
 }
 
+/** Finish a purchase the store reported and turn Pro on. It can arrive twice, from the purchase
+ * listener and as requestPurchase's result; handling it again changes nothing.
+ * @param {Awaited<ReturnType<typeof iap>>} store @param {any} purchase
+ * @param {boolean} [requested] it is the result of buy()'s own request, whatever its product (for
+ *   a plan change StoreKit can return the current plan) */
+async function handlePurchase(store, purchase, requested = false) {
+  const ours = () => pending && (requested || pending.productId === purchase.productId);
+  try {
+    // A pending payment (cash, bank transfer) isn't paid yet: finishing it now would fail
+    // or acknowledge nothing. The listener fires again once it completes.
+    if (purchase.purchaseState === 'pending') {
+      if (ours()) settle('pending');
+      return;
+    }
+    await store.finishTransaction({ purchase, isConsumable: false });
+    if (trialIntent && trialIntent.productId === purchase.productId) {
+      setJSON('trial-started', trialIntent);
+      trialIntent = null;
+    }
+    if (Platform.OS === 'ios' && planFor(purchase.productId))
+      confirmed = {
+        productId: purchase.productId,
+        expiresAt: purchase.expirationDateIOS ?? null,
+        at: Date.now(),
+      };
+    await refreshEntitlement();
+    if (ours()) settle('active');
+  } catch (error) {
+    pending?.reject(
+      error instanceof Error ? error : new Error('The purchase could not be completed.'),
+    );
+    pending = null;
+  }
+}
+
 async function connect() {
   const store = await iap();
   connection ??= (async () => {
-    store.purchaseUpdatedListener((purchase) => {
-      void (async () => {
-        // A pending payment (cash, bank transfer) isn't paid yet: finishing it now would fail
-        // or acknowledge nothing. The listener fires again once it completes.
-        if (purchase.purchaseState === 'pending') {
-          if (pending && pending.productId === purchase.productId) settle('pending');
-          return;
-        }
-        await store.finishTransaction({ purchase, isConsumable: false });
-        if (trialIntent && trialIntent.productId === purchase.productId) {
-          setJSON('trial-started', trialIntent);
-          trialIntent = null;
-        }
-        await refreshEntitlement();
-        if (pending && pending.productId === purchase.productId) settle('active');
-      })().catch((error) => {
-        pending?.reject(
-          error instanceof Error ? error : new Error('The purchase could not be completed.'),
-        );
-        pending = null;
-      });
-    });
+    store.purchaseUpdatedListener((purchase) => void handlePurchase(store, purchase));
     store.purchaseErrorListener((error) => {
       if (!pending) return;
       if (error.code === 'deferred-payment') {
@@ -238,14 +263,18 @@ export async function buy(offer) {
       pending = { productId, resolve, reject };
     })
   );
+  // A failed request both rejects and reaches the error listener; only one of them is awaited.
+  done.catch(() => {});
+  /** @type {any} */
+  let returned;
   try {
     if (offer.id === 'lifetime')
-      await store.requestPurchase({
+      returned = await store.requestPurchase({
         type: 'in-app',
         request: { apple: { sku: productId }, google: { skus: [productId] } },
       });
     else
-      await store.requestPurchase({
+      returned = await store.requestPurchase({
         type: 'subs',
         request: {
           apple: { sku: productId },
@@ -264,6 +293,10 @@ export async function buy(offer) {
     if (/** @type {any} */ (error)?.code === 'user-cancelled') throw new Error('cancelled');
     throw error;
   }
+  // StoreKit also returns the purchase. Use it: the listener is skipped for a transaction it has
+  // already seen (buying again what this Apple Account owns), which left buy() waiting.
+  const bought = Array.isArray(returned) ? returned[0] : returned;
+  if (Platform.OS === 'ios' && bought?.productId) void handlePurchase(store, bought, true);
   /** @type {ReturnType<typeof setTimeout>|undefined} */
   let timer;
   const result = await Promise.race([
@@ -277,6 +310,8 @@ export async function buy(offer) {
   ]).finally(() => clearTimeout(timer));
   if (result === 'pending') return 'pending';
   const ent = entitlement();
+  if (!proActive(ent, Date.now()))
+    throw new Error(`${copy.storeTitle} has no active plan for this purchase. Please try again.`);
   if (ent.trialEndsAt) await scheduleTrialReminder(ent.trialEndsAt).catch(() => {});
   return 'active';
 }
@@ -285,14 +320,25 @@ export async function buy(offer) {
 export async function refreshEntitlement() {
   if (sampleMode || devPro) return entitlement();
   const store = await connect();
+  const check = ++checks;
   const now = Date.now();
   const active = (await store.getActiveSubscriptions(subscriptionIds)).filter((s) => s.isActive);
   const purchases = await store.getAvailablePurchases();
   await acknowledgeOwned(store, purchases);
-  const lifetime = purchases.some(
-    (p) => p.productId === productIds.lifetime && p.purchaseState === 'purchased',
-  );
-  const sub = active[0];
+  if (check < savedCheck) return entitlement();
+  const at = Date.now();
+  const fresh =
+    confirmed &&
+    at - confirmed.at < confirmedMs &&
+    (confirmed.expiresAt === null || confirmed.expiresAt > at)
+      ? confirmed
+      : null;
+  const lifetime =
+    fresh?.productId === productIds.lifetime ||
+    purchases.some((p) => p.productId === productIds.lifetime && p.purchaseState === 'purchased');
+  const sub =
+    active[0] ??
+    (fresh ? { productId: fresh.productId, expirationDateIOS: fresh.expiresAt } : null);
   const trial = /** @type {{productId:string,at:number,days?:number}|null} */ (
     getJSON('trial-started', null)
   );
@@ -315,6 +361,7 @@ export async function refreshEntitlement() {
           checkedAt: now,
         }
       : { ...freeEntitlement(), checkedAt: now };
+  savedCheck = check;
   saveEntitlement(next);
   return next;
 }
