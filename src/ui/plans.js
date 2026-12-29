@@ -89,11 +89,43 @@ export function usePlans(onPro, source) {
     check();
     return subscribe(check);
   }, [waiting, onPro, source]);
+  // Loading the plans: retried on its own twice, then with "Try again" (BuyFooter).
+  const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    loadOffers()
-      .then(setOffers)
-      .catch((e) => setError(e instanceof Error ? e.message : 'Plans could not be loaded.'));
-  }, []);
+    let gone = false;
+    const load = async () => {
+      setLoading(true);
+      let problem = '';
+      for (const wait of [0, 1500, 4000]) {
+        if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+        if (gone) return;
+        try {
+          const loaded = await loadOffers();
+          if (gone) return;
+          setOffers(loaded);
+          problem = planIds.every((id) => loaded[id].available)
+            ? ''
+            : `${copy.storeTitle} didn't return every plan.`;
+        } catch {
+          // The store's own message is a bare error code.
+          problem = `${copy.storeTitle} couldn't load the plans. Check your connection and try again.`;
+        }
+        if (!problem) break;
+      }
+      if (gone) return;
+      if (problem) setError(problem);
+      setLoading(false);
+    };
+    void load();
+    return () => {
+      gone = true;
+    };
+  }, [attempt]);
+  const reload = () => {
+    setError('');
+    setAttempt((n) => n + 1);
+  };
   const offer = offers?.[plan];
   const purchase = async () => {
     if (!offer?.available) return;
@@ -126,7 +158,19 @@ export function usePlans(onPro, source) {
     }
   };
   const pending = waiting ? 'Payment pending; Pro turns on when it completes.' : '';
-  return { offers, plan, setPlan, offer, busy, error, pending, purchase, restore: doRestore };
+  return {
+    offers,
+    plan,
+    setPlan,
+    offer,
+    loading,
+    reload,
+    busy,
+    error,
+    pending,
+    purchase,
+    restore: doRestore,
+  };
 }
 
 /** What Pro includes. Everything: there is no free tier. */
@@ -149,9 +193,9 @@ export function ProPoints() {
   );
 }
 
-/** The plan radio list. @param {{offers:Record<PlanId,Offer>|null,plan:PlanId,onPick:(id:PlanId)=>void}} props */
-export function PlanList({ offers, plan, onPick }) {
-  if (!offers) return <ActivityIndicator />;
+/** The plan radio list. @param {{offers:Record<PlanId,Offer>|null,loading:boolean,plan:PlanId,onPick:(id:PlanId)=>void}} props */
+export function PlanList({ offers, loading, plan, onPick }) {
+  if (!offers) return loading ? <ActivityIndicator /> : null;
   return (
     <View style={{ gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Plan">
       {planIds.map((id) => {
@@ -246,7 +290,8 @@ export function TrialTimeline({ offer }) {
 /** Error, the buy button with price and renewal terms, then Restore, Terms and Privacy.
  * @param {{plans:ReturnType<typeof usePlans>}} props */
 export function BuyFooter({ plans }) {
-  const { offer, busy, error, pending } = plans;
+  const { offer, loading, busy, error, pending } = plans;
+  const missing = !offer?.available;
   const terms = termsText(offer);
   const then = trialPriceText(offer);
   return (
@@ -259,11 +304,20 @@ export function BuyFooter({ plans }) {
       )}
       {!!pending && <Banner testID="paywall-pending">{pending}</Banner>}
       <Button
-        label={busy ? 'Working…' : ctaLabel(offer)}
-        disabled={busy || !offer?.available}
+        label={busy ? 'Working…' : missing && loading ? 'Loading plans…' : ctaLabel(offer)}
+        disabled={busy || missing}
         onPress={() => void plans.purchase()}
         testID="paywall-buy"
       />
+      {missing && !loading && (
+        <Button
+          kind="outline"
+          label="Try again"
+          disabled={busy}
+          onPress={plans.reload}
+          testID="paywall-retry"
+        />
+      )}
       {!!then && (
         <Text
           style={{ fontSize: 17, fontWeight: '600', color: color.ink, textAlign: 'center' }}

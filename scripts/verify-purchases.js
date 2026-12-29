@@ -54,7 +54,7 @@ const store = {
   /** @type {any[]} */
   deepLinks: [],
   /** What requestPurchase does once the sheet would show. */
-  onRequest: /** @type {(sku: string) => void} */ (() => {}),
+  onRequest: /** @type {(sku: string) => any} */ (() => {}),
   /** @param {(p:FakePurchase)=>void} f */
   purchaseUpdatedListener(f) {
     this.onPurchase = f;
@@ -80,7 +80,7 @@ const store = {
   },
   /** @param {{request:{apple:{sku:string}}}} args */
   async requestPurchase({ request }) {
-    this.onRequest(request.apple.sku);
+    return this.onRequest(request.apple.sku);
   },
   /** @param {any} options */
   async deepLinkToSubscriptions(options) {
@@ -232,6 +232,72 @@ for (let i = 0; i < 5; i++) await tick();
 mock.timers.tick(purchases.buyTimeoutMs);
 assert.equal(await silent, 'pending', 'buy() resolves as pending when the store never answers');
 mock.timers.reset();
+
+// iOS: the app checks the entitlement when the payment sheet closes. That check can start before
+// the purchase is listed and end after the listener's own: it must not turn Pro back off.
+reset();
+platform.OS = 'ios';
+const weekAhead = Date.now() + 7 * day;
+const paidIos = {
+  id: '1',
+  productId: productIds.yearly,
+  purchaseState: 'purchased',
+  expirationDateIOS: weekAhead,
+};
+const activeIos = { productId: productIds.yearly, isActive: true, expirationDateIOS: weekAhead };
+/** @type {() => void} */
+let release = () => {};
+const held = new Promise((r) => (release = () => r(undefined)));
+const listPurchases = store.getAvailablePurchases;
+let firstList = true;
+store.getAvailablePurchases = async function () {
+  if (firstList) {
+    firstList = false;
+    await held;
+  }
+  return this.purchases;
+};
+const stale = purchases.refreshEntitlement();
+for (let i = 0; i < 5; i++) await tick();
+store.onRequest = () => {
+  store.subscriptions = [activeIos];
+  setImmediate(() => store.onPurchase?.(paidIos));
+};
+assert.equal(await purchases.buy({ ...yearly, trial: false }), 'active');
+release();
+assert.equal((await stale).pro, true, 'A stale check returns the newer answer');
+assert.equal(entitlement().pro, true, 'A stale check does not turn Pro off after a purchase');
+store.getAvailablePurchases = listPurchases;
+
+// iOS: StoreKit confirmed the purchase but doesn't list it as active yet. Pro is on anyway, and a
+// check right after keeps it on.
+reset();
+store.onRequest = () => setImmediate(() => store.onPurchase?.(paidIos));
+assert.equal(await purchases.buy(yearly), 'active');
+assert.equal(entitlement().pro, true, 'A confirmed purchase is Pro before StoreKit lists it');
+assert.equal(entitlement().expiresAt, weekAhead);
+assert.ok(entitlement().trialEndsAt, 'It is still labelled as a trial');
+assert.equal((await purchases.refreshEntitlement()).pro, true);
+// Only briefly: once StoreKit has had time, its answer decides (a refund, an expiry).
+mock.timers.enable({ apis: ['Date'], now: Date.now() + 61000 });
+assert.equal((await purchases.refreshEntitlement()).pro, false, 'Then the store decides');
+mock.timers.reset();
+
+// iOS: buying again what the account already owns returns the purchase with no listener event.
+reset();
+store.onRequest = () => {
+  store.subscriptions = [activeIos];
+  return paidIos;
+};
+assert.equal(await purchases.buy({ ...yearly, trial: false }), 'active', 'No event needed');
+assert.equal(entitlement().pro, true);
+
+// iOS: a transaction that has already expired is not reported as a success.
+reset();
+store.onRequest = () => ({ ...paidIos, expirationDateIOS: Date.now() - 1000 });
+await assert.rejects(purchases.buy({ ...yearly, trial: false }), /no active plan/);
+assert.equal(entitlement().pro, false);
+platform.OS = 'android';
 
 // Android offline: a cached subscription has no expiry date, so Pro lasts three days past the
 // last successful store check, then ends.
