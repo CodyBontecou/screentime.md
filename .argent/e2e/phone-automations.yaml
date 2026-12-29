@@ -35,6 +35,8 @@ steps:
       text: weekly backup
   - await: { visible: { text: weekly backup } }
   - scroll-to: { target: { id: schedule-repeat-weekly } }
+  # Bring the rest of the card into view first, so the tap is clear of the home-indicator zone.
+  - scroll-to: { target: { id: schedule-include-today } }
   - tap: { id: schedule-repeat-weekly }
   - await: { visible: { text: The previous 7 days } }
   # Notify on failure off: saving a new automation with it on asks for notification permission,

@@ -55,6 +55,8 @@ steps:
   - await: { visible: { text: The previous 21 days. Matches the schedule. } }
 
   - echo: Turn on Include today; expect "The previous 21 days and today"
+  # Bring the next card into view first, so the switch is clear of the home-indicator zone.
+  - scroll-to: { target: { id: schedule-refresh-today } }
   - tap: { id: schedule-include-today }
   - await: { visible: { text: The previous 21 days and today. Matches the schedule. } }
 

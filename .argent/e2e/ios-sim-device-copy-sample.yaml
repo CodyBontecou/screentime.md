@@ -101,7 +101,7 @@ steps:
   - await: { visible: { id: automation-edit } }
   - await: { idle: true }
   - tap: { id: automation-edit }
-  - await: { visible: { id: schedule-toggle } }
+  - await: { visible: { id: automation-name } }
   - await: { idle: true }
   - scroll-to: { target: { text: iOS decides when background work runs } }
   - await: { visible: { text: iOS decides when background work runs } }
