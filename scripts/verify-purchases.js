@@ -38,7 +38,7 @@ registerHooks({
   },
 });
 
-/** @typedef {{productId:string,purchaseState:string,isAcknowledgedAndroid?:boolean,purchaseToken?:string,id?:string}} FakePurchase */
+/** @typedef {{productId:string,purchaseState:string,isAcknowledgedAndroid?:boolean,purchaseToken?:string,id?:string,transactionDate?:number,expirationDateIOS?:number,offerIOS?:{id:string,type:string,paymentMode:string}|null}} FakePurchase */
 const store = {
   /** @type {((p:FakePurchase)=>void)|null} */
   onPurchase: null,
@@ -155,6 +155,43 @@ platform.OS = 'ios';
 store.purchases = [{ productId: productIds.lifetime, purchaseState: 'purchased' }];
 await purchases.refreshEntitlement();
 assert.deepEqual(store.finished, [], 'iOS refresh finishes nothing');
+
+// iOS after a reinstall, mid-trial: no local marker, so the trial comes from StoreKit's purchase.
+reset();
+const bought = Date.now() - 2 * day;
+const trialPurchase = {
+  productId: productIds.yearly,
+  purchaseState: 'purchased',
+  transactionDate: bought,
+  expirationDateIOS: bought + 7 * day,
+  offerIOS: { id: '', type: '1', paymentMode: 'FREE_TRIAL' },
+};
+store.subscriptions = [
+  { productId: productIds.yearly, isActive: true, expirationDateIOS: bought + 7 * day },
+];
+store.purchases = [trialPurchase];
+ent = await purchases.refreshEntitlement();
+assert.equal(ent.trialEndsAt, bought + 7 * day, 'A reinstall keeps the trial end date');
+assert.equal(ent.trialDays, 7);
+// This phone's own marker still wins (sandbox trials last minutes, not the week on the paywall).
+db.set(
+  'trial-started',
+  JSON.stringify({ productId: productIds.yearly, at: bought + day, days: 7 }),
+);
+assert.equal((await purchases.refreshEntitlement()).trialEndsAt, bought + 8 * day);
+db.clear();
+// Not trials: a renewal (no offer), a paid intro offer, another plan's trial, one that ended.
+for (const other of [
+  { ...trialPurchase, offerIOS: null },
+  { ...trialPurchase, offerIOS: { id: '', type: '1', paymentMode: 'PAY_UP_FRONT' } },
+  { ...trialPurchase, productId: productIds.weekly },
+  { ...trialPurchase, expirationDateIOS: Date.now() - 1 },
+]) {
+  store.purchases = [other];
+  ent = await purchases.refreshEntitlement();
+  assert.equal(ent.pro, true);
+  assert.equal(ent.trialEndsAt, null, 'Only an active free trial counts as one');
+}
 platform.OS = 'android';
 
 // A pending purchase is not finished: buy() resolves 'pending', and the listener turns Pro on
