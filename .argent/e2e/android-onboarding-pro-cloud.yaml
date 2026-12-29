@@ -1,9 +1,10 @@
-# Android onboarding with Pro, ending in screentime.md Cloud: the Android data choices, Usage
-# Access granted on Android's own page, In the app destination, screentime.md Cloud chosen at step
-# 5, yesterday's note read from this phone and saved, step 7 with Pro active ("Finish setup"),
-# "You're all set" with the Cloud offer, then a new sync group started on a LOCAL server (recovery
+# Android onboarding with Pro, ending in screentime.md Cloud: Usage
+# Access granted on Android's own page, In the app destination with
+# yesterday's note read from this phone and saved, step 4 with Pro active ("Finish setup"),
+# "You're all set" with Connect next to Your Mac, then a new sync group started on a LOCAL server (recovery
 # key shown, card on) and deleted again.
 #
+# Not replayed since setup went to 4 steps (2026-12-29).
 # Prerequisites, before every run:
 #   1. A LOCAL sync server reachable from the phone over the LAN: in cloud/,
 #      `wrangler d1 execute screentime-md-cloud --local --file=schema.sql` (once), then
@@ -38,13 +39,8 @@ steps:
       timeout: 60000
   - await: { idle: true }
 
-  - echo: Get started. Expect the data choices
+  - echo: Get started. Expect the Allow Usage Access step
   - tap: { id: onboarding-start }
-  - await: { visible: { id: include-pickups } }
-  - await: { idle: true }
-
-  - echo: Continue. Expect the Allow Usage Access step
-  - tap: { id: onboarding-continue }
   - await: { visible: { id: onboarding-allow } }
   - await: { idle: true }
 
@@ -68,21 +64,7 @@ steps:
 
   - echo: Continue. Expect the destination step (In the app)
   - tap: { id: onboarding-continue }
-  - await:
-      text: { in: { id: dest-folder }, contains: In the app }
-  - await: { idle: true }
-
-  - echo: Continue. Expect the sync step with screentime.md Cloud offered
-  - tap: { id: onboarding-continue }
-  - await: { visible: { id: sync-option-cloud } }
-  - await: { idle: true }
-
-  - echo: Choose screentime.md Cloud; expect its Continue button
-  - tap: { id: sync-option-cloud }
-  - await: { visible: { id: onboarding-sync-cloud } }
-
-  - echo: Use screentime.md Cloud. Expect yesterday's note read from this phone
-  - tap: { id: onboarding-sync-cloud }
+  - await: { visible: { id: dest-documents } }
   - await:
       visible: { id: onboarding-save }
       timeout: 20000
@@ -94,7 +76,7 @@ steps:
       visible: { text: 1 file written to In the app/Exports/Screen Time/ }
       timeout: 20000
 
-  - echo: Continue. Expect step 7 with Pro active (QA Pro build)
+  - echo: Continue. Expect step 4 with Pro active (QA Pro build)
   - tap: { id: onboarding-continue }
   - await:
       visible: { id: onboarding-finish }
@@ -102,15 +84,15 @@ steps:
   - await: { idle: true }
   - await: { visible: { text: Pro is active on this Google account. } }
 
-  - echo: Finish setup. Expect the "You're all set" screen with the Cloud setup offer
+  - echo: Finish setup. Expect the "You're all set" screen with Connect for the Mac
   - tap: { id: onboarding-finish }
   - await:
-      visible: { id: started-cloud }
+      visible: { id: started-sync }
       timeout: 15000
   - await: { idle: true }
 
-  - echo: Set up screentime.md Cloud. Expect the sync screen with the Cloud card, off
-  - tap: { id: started-cloud }
+  - echo: Connect. Expect the sync screen with the Cloud card, off
+  - tap: { id: started-sync }
   - await:
       visible: { id: cloud-start }
       timeout: 15000

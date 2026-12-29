@@ -1,5 +1,5 @@
 # iPad layout walk-through in sample mode: full onboarding (data choices, Screen Time access,
-# destination, skip sync, save the free first note, step 7 paywall) → paywall in landscape with
+# destination with the free first note, step 4 paywall) → paywall in landscape with
 # Restore/Terms/Privacy on screen → simulated trial → "You're all set" → Today, Trends, Export
 # (export one day), History in landscape → back to portrait → Today.
 # Prerequisites: an iPad simulator (pool: "iPad Pro 13-inch (M5)"); a fresh install of a Debug
@@ -25,11 +25,8 @@ steps:
   - await: { idle: true }
   - await: { visible: { text: Sample data build } }
 
-  - echo: Welcome → Get started. Expect the data choices
+  - echo: Welcome → Get started. Expect Screen Time access
   - tap: { id: onboarding-start }
-  - await: { visible: { id: include-apps } }
-  - await: { idle: true }
-  - tap: { id: onboarding-continue }
 
   - echo: Screen Time access (granted in sample mode)
   - await: { visible: { id: onboarding-allow } }
@@ -41,12 +38,6 @@ steps:
   - echo: Destination. Keep the app's own folder
   - await: { visible: { id: dest-endpoint } }
   - await: { idle: true }
-  - tap: { id: onboarding-continue }
-
-  - echo: Other devices. Skip sync
-  - await: { visible: { id: sync-option-cloud } }
-  - await: { idle: true }
-  - tap: { id: onboarding-skip-sync }
 
   - echo: First note preview. Save it
   - await:

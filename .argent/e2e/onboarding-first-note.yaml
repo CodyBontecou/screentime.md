@@ -1,18 +1,17 @@
-# Full onboarding with the hard paywall: Welcome → data → access → destination → Cloud chosen in
-# step 5 → free first note → step 7 paywall (yearly default, trial price, Restore, no
-# close) → simulated trial → "You're all set" (real dates, Cloud setup offer) → Today → History →
+# Full onboarding with the hard paywall: Welcome (sample note) → access → where notes go, with
+# yesterday's note saved there (free) → step 4 paywall (yearly default, trial price, Restore, no
+# close) → simulated trial → "You're all set" (real dates, Connect for the Mac) → Today → History →
 # Export → Pro shows the trial.
 # Prerequisites: iOS simulator; a fresh install of a Debug build (reinstall the app first — the
 #   test expects onboarding); Metro started with EXPO_PUBLIC_SAMPLE_DATA=1 so data and purchases
 #   are fictional.
 # Side effects (sample database only): onboarding completed, one Markdown note written to
 #   Documents/Sample exports/Screen Time/, a simulated yearly trial recorded, the daily schedule
-#   turned on (6:00 AM), screentime.md Cloud recorded as chosen (not started: sample builds keep
-#   Cloud off).
+#   turned on (6:00 AM).
 # Coordinate exceptions: none. The recorder could not resolve most taps from its pre-tap tree
 #   (it reported a stray AXTextField); each tap was converted to the id that `describe` showed at
 #   the tapped point.
-version: 2
+version: 3
 requires:
   platform: ios
 steps:
@@ -23,12 +22,8 @@ steps:
       timeout: 90000
   - await: { idle: true }
 
-  - echo: Welcome → Get started. Expect the data choices
+  - echo: Welcome → Get started. Expect Screen Time access
   - tap: { id: onboarding-start }
-  - await: { visible: { id: include-apps } }
-  - await: { idle: true }
-  - tap: { id: include-categories }
-  - tap: { id: onboarding-continue }
 
   - echo: Screen Time access (granted in sample mode)
   - await: { visible: { id: onboarding-allow } }
@@ -40,14 +35,6 @@ steps:
   - echo: Destination. The endpoint is offered (no Pro refusal); keep On this iPhone (On this iPad on an iPad)
   - await: { visible: { id: dest-endpoint } }
   - await: { idle: true }
-  - tap: { id: onboarding-continue }
-
-  - echo: 'Other devices: choose screentime.md Cloud (recorded now, set up after the trial starts)'
-  - await: { visible: { id: sync-option-cloud } }
-  - await: { idle: true }
-  - tap: { id: sync-option-cloud }
-  - await: { visible: { id: onboarding-sync-cloud } }
-  - tap: { id: onboarding-sync-cloud }
 
   - echo: First note preview. Save it (free, before the paywall)
   - await:
@@ -60,7 +47,7 @@ steps:
       timeout: 15000
   - tap: { id: onboarding-continue }
 
-  - echo: 'Step 7 hard paywall: yearly default with a 7-day trial and its price, no close button'
+  - echo: 'Step 4 hard paywall: yearly default with a 7-day trial and its price, no close button'
   - await: { visible: { id: plan-yearly }, timeout: 15000 }
   - await: { idle: true }
   - scroll-to: { target: { id: paywall-buy } }
@@ -73,14 +60,14 @@ steps:
       }
   - await: { visible: { id: paywall-restore } }
 
-  - echo: Start the simulated trial. Expect You're all set with the Cloud setup offer
+  - echo: Start the simulated trial. Expect You're all set with Connect for the Mac
   - tap: { id: paywall-buy }
   - await:
       visible: { id: started-today }
       timeout: 15000
   - await: { idle: true }
   - await: { visible: { text: Trial ends } }
-  - await: { visible: { id: started-cloud } }
+  - await: { visible: { id: started-sync } }
 
   - echo: See today. Expect Today with the device switcher
   - tap: { id: started-today }
@@ -102,6 +89,12 @@ steps:
   - await: { visible: { id: history-0 } }
   - await: { idle: true }
   - tap: { id: tab-export }
+  # Setup no longer asks what notes include; Export does.
+  - scroll-to: { target: { id: include-categories } }
+  - await: { text: { in: { id: include-categories }, contains: 'checkbox, unchecked' } }
+  - tap: { id: include-categories }
+  - await: { text: { in: { id: include-categories }, contains: 'checkbox, checked' } }
+  - scroll-to: { target: { id: pro-chip }, direction: up }
   - await: { visible: { id: pro-chip } }
   - await: { idle: true }
   - tap: { id: pro-chip }

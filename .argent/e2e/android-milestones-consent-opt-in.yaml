@@ -1,7 +1,7 @@
 # Anonymous setup counts, opt-in region (EEA, UK, Switzerland, unknown;
 # docs/analytics/app-milestones.md): nothing is recorded until the user allows it. The Welcome
 # step shows one compact row "Share anonymous setup counts to help improve screentime.md?" with
-# No thanks / Allow and no notice. Allow removes the row; Get started moves to the data step.
+# No thanks / Allow and no notice. Allow removes the row; Get started moves to the access step.
 #
 # Prerequisites: an Android emulator with a Debug build of tech.isolated.screentime and Metro
 #   started from this repo with the opt-in region forced and sample data:
@@ -11,7 +11,7 @@
 # Side effects (sample database only): the "allowed" choice is stored in the app. Only
 #   onboarding_step data is logged (Metro: "[AppMilestones] not sent, log-only:
 #   {"consent":"explicit",...}"); welcome appeared before the decision and is not recorded.
-#   Nothing is posted. Leaves the app on the data step.
+#   Nothing is posted. Leaves the app on the access step.
 # Coordinate exceptions: none.
 version: 2
 requires:
@@ -36,9 +36,7 @@ steps:
       hidden: { text: Share anonymous setup counts to help improve screentime.md? }
       timeout: 3000
 
-  - echo: Get started. Expect the data choices step
+  - echo: Get started. Expect Screen Time access step
   - tap: { id: onboarding-start }
-  - await:
-      visible: { id: include-pickups }
-      timeout: 8000
+  - await: { visible: { id: onboarding-allow } }
   - await: { idle: true }

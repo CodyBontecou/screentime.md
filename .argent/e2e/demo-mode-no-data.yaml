@@ -21,9 +21,6 @@ steps:
       timeout: 90000
   - await: { idle: true }
   - tap: { id: onboarding-start }
-  - await: { visible: { id: include-apps } }
-  - await: { idle: true }
-  - tap: { id: onboarding-continue }
 
   - echo: Screen Time step. The simulator has no data access, so demo is offered
   - await: { visible: { id: onboarding-allow } }
@@ -70,19 +67,11 @@ steps:
 
   - echo: Finish setup without data (the onboarding order is unchanged)
   - tap: { id: onboarding-start }
-  - await: { visible: { id: include-apps } }
-  - tap: { id: onboarding-continue }
   - await: { visible: { id: onboarding-allow } }
   - await: { idle: true }
   - tap: { id: onboarding-allow }
   - await: { visible: { id: onboarding-skip-access }, timeout: 15000 }
   - tap: { id: onboarding-skip-access }
-  - await: { visible: { id: dest-documents } }
-  - await: { idle: true }
-  - tap: { id: onboarding-continue }
-  - await: { visible: { id: onboarding-skip-sync } }
-  - await: { idle: true }
-  - tap: { id: onboarding-skip-sync }
   - await: { visible: { id: first-note-sample }, timeout: 15000 }
   - await: { visible: { text: Here's a sample note } }
   - tap: { id: onboarding-not-now }

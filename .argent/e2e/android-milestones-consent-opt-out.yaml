@@ -1,6 +1,6 @@
 # Anonymous setup counts, opt-out region (docs/analytics/app-milestones.md): the Welcome step shows
 # the one-line notice ("... Turn off in Export.") and no Allow / No thanks prompt; onboarding runs
-# to the step 7 paywall; its Privacy link shows "Share anonymous setup counts" on by default, and
+# to the step 4 paywall; its Privacy link shows "Share anonymous setup counts" on by default, and
 # turning it off shows "Off. Nothing is recorded or sent." (choice declined, unsent queue deleted).
 #
 # Prerequisites: an Android emulator with a Debug build of tech.isolated.screentime and Metro
@@ -8,7 +8,7 @@
 #     EXPO_PUBLIC_SAMPLE_DATA=1 EXPO_PUBLIC_MILESTONES_REGION=opt-out npx expo start --port 8091 --clear
 #   (the APK built with -PreactNativeDevServerPort=8091; `adb reverse tcp:8091 tcp:8091`). Reset
 #   before each run: adb shell pm clear tech.isolated.screentime
-# Side effects (sample database only): onboarding steps 1-6 passed (Usage Access skipped, sync
+# Side effects (sample database only): onboarding steps 1-3 passed (Usage Access skipped, sync
 #   skipped, first note not saved); sharing declined in the app. Milestones are only logged by the
 #   Debug build (Metro log: "[AppMilestones] not sent, log-only: {"consent":"default",...}"); nothing
 #   is posted. Leaves the app on the Privacy screen.
@@ -29,14 +29,9 @@ steps:
       timeout: 8000
   - assert: { visible: { text: Turn off in Export } }
 
-  - echo: Get started. Expect the data choices step (onboarding_step welcome and data are logged
+  - echo: Get started. Expect Screen Time access step (onboarding_step welcome and data are logged
       with consent default)
   - tap: { id: onboarding-start }
-  - await:
-      visible: { id: include-pickups }
-      timeout: 8000
-  - await: { idle: true }
-  - tap: { id: onboarding-continue }
 
   - echo: Usage Access step. Skip it
   - await:
@@ -50,14 +45,6 @@ steps:
       visible: { id: dest-endpoint }
       timeout: 8000
   - await: { idle: true }
-  - tap: { id: onboarding-continue }
-
-  - echo: Sync step. Skip it
-  - await:
-      visible: { id: onboarding-skip-sync }
-      timeout: 8000
-  - await: { idle: true }
-  - tap: { id: onboarding-skip-sync }
 
   - echo: First note. Continue without saving
   - await:

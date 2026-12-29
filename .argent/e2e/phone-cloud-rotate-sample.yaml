@@ -19,9 +19,6 @@ steps:
     steps:
       - await: { idle: true }
       - tap: { id: onboarding-start }
-      - await: { visible: { id: include-apps } }
-      - await: { idle: true }
-      - tap: { id: onboarding-continue }
       - await: { visible: { id: onboarding-allow } }
       - await: { idle: true }
       - tap: { id: onboarding-allow }
@@ -29,12 +26,6 @@ steps:
       - tap: { id: onboarding-continue }
       - await: { visible: { id: dest-endpoint } }
       - await: { idle: true }
-      - tap: { id: onboarding-continue }
-      - await: { visible: { id: sync-option-cloud } }
-      - await: { idle: true }
-      - tap: { id: sync-option-cloud }
-      - await: { visible: { id: onboarding-sync-cloud } }
-      - tap: { id: onboarding-sync-cloud }
       - await:
           visible: { id: onboarding-save }
           timeout: 15000
