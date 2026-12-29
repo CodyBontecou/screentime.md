@@ -26,11 +26,12 @@ import {
   proActive,
   proRequired,
   productIds,
-  trialAdjective,
   trialFromPeriod,
   trialLength,
   trialLengthDays,
   trialSpan,
+  weeklyPrice,
+  yearlySaving,
 } from '../core/plans.js';
 import { sampleRecords } from '../core/sample.js';
 import {
@@ -468,7 +469,25 @@ assert.deepEqual(trialFromPeriod('P1W'), { count: 7, unit: 'day' });
 assert.deepEqual(trialFromPeriod('P1M', 2), { count: 2, unit: 'month' });
 assert.equal(trialFromPeriod('P1W2D'), null);
 assert.equal(trialFromPeriod(null), null);
-assert.equal(trialAdjective({ count: 7, unit: 'day' }), '7-day');
+// The yearly price per week, in the store's own format; nothing when the text can't be read.
+for (const [price, amount, week] of /** @type {[string,number|null,string][]} */ ([
+  ['$29.99', 29.99, '$0.58'],
+  ['29,99\u00a0€', 29.99, '0,58\u00a0€'],
+  ['¥4,500', 4500, '¥87'],
+  ['₹2,499.00', 2499, '₹48.06'],
+  ['Rp 479.000', 479000, 'Rp 9.212'],
+  ['$29.99', 39.99, ''],
+  ['Sample price', null, ''],
+  ['KWD 9.990', 9.99, ''],
+  ['', 29.99, ''],
+]))
+  assert.equal(weeklyPrice(price, amount), week, price);
+const usd = (/** @type {number|null} */ amount) => ({ amount, currency: 'USD' });
+assert.equal(yearlySaving(usd(29.99), usd(2.99)), 80);
+assert.equal(yearlySaving(usd(29.99), { amount: 2.99, currency: 'EUR' }), 0);
+assert.equal(yearlySaving(usd(150), usd(2.99)), 0, 'too small to mention');
+assert.equal(yearlySaving(usd(200), usd(2.99)), 0, 'yearly costs more');
+assert.equal(yearlySaving(usd(null), usd(2.99)), 0);
 assert.equal(trialSpan({ count: 7, unit: 'day' }), '7 days');
 assert.equal(trialSpan({ count: 1, unit: 'month' }), '1 month');
 assert.equal(trialLengthDays({ count: 14, unit: 'day' }), 14);

@@ -42,7 +42,7 @@ test('iPad wording', async () => {
   assert.equal(copy.thisPhone, 'This iPad');
   assert.equal(copy.onThisPhone, 'On this iPad');
   assert.equal(copy.documentsPath, 'Files › On My iPad › screentime.md');
-  assert.match(usage.noAccessMessage(), /This iPad can't share/);
+  assert.match(usage.noAccessMessage('limited'), /This iPad can't share/);
   for (const text of Object.values(copy).filter((v) => typeof v === 'string'))
     assert.doesNotMatch(text, /iPhone/);
 });
@@ -52,8 +52,14 @@ test('iPhone wording', async () => {
   assert.equal(device, 'iPhone');
   assert.equal(copy.thisPhone, 'This iPhone');
   assert.equal(copy.documentsPath, 'Files › On My iPhone › screentime.md');
-  assert.match(usage.noAccessMessage(), /This iPhone can't share/);
-  assert.doesNotMatch(usage.noAccessMessage(), /iPad/);
+  assert.match(usage.noAccessMessage('limited'), /This iPhone can't share/);
+  assert.doesNotMatch(usage.noAccessMessage('limited'), /iPad/);
+  // Skipped or refused access can still be turned on: never blame the region for it.
+  for (const status of ['not-requested', 'denied']) {
+    assert.equal(usage.cannotShare(status), false);
+    assert.doesNotMatch(usage.noAccessMessage(status), /EU|can't share/);
+  }
+  assert.equal(usage.cannotShare('limited'), true);
 });
 
 test('sync.js and which-iphone.js use the device noun', () => {

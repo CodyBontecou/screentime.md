@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import {
   Banner,
@@ -35,6 +35,10 @@ import {
   useSyncState,
 } from '../../ui/hooks.js';
 import { DemoOffer } from '../../ui/demo.js';
+import { requestUsageAccess } from '../../../client/access.js';
+import { startDemo } from '../../../client/demo.js';
+import { copy } from '../../../client/platform.js';
+import { cannotShare } from '../../../client/usage.js';
 import {
   HourPlaces,
   PlaceCard,
@@ -70,7 +74,7 @@ export default function TodayScreen() {
   const date = today();
   // A week, like Trends (same cached read): today is the last day, the rest give the
   // comparison with yesterday and the 7-day average.
-  const { status, data, error, reload } = useDays(date, 7);
+  const { status, data, error, access, reload } = useDays(date, 7);
   const sync = useSyncState();
   const p = usePrefs();
   const names = useAliases();
@@ -156,6 +160,32 @@ export default function TodayScreen() {
   const age = exportAgeDays(loaded?.newestExport ?? null, Date.now());
   const waitingForToday = waitingFrom !== null;
   const { columns } = useLayout();
+  // This phone's own usage can't be read: turned off (it can be turned on here), or never given to
+  // apps by iOS (then the Mac's is what Today can show). With nothing else to show, it is the screen.
+  const viewOnly = cannotShare(access);
+  const noAccess = !!access && status === 'error';
+  const blank = noAccess && !data && !options.length;
+  const [asking, setAsking] = useState('');
+  const turnOn = async () => {
+    // Android needs its Usage Access disclosure first; it is on the setup screen.
+    if (Platform.OS === 'android') {
+      router.push('/onboarding?step=3');
+      return;
+    }
+    setAsking('busy');
+    const result = await requestUsageAccess();
+    setAsking(result.status === 'authorized' || cannotShare(result.status) ? '' : result.message);
+    await reload();
+  };
+  const turnOnButton = (/** @type {'primary'|'outline'} */ kind) => (
+    <Button
+      kind={kind}
+      label="Turn on"
+      disabled={asking === 'busy'}
+      onPress={() => void turnOn()}
+      testID="today-turn-on"
+    />
+  );
   // The cards, laid out below: one column on a phone, a grid on a wide iPad.
   const totalCard = (
     <>
@@ -446,7 +476,31 @@ export default function TodayScreen() {
     </>
   );
   return (
-    <Screen testID="screen-today" grid>
+    <Screen
+      testID="screen-today"
+      grid
+      footer={
+        blank && (
+          <View style={{ gap: 6 }}>
+            {viewOnly ? (
+              <Button
+                label="Connect your Mac"
+                onPress={() => router.push('/sync')}
+                testID="today-connect-mac"
+              />
+            ) : (
+              turnOnButton('primary')
+            )}
+            <Button
+              kind="quiet"
+              label="Try demo data"
+              onPress={() => void startDemo()}
+              testID="demo-offer-start"
+            />
+          </View>
+        )
+      }
+    >
       <View
         style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}
       >
@@ -458,7 +512,7 @@ export default function TodayScreen() {
         )}
       </View>
       {sampleMode && !storeShots && <Banner>Sample data — these numbers are fictional.</Banner>}
-      <DemoOffer empty={status === 'error' || (ready && view.minutes === null)} />
+      <DemoOffer empty={!noAccess && (status === 'error' || (ready && view.minutes === null))} />
       {multi && <SyncWarnings data={combined.data} lastError={sync.lastError} />}
       {options.length > 0 && (
         <DeviceSwitcher
@@ -484,19 +538,29 @@ export default function TodayScreen() {
           />
         </View>
       )}
-      {status === 'error' && (
-        <View style={{ gap: 8 }} testID="own-access-note">
-          {/* With other devices synced, missing access on this phone is a note, not a dead end. */}
-          <Banner tone={options.length ? 'info' : 'warn'}>
-            {options.length ? `${error} Showing your other devices.` : error}
-          </Banner>
-          <Button
-            kind="outline"
-            label="Review access"
-            onPress={() => router.push('/onboarding?step=3')}
-          />
-        </View>
+      {blank ? (
+        <Card>
+          <Text
+            style={{ fontSize: 20, lineHeight: 26, fontWeight: '700', color: color.ink }}
+            testID="today-no-access"
+          >
+            {viewOnly
+              ? `This ${copy.deviceNoun} can't share its screen time`
+              : `${copy.usageAccess} is off`}
+          </Text>
+        </Card>
+      ) : (
+        status === 'error' && (
+          <View style={{ gap: 8 }} testID="own-access-note">
+            {/* With other devices synced, missing access on this phone is a note, not a dead end. */}
+            <Banner tone={options.length ? 'info' : 'warn'}>
+              {options.length ? `${error} Showing your other devices.` : error}
+            </Banner>
+            {noAccess && !viewOnly && turnOnButton('outline')}
+          </View>
+        )
       )}
+      {!!asking && asking !== 'busy' && noAccess && <Banner tone="warn">{asking}</Banner>}
       {status === 'loading' && !data && <ActivityIndicator style={{ marginTop: 40 }} />}
       {ready && (
         <>

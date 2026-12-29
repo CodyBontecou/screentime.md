@@ -1,5 +1,5 @@
 # Demo mode on a phone that can't share Screen Time (App Review outside the EU, docs/demo-mode.md).
-# Onboarding Screen Time step → "See it with demo data" → Today and Trends populated under the
+# Onboarding Screen Time step → "Try demo data" → Today and Trends populated under the
 # "Demo data, not your usage" banner → Export preview with the write button disabled → Exit demo
 # returns to setup → finish setup → empty Today offers demo → demo again → Exit demo → empty state.
 # Prerequisites: iOS simulator (reports no Screen Time data access, like a non-EU reviewer); a
@@ -84,13 +84,19 @@ steps:
   - await: { idle: true }
   - tap: { id: onboarding-skip-sync }
   - await: { visible: { id: first-note-sample }, timeout: 15000 }
-  - tap: { id: onboarding-continue }
+  - await: { visible: { text: Here's a sample note } }
+  - tap: { id: onboarding-not-now }
   - await: { visible: { id: onboarding-finish }, timeout: 15000 }
   - tap: { id: onboarding-finish }
   - await: { visible: { id: started-today }, timeout: 15000 }
   - tap: { id: started-today }
 
-  - echo: Empty Today offers demo
+  - echo: Today says access is off (not that this phone can't share), with Turn on and demo
+  - await:
+      visible: { id: today-no-access }
+      timeout: 20000
+  - await: { visible: { text: Screen Time access is off } }
+  - await: { visible: { id: today-turn-on } }
   - await:
       visible: { id: demo-offer-start }
       timeout: 20000
