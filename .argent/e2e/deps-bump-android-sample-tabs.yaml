@@ -19,12 +19,8 @@ steps:
       timeout: 90000
   - await: { idle: true }
 
-  - echo: Welcome → Get started. Expect the data choices
+  - echo: Welcome → Get started. Expect Screen Time access
   - tap: { id: onboarding-start }
-  - await: { visible: { id: include-apps } }
-  - await: { idle: true }
-  - tap: { id: include-categories }
-  - tap: { id: onboarding-continue }
 
   - echo: Screen Time access (granted in sample mode)
   - await: { visible: { id: onboarding-allow } }
@@ -36,14 +32,6 @@ steps:
   - echo: Destination. The endpoint is offered (no Pro refusal); keep On this iPhone
   - await: { visible: { id: dest-endpoint } }
   - await: { idle: true }
-  - tap: { id: onboarding-continue }
-
-  - echo: 'Other devices: choose screentime.md Cloud (recorded now, set up after the trial starts)'
-  - await: { visible: { id: sync-option-cloud } }
-  - await: { idle: true }
-  - tap: { id: sync-option-cloud }
-  - await: { visible: { id: onboarding-sync-cloud } }
-  - tap: { id: onboarding-sync-cloud }
 
   - echo: First note preview. Save it (free, before the paywall)
   - await:
@@ -56,7 +44,7 @@ steps:
       timeout: 15000
   - tap: { id: onboarding-continue }
 
-  - echo: 'Step 7 hard paywall: yearly default with a 7-day trial and its price, no close button'
+  - echo: 'Step 4 hard paywall: yearly default with a 7-day trial and its price, no close button'
   - await: { visible: { id: plan-yearly }, timeout: 15000 }
   - await: { idle: true }
   - scroll-to: { target: { id: paywall-buy } }
@@ -69,14 +57,14 @@ steps:
       }
   - await: { visible: { id: paywall-restore } }
 
-  - echo: Start the simulated trial. Expect You're all set with the Cloud setup offer
+  - echo: Start the simulated trial. Expect You're all set with Connect for the Mac
   - tap: { id: paywall-buy }
   - await:
       visible: { id: started-today }
       timeout: 15000
   - await: { idle: true }
   - await: { visible: { text: Trial ends } }
-  - await: { visible: { id: started-cloud } }
+  - await: { visible: { id: started-sync } }
 
   - echo: Open Today from the Started screen, then check each tab
   - tap: { id: started-today }

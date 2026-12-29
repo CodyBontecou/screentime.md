@@ -17,7 +17,7 @@ import { milestone } from '../../client/milestones.js';
 import { entitlement, subscribe } from '../../client/store.js';
 import { proActive, trialSpan, weeklyPrice, yearlySaving } from '../../core/plans.js';
 
-/** The paywall pieces shared by onboarding step 7, the lapsed paywall and the Pro screen's
+/** The paywall pieces shared by onboarding step 4, the lapsed paywall and the Pro screen's
  * plan picker. Prices and trials come from the store (client/purchases.js `loadOffers`). */
 
 /** @typedef {import('../../client/purchases.js').Offer} Offer */
@@ -67,7 +67,7 @@ export function notesPlace(st) {
 
 /** Offers, the chosen plan (yearly by default) and the purchase and restore actions.
  * `onPro` runs once Pro is active, with the offer bought (null after a restore). `source` picks
- * the setup counts: onboarding step 7 records `purchase_tap` (and onboarding records its own
+ * the setup counts: onboarding step 4 records `purchase_tap` (and onboarding records its own
  * `onboarding_done`); the other paywalls record `paywall_tap` and `purchase_done`.
  * @param {(offer:Offer|null)=>void|Promise<void>} onPro @param {'onboarding'|'paywall'} source */
 export function usePlans(onPro, source) {

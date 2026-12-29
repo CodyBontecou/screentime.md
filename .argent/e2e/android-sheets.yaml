@@ -2,7 +2,7 @@
 # again. The paywall and New automation use react-native-screens' formSheet on Android; Connect is
 # an RN Modal that draws its own sheet over a dimmed strip that closes it.
 # Flow, from a fresh install: onboarding (sample data, access granted at once, the note saved in
-# the app) → the step 7 paywall's simulated yearly trial → Export › Pro › Switch to Lifetime (the
+# the app) → the step 4 paywall's simulated yearly trial → Export › Pro › Switch to Lifetime (the
 # paywall sheet, closed with its Close button) → New automation sheet → myself.md → Connect sheet
 # (Google and Apple listed) → the dimmed strip closes it.
 # Prerequisites: Android emulator; an installed sample build (the test clears the app data itself, so it reruns): EXPO_PUBLIC_SAMPLE_DATA=1,
@@ -27,8 +27,6 @@ steps:
       timeout: 60000
   - await: { idle: true }
   - tap: { id: onboarding-start }
-  - await: { visible: { id: include-apps } }
-  - tap: { id: onboarding-continue }
   - echo: Access step. Sample builds report access as granted
   - await: { visible: { id: onboarding-allow } }
   - tap: { id: onboarding-allow }
@@ -36,14 +34,8 @@ steps:
       visible: { text: Screen time access is allowed. }
       timeout: 10000
   - tap: { id: onboarding-continue }
-  - echo: Destination step (In the app), then skip sync
-  - await: { visible: { id: dest-folder } }
-  - await: { idle: true }
-  - tap: { id: onboarding-continue }
-  - await: { visible: { id: onboarding-skip-sync } }
-  - await: { idle: true }
-  - tap: { id: onboarding-skip-sync }
-  - echo: First note. Save it, then the step 7 paywall
+  - echo: Destination step with the first note. Save it, then the step 4 paywall
+  - await: { visible: { id: dest-documents } }
   - await:
       visible: { id: onboarding-save }
       timeout: 20000

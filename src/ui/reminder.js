@@ -28,8 +28,9 @@ export function useTrialReminder(trialEndsAt) {
   return { reminder, remindMe: () => void check(true) };
 }
 
-/** @param {{onPress:()=>void,testID:string}} props */
-export function RemindMeButton({ onPress, testID }) {
+/** A small button at the end of a row.
+ * @param {{label:string,onPress:()=>void,testID:string}} props */
+export function RowButton({ label, onPress, testID }) {
   return (
     <Pressable
       onPress={onPress}
@@ -44,7 +45,12 @@ export function RemindMeButton({ onPress, testID }) {
         opacity: pressed ? 0.7 : 1,
       })}
     >
-      <Text style={{ fontSize: 14, fontWeight: '600', color: color.accentInk }}>Remind me</Text>
+      <Text style={{ fontSize: 14, fontWeight: '600', color: color.accentInk }}>{label}</Text>
     </Pressable>
   );
+}
+
+/** @param {{onPress:()=>void,testID:string}} props */
+export function RemindMeButton(props) {
+  return <RowButton label="Remind me" {...props} />;
 }

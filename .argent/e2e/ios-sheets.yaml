@@ -18,8 +18,6 @@ steps:
       timeout: 60000
   - await: { idle: true }
   - tap: { id: onboarding-start }
-  - await: { visible: { id: include-apps } }
-  - tap: { id: onboarding-continue }
   - echo: Access step. Sample builds report access as granted
   - await: { visible: { id: onboarding-allow } }
   - tap: { id: onboarding-allow }
@@ -27,14 +25,8 @@ steps:
       visible: { text: Screen time access is allowed. }
       timeout: 10000
   - tap: { id: onboarding-continue }
-  - echo: Destination step (In the app), then skip sync
-  - await: { visible: { id: dest-endpoint } }
-  - await: { idle: true }
-  - tap: { id: onboarding-continue }
-  - await: { visible: { id: onboarding-skip-sync } }
-  - await: { idle: true }
-  - tap: { id: onboarding-skip-sync }
-  - echo: First note. Save it, then the step 7 paywall
+  - echo: Destination step with the first note. Save it, then the step 4 paywall
+  - await: { visible: { id: dest-documents } }
   - await:
       visible: { id: onboarding-save }
       timeout: 20000

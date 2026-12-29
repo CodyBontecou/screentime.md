@@ -1,20 +1,17 @@
-# First run on an iPhone WITHOUT Screen Time data access, joining an existing sync folder.
+# First run on an iPhone WITHOUT Screen Time data access, up to the hard paywall. (Its sync folder is
+# now chosen after the purchase, from "You're all set", so this test no longer covers it.)
 #
 # Prerequisites:
 #   - Fresh install of the device build (uninstall first: `xcrun devicectl device uninstall app
 #     --device <udid> tech.isolated.screentime`, then install), so onboarding and the Screen Time
 #     prompt appear. iOS grants this phone approval without data access (not eligible).
-#   - A folder "screentime.md sync" in iCloud Drive, already downloaded on this phone, that other
-#     devices sync to. Run: argent e2e run phone13-onboarding-sync --platform ios --device <udid>
-# Side effects: grants Screen Time approval to the app, sets the sync folder (view only: no day
-#   files are written), stops at the hard paywall (nothing bought; onboarding not completed). Does
+#   - Run: argent e2e run phone13-onboarding-sync --platform ios --device <udid>
+# Side effects: grants Screen Time approval to the app, stops at the hard paywall (nothing bought; onboarding not completed). Does
 #   not save a note.
-# Not replayed since the hard-paywall change (2026-11-30): it needs the owner's iPhone 13 and the
-#   real iCloud sync folder. Replay it before relying on it.
+# Not replayed since the hard-paywall change (2026-11-30): it needs an iPhone without data access.
+#   Replay it before relying on it.
 # Coordinate exceptions (system UI without stable ids, cannot be changed in app code):
 #   - The Screen Time permission alert's Continue button.
-#   - The search field and the first search result in the document picker (the tree is not
-#     readable while the keyboard is up), and the picker's Open button inside the folder.
 version: 2
 requires:
   platform: ios
@@ -24,9 +21,6 @@ steps:
   - await: { visible: { id: onboarding-start }, timeout: 15000 }
   - await: { idle: true }
   - tap: { id: onboarding-start }
-  - await: { visible: { id: include-apps } }
-  - await: { idle: true }
-  - tap: { id: onboarding-continue }
   - echo: Screen Time access. Continue (the app button), then Continue on the system alert
   - await: { visible: { id: onboarding-allow } }
   - await: { idle: true }
@@ -34,40 +28,14 @@ steps:
   - wait: 3000
   # Coordinate: the system Screen Time alert's Continue button.
   - tap: { x: 0.72, y: 0.627 }
-  - echo: Destination. Keep On this iPhone
-  - await: { visible: { id: dest-documents }, timeout: 15000 }
+  - echo: Access is limited here. Continue to the labelled sample note
+  - await: { visible: { id: onboarding-continue }, timeout: 15000 }
   - await: { idle: true }
   - tap: { id: onboarding-continue }
-  - echo: Sync step. Choose the shared iCloud folder in the system picker
-  - await: { visible: { id: onboarding-sync-choose } }
-  - await: { idle: true }
-  - tap: { id: onboarding-sync-choose }
-  - await: { visible: { id: DOCPicker.actionButton }, timeout: 10000 }
-  - await: { idle: true }
-  - tap: { id: folder.fill }
-  - tap: { id: folder.fill }
-  - tap: { id: DOC.sidebar.item.iCloud Drive }
-  - wait: 2000
-  # Coordinate: the picker's search field (its "Search" text also matches the magnifier image).
-  - tap: { x: 0.45, y: 0.155 }
-  - tool: keyboard
-    args:
-      text: screentime.md sync
-  - wait: 3000
-  # Coordinate: first search result; the tree is unreadable while the keyboard is up.
-  - tap: { x: 0.175, y: 0.29 }
-  - wait: 3000
-  # Coordinate: the picker's Open button inside the folder (tree unreadable there).
-  - tap: { x: 0.86, y: 0.097 }
-  - echo: View-only phone joins the folder. Continue
-  - await: { visible: { id: onboarding-continue }, timeout: 60000 }
+  - await: { visible: { id: first-note-sample }, timeout: 15000 }
   - await: { idle: true }
   - tap: { id: onboarding-continue }
-  - echo: First note can't be read on this phone, so step 6 shows labelled sample data. Continue
-  - await: { visible: { text: 'Sample data:' }, timeout: 60000 }
-  - await: { idle: true }
-  - tap: { id: onboarding-continue }
-  - echo: Step 7 hard paywall (real StoreKit; the test stops here, nothing is bought)
+  - echo: Step 4 hard paywall (real StoreKit; the test stops here, nothing is bought)
   - await: { visible: { id: plan-yearly }, timeout: 30000 }
   - await: { idle: true }
   - scroll-to: { target: { id: paywall-buy } }

@@ -9,6 +9,7 @@ import { documentsLabel, pickFolder } from '../../client/folder.js';
 import { endpointToken, setEndpointToken } from '../../client/endpoint.js';
 import { validEndpoint } from '../../core/settings.js';
 import { copy } from '../../client/platform.js';
+import { IncludeCard } from './include.js';
 import { MyselfDestination } from './myselfmd.js';
 
 /** What an export writes and where: Export once's settings or an automation's.
@@ -101,7 +102,7 @@ export function destinationProblem(dest, formats) {
   return '';
 }
 
-/** What to export, formats, destination, devices and the file-exists rule: the Export tab's
+/** What to export, formats, destination, what to include, devices and the file-exists rule: the Export tab's
  * controls, shared by Export once and the automation editor. `locked` marks choices that need
  * Pro and sends `onPaywall` instead of changing them.
  * `profile` is what a myself.md connection belongs to (the automation, or `once`); `offerHistory`
@@ -283,6 +284,8 @@ export function ExportOptions({
           </View>
         )}
       </Card>
+
+      <IncludeCard include={value.include} onChange={(include) => onChange({ include })} />
 
       {!myself && (
         <Card padded={false}>

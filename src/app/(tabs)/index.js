@@ -169,7 +169,7 @@ export default function TodayScreen() {
   const turnOn = async () => {
     // Android needs its Usage Access disclosure first; it is on the setup screen.
     if (Platform.OS === 'android') {
-      router.push('/onboarding?step=3');
+      router.push('/onboarding?step=access');
       return;
     }
     setAsking('busy');

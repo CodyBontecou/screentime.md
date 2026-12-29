@@ -6,7 +6,7 @@
 #   onboarding-first-note then pro-schedule-export have just passed (History tab open, simulated
 #   trial, daily schedule on at 6:15 AM with default options).
 # Side effects (sample database only): the first automation becomes every 3 weeks from today at 6:15 AM,
-#   21 days per run plus today, refresh today on every 30 minutes. Nothing is exported.
+#   21 days per run plus today, refresh today on every 30 minutes, Categories included. Nothing is exported.
 # Coordinate exceptions: none. The recorder could not resolve most taps from its pre-tap tree
 #   (it reported a stray AXTextField); each was converted to the id or label `describe` showed at
 #   the tapped point.
@@ -31,6 +31,13 @@ steps:
   - scroll-to: { target: { id: schedule-repeat-custom } }
   - await: { visible: { id: schedule-repeat-custom } }
   - await: { idle: true }
+
+  - echo: The automation has its own Include choices. Turn Categories on
+  - scroll-to: { target: { id: include-categories } }
+  - await: { idle: true }
+  - await: { text: { in: { id: include-categories }, contains: 'checkbox, unchecked' } }
+  - tap: { id: include-categories }
+  - await: { text: { in: { id: include-categories }, contains: 'checkbox, checked' } }
 
   - echo: On the schedule (daily 6:15). Choose Custom; expect every 2 days starting today
   - tap: { id: schedule-repeat-custom }

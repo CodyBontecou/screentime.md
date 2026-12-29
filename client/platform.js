@@ -13,19 +13,9 @@ export const copy = {
   deviceNoun: android ? 'phone' : device,
   /** The app's own export folder as a destination. */
   onThisPhone: android ? 'In the app' : `On this ${device}`,
-  documentsHint: android
-    ? 'Kept inside screentime.md. Pick a folder to open notes in other apps.'
-    : "The app's own folder in Files. Change it any time.",
   documentsPath: android ? 'In the app › Screen Time' : `Files › On My ${device} › screentime.md`,
   documentsRoot: android ? 'In the app' : `On this ${device}`,
-  folderHint: android
-    ? 'Any folder, including synced ones. Works with any Markdown app.'
-    : 'iCloud Drive or any folder. Works with any Markdown app.',
-  folderTitle: android ? 'A folder on this phone' : 'A folder in Files',
   folderShortTitle: android ? 'Folder' : 'Files folder',
-  welcome: android
-    ? 'screentime.md turns your screen time into notes and files you keep — in Obsidian, in any folder, or on your own server.'
-    : 'screentime.md turns Screen Time into notes and files you keep — in Obsidian, in Files, or on your own server.',
   folderShortHint: android ? 'Any folder on this phone' : 'iCloud Drive or any folder',
   /** Where Whereday's Auto Export should save (Places setup). */
   wheredayFolderHint: android
@@ -74,19 +64,11 @@ export const copy = {
     ? 'Time per app, by hour, and how often you unlock the phone.'
     : 'Apps, websites and pickups',
   pickupsTitle: android ? 'Pickups' : 'Pickups and notifications',
-  pickupsHint: android
-    ? 'How often you unlocked the phone, and the first app you opened.'
-    : 'How often you picked up the phone, per app.',
   /** The sync folder: iCloud Drive on iPhone; Android has no iCloud, so any folder that a sync
    * app (Syncthing, Dropbox, Google Drive, …) shares with the computer. */
   syncFolderIntro: android
     ? 'Pick a folder that also syncs to your Mac, for example with Syncthing, Dropbox or Google Drive, and choose it here.'
     : 'Pick a folder that also syncs to your Mac. iCloud Drive works best: create a folder there (for example “screentime.md sync”) and choose it here.',
-  /** Onboarding's sync choice next to screentime.md Cloud. */
-  syncOptionFolder: android ? 'A synced folder' : 'iCloud Drive folder',
-  syncOptionFolderHint: android
-    ? 'Syncthing, Dropbox or Google Drive. Create a folder like “screentime.md sync” and pick it here and on your Mac.'
-    : 'Create a folder like “screentime.md sync” and pick it here and on your Mac.',
   waitingForMac: android
     ? 'Install screentime.md on your Mac and choose the same folder. Its files appear here once your sync app has copied them.'
     : 'Install screentime.md on your Mac and choose the same folder. Its files appear here once iCloud has synced them.',
