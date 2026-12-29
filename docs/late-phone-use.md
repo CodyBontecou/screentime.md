@@ -10,7 +10,9 @@ agreed this on 2026-12-23 (no new upload kind).
 
 - Reference: `core/late-use.js` `lateUse(evening, next)`.
 - Vectors: `docs/late-phone-minutes-vectors.json`, fictional records with the expected results.
-  `scripts/verify-core.js` runs them here; ingest runs the same file against its port.
+  `scripts/verify-core.js` runs them here. Ingest runs a verbatim copy against its port
+  (myself.md `core/late-phone-use.js`, `scripts/fixtures`): when the vectors or the rules change,
+  tell the ingest workstream so it copies them again.
 
 Rules:
 

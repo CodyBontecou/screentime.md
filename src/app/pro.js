@@ -170,6 +170,7 @@ export default function ProScreen() {
           kind="quiet"
           label="Switch to Lifetime"
           onPress={() => router.push('/paywall?from=pro')}
+          testID="pro-lifetime"
         />
       )}
       <Button

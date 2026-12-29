@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { AppState, LogBox } from 'react-native';
+import { AppState, LogBox, Platform } from 'react-native';
 import { Stack, router, usePathname, useRootNavigationState } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -20,6 +20,19 @@ LogBox.ignoreLogs(['Sending `onAnimatedValueUpdate` with no listeners registered
 
 /** Screens a lapsed user may still see; everything else goes to the lapsed paywall. */
 const openWhenLapsed = ['/lapsed', '/privacy', '/onboarding'];
+
+/** New automation and the paywall open as a sheet on both platforms: the card modal on iOS,
+ * a full-height form sheet on Android (its 'modal' is a full-screen slide). */
+/** @type {import('expo-router').ScreenProps['options']} */
+const sheet =
+  Platform.OS === 'android'
+    ? {
+        presentation: 'formSheet',
+        sheetAllowedDetents: [1],
+        sheetCornerRadius: 16,
+        sheetGrabberVisible: true,
+      }
+    : { presentation: 'modal' };
 
 export default function RootLayout() {
   const pro = usePro();
@@ -74,7 +87,7 @@ export default function RootLayout() {
       >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
-        <Stack.Screen name="automation/new" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="automation/new" options={sheet} />
         <Stack.Screen name="automation/edit" />
         <Stack.Screen name="automation/[id]" />
         <Stack.Screen name="pro" />
@@ -87,7 +100,7 @@ export default function RootLayout() {
         <Stack.Screen name="place" />
         <Stack.Screen name="app-detail" />
         <Stack.Screen name="places-privacy" options={{ presentation: 'modal' }} />
-        <Stack.Screen name="paywall" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="paywall" options={sheet} />
         <Stack.Screen name="lapsed" options={{ gestureEnabled: false }} />
       </Stack>
     </SafeAreaProvider>
