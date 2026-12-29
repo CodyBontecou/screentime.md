@@ -28,16 +28,29 @@ steps:
   - await: { visible: { id: automation-edit } }
   - await: { idle: true }
   - tap: { id: automation-edit }
-  - scroll-to: { target: { id: schedule-repeat-custom } }
-  - await: { visible: { id: schedule-repeat-custom } }
+  - await: { visible: { id: automation-name } }
   - await: { idle: true }
 
   - echo: The automation has its own Include choices. Turn Categories on
+  # await-ui-element reads the checkbox state here; a plain `await: text` saw only the label.
   - scroll-to: { target: { id: include-categories } }
   - await: { idle: true }
-  - await: { text: { in: { id: include-categories }, contains: 'checkbox, unchecked' } }
+  - tool: await-ui-element
+    args:
+      condition: text
+      selector: { identifier: include-categories }
+      expectedText: checkbox, unchecked
   - tap: { id: include-categories }
-  - await: { text: { in: { id: include-categories }, contains: 'checkbox, checked' } }
+  - tool: await-ui-element
+    args:
+      condition: text
+      selector: { identifier: include-categories }
+      expectedText: checkbox, checked
+
+  - echo: Scroll on to the schedule
+  - scroll-to: { target: { id: schedule-repeat-custom } }
+  - await: { visible: { id: schedule-repeat-custom } }
+  - await: { idle: true }
 
   - echo: On the schedule (daily 6:15). Choose Custom; expect every 2 days starting today
   - tap: { id: schedule-repeat-custom }
