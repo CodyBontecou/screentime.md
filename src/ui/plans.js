@@ -190,6 +190,7 @@ export function ProPoints({ viewOnly = false }) {
         ['time-outline', 'Daily or weekly notes'],
         ['bar-chart-outline', 'All your devices together'],
         ['document-text-outline', 'Markdown, JSON or CSV'],
+        ['globe-outline', 'myself.md included'],
       ];
   return (
     <View style={{ gap: 9, paddingHorizontal: 2 }}>

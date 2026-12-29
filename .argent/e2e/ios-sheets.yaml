@@ -1,0 +1,99 @@
+# iOS: the paywall and New automation still open as the card modal, and Connect to myself.md as a
+# pageSheet, and each closes again (PR #143 changes only Android). Same flow as android-sheets:
+# onboarding (sample data) → simulated trial → Export › Pro › Switch to Lifetime (paywall, Close) →
+# New automation → myself.md → Connect (Google and Apple listed) → Cancel.
+# Prerequisites: iOS simulator; a fresh install of a Debug build on Metro started with
+#   EXPO_PUBLIC_SAMPLE_DATA=1 (no other flags).
+# Side effects (sample database only): onboarding completed, one sample note written, a simulated
+#   yearly trial. No sign-in, no network.
+# Coordinate exceptions: none.
+version: 3
+requires:
+  platform: ios
+steps:
+  - echo: Fresh install. Expect onboarding Welcome
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: onboarding-start }
+      timeout: 60000
+  - await: { idle: true }
+  - tap: { id: onboarding-start }
+  - await: { visible: { id: include-apps } }
+  - tap: { id: onboarding-continue }
+  - echo: Access step. Sample builds report access as granted
+  - await: { visible: { id: onboarding-allow } }
+  - tap: { id: onboarding-allow }
+  - await:
+      visible: { text: Screen time access is allowed. }
+      timeout: 10000
+  - tap: { id: onboarding-continue }
+  - echo: Destination step (In the app), then skip sync
+  - await: { visible: { id: dest-endpoint } }
+  - await: { idle: true }
+  - tap: { id: onboarding-continue }
+  - await: { visible: { id: onboarding-skip-sync } }
+  - await: { idle: true }
+  - tap: { id: onboarding-skip-sync }
+  - echo: First note. Save it, then the step 7 paywall
+  - await:
+      visible: { id: onboarding-save }
+      timeout: 20000
+  - await: { idle: true }
+  - tap: { id: onboarding-save }
+  - await:
+      visible: { id: onboarding-continue }
+      timeout: 20000
+  - tap: { id: onboarding-continue }
+  - await:
+      visible: { id: plan-yearly }
+      timeout: 15000
+  - await: { idle: true }
+  - scroll-to: { target: { id: paywall-buy } }
+  - tap: { id: paywall-buy }
+  - await:
+      visible: { id: started-today }
+      timeout: 15000
+  - await: { idle: true }
+  - tap: { id: started-today }
+  - await:
+      visible: { id: today-total }
+      timeout: 20000
+  - await: { visible: { id: tab-export } }
+  - await: { idle: true }
+
+  - echo: The paywall as a sheet, from Export › Pro › Switch to Lifetime
+  - tap: { id: tab-export }
+  - await: { visible: { id: pro-chip } }
+  - tap: { id: pro-chip }
+  - await: { visible: { id: screen-pro } }
+  - await: { idle: true }
+  - scroll-to: { target: { id: pro-lifetime } }
+  - tap: { id: pro-lifetime }
+  - await:
+      visible: { id: screen-paywall }
+      timeout: 10000
+  - await: { idle: true }
+  - tap: { id: paywall-close }
+  - await: { hidden: { id: screen-paywall } }
+  - assert: { visible: { id: screen-pro } }
+  - tap: { text: Back }
+  - await: { visible: { id: automation-new } }
+  - await: { idle: true }
+
+  - echo: New automation as a sheet, then myself.md › Connect as a sheet
+  - tap: { id: automation-new }
+  - await:
+      visible: { id: screen-automation-new }
+      timeout: 10000
+  - await: { idle: true }
+  - tap: { id: new-dest-myselfmd }
+  - tap: { id: automation-new-continue }
+  - await: { visible: { id: myselfmd-connect-open } }
+  - tap: { id: myselfmd-connect-open }
+  - await: { visible: { id: myselfmd-connect } }
+  - await: { idle: true }
+  - assert: { visible: { id: myselfmd-continue-google } }
+  - assert: { visible: { id: myselfmd-continue-apple } }
+  - tap: { id: myselfmd-connect-cancel }
+  - await: { hidden: { id: myselfmd-connect } }
+  - assert: { visible: { id: myselfmd-connect-open } }

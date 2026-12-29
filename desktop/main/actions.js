@@ -1,6 +1,10 @@
 import { categories } from '../shared/core/categories.js';
 import { dateKey } from '../shared/core/days.js';
 import { maxEvery, maxLookbackDays, refreshOptions } from '../shared/core/schedule.js';
+import { startedState } from '../shared/core/automations.js';
+import { maxAutomations, validAutomationId } from '../shared/core/settings.js';
+import { historyStart } from '../shared/core/myselfmd.js';
+import { automationFromExport } from './automations.js';
 import { weekOf, weeklyDue } from './nudges.js';
 
 /** @typedef {import('./store.js').DesktopSettings} DesktopSettings */
@@ -29,6 +33,23 @@ const oneOf = (v, options) => {
   if (typeof v !== 'string' || !options.includes(v)) throw new Error('Invalid choice.');
   return v;
 };
+
+/** An automation id from the window, or null for Export once.
+ * @param {unknown} v @returns {string|null} */
+const automationId = (v) => {
+  if (v === undefined || v === null) return null;
+  if (!validAutomationId(v)) throw new Error('Unknown automation.');
+  return /** @type {string} */ (v);
+};
+
+/** What an export setting changes: an automation's own settings, or Export once's.
+ * @param {DesktopSettings} s @param {string|null} id */
+export function exportTarget(s, id) {
+  if (!id) return s.export;
+  const a = s.export.automations.find((x) => x.id === id);
+  if (!a) throw new Error('This automation was removed.');
+  return a;
+}
 
 /** Turn a settings action from the window into a validated change. The window never writes
  * settings directly; anything not listed here is rejected.
@@ -101,7 +122,8 @@ export function settingsChange(input) {
     }
     case 'exportLayout': {
       const layout = /** @type {'combined'|'split'} */ (oneOf(a.layout, ['combined', 'split']));
-      return (s) => void (s.export.layout = layout);
+      const id = automationId(a.id);
+      return (s) => void (exportTarget(s, id).layout = layout);
     }
     case 'exportDevices': {
       const devices =
@@ -112,22 +134,79 @@ export function settingsChange(input) {
             : (() => {
                 throw new Error('Invalid devices.');
               })();
-      return (s) => void (s.export.devices = devices);
+      const id = automationId(a.id);
+      return (s) => void (exportTarget(s, id).devices = devices);
     }
     case 'exportFormat': {
       const format = /** @type {'md'|'json'|'csv'} */ (oneOf(a.format, ['md', 'json', 'csv']));
       const on = bool(a.on);
-      return (s) => void (s.export.formats[format] = on);
+      const id = automationId(a.id);
+      return (s) => void (exportTarget(s, id).formats[format] = on);
     }
     case 'exportConflict': {
       const mode = /** @type {'replace'|'keep'|'skip'} */ (
         oneOf(a.mode, ['replace', 'keep', 'skip'])
       );
-      return (s) => void (s.export.conflict = mode);
+      const id = automationId(a.id);
+      return (s) => void (exportTarget(s, id).conflict = mode);
     }
     case 'exportSubfolder': {
       const name = text(a.name, 80);
-      return (s) => void (s.export.subfolder = name);
+      const id = automationId(a.id);
+      return (s) => void (exportTarget(s, id).subfolder = name);
+    }
+    case 'automationNew': {
+      // From Export once's settings, on, starting now: it never backfills days before it.
+      return (s) => {
+        if (s.export.automations.length >= maxAutomations)
+          throw new Error(`You can have up to ${maxAutomations} automations.`);
+        const next = automationFromExport(s.export);
+        next.schedule.enabled = true;
+        next.state = startedState(Date.now());
+        s.export.automations.push(next);
+      };
+    }
+    case 'automationName': {
+      const id = automationId(a.id);
+      if (!id || typeof a.name !== 'string' || a.name.length > 60) throw new Error('Invalid name.');
+      const name = a.name.trim();
+      return (s) => {
+        const target = exportTarget(s, id);
+        if ('schedule' in target) target.name = name;
+      };
+    }
+    case 'automationDestination': {
+      // A folder, or myself.md (Pro). Its connection is the main process's to end: leaving
+      // myself.md disconnects (index.js act).
+      const id = automationId(a.id);
+      const kind = /** @type {'folder'|'myselfmd'} */ (oneOf(a.kind, ['folder', 'myselfmd']));
+      if (!id) throw new Error('Unknown automation.');
+      return (s) => {
+        const target = s.export.automations.find((x) => x.id === id);
+        if (!target) throw new Error('This automation was removed.');
+        if (target.destination === kind) return;
+        if (kind === 'myselfmd' && !s.entitlement.pro) throw new Error('myself.md needs Pro.');
+        target.destination = kind;
+        target.account = '';
+        // "Also send history" is on the first time, as on the phone.
+        target.historyFrom = kind === 'myselfmd' ? historyStart(new Date()) : null;
+      };
+    }
+    case 'myselfHistory': {
+      const id = automationId(a.id);
+      const on = bool(a.on);
+      if (!id) throw new Error('Unknown automation.');
+      return (s) => {
+        const target = s.export.automations.find((x) => x.id === id);
+        if (!target || target.destination !== 'myselfmd') throw new Error('Unknown automation.');
+        target.historyFrom = on ? historyStart(new Date()) : null;
+      };
+    }
+    case 'automationRemove': {
+      const id = automationId(a.id);
+      if (!id) throw new Error('Unknown automation.');
+      // Its files and history stay; only the automation goes.
+      return (s) => void (s.export.automations = s.export.automations.filter((x) => x.id !== id));
     }
     case 'runsHere': {
       const on = bool(a.on);
@@ -165,15 +244,25 @@ export function settingsChange(input) {
       if ('refreshToday' in patch) out.refreshToday = bool(patch.refreshToday);
       if ('retryFailed' in patch) out.retryFailed = bool(patch.retryFailed);
       if ('notifyOnFailure' in patch) out.notifyOnFailure = bool(patch.notifyOnFailure);
+      // An automation by id; without one, the first (the window's single Schedule section),
+      // made from the Export settings when there is none yet.
+      const id = a.id === undefined ? null : a.id;
+      if (id !== null && !validAutomationId(id)) throw new Error('Unknown automation.');
       return (s) => {
-        const turningOn = out.enabled === true && !s.export.schedule.enabled;
-        Object.assign(s.export.schedule, out);
+        let target = id ? s.export.automations.find((x) => x.id === id) : s.export.automations[0];
+        if (!target && id) throw new Error('Unknown automation.');
+        if (!target) {
+          target = automationFromExport(s.export);
+          s.export.automations.push(target);
+        }
+        const turningOn = out.enabled === true && !target.schedule.enabled;
+        Object.assign(target.schedule, out);
         // A custom schedule starts today unless a start day was chosen.
-        if (s.export.schedule.repeat === 'custom' && !s.export.schedule.anchor)
-          s.export.schedule.anchor = dateKey(new Date());
+        if (target.schedule.repeat === 'custom' && !target.schedule.anchor)
+          target.schedule.anchor = dateKey(new Date());
         // Like the phone: a new schedule starts from now, it doesn't back-fill history.
         if (turningOn)
-          s.export.state = {
+          target.state = {
             enabledAt: Date.now(),
             handledThrough: null,
             failed: {},

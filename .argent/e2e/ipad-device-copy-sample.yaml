@@ -1,7 +1,7 @@
 # iOS copy names the device it runs on and iOS as the background scheduler: Export ("This iPhone",
 # "On this iPhone", "Files › On My iPhone", "Show this iPhone in the desktop app"), the Goals
-# footer ("otherwise this iPhone", "when iOS gives the app background time") and the Scheduled
-# exports footer ("iOS decides…", "late Screen Time data"). The iPhone build runs on an iPad and
+# footer ("otherwise this iPhone", "when iOS gives the app background time") and the automation
+# editor's footer ("iOS decides…", "late Screen Time data"). The iPhone build runs on an iPad and
 # must say iPad everywhere the iPhone test (ios-sim-device-copy-sample) says iPhone. Run on an iPad
 # simulator; on an iPhone use ios-sim-device-copy-sample.
 #
@@ -93,13 +93,16 @@ steps:
       visible:
         text: 'otherwise this {{var:DEVICE}}. Alerts are checked when you open the app and when iOS gives the app background time, which iOS decides'
 
-  - echo: Done, back on Export; open Scheduled exports. Expect the iOS footer
+  - echo: Done, back on Export; open the first automation's editor. Expect the iOS footer
   - tap: { id: nudges-done }
   - await: { visible: { id: nudges-row } }
   - await: { idle: true }
-  - scroll-to: { target: { id: schedule-row }, direction: up }
-  - tap: { id: schedule-row }
-  - await: { visible: { id: schedule-later } }
+  - scroll-to: { target: { id: automation-0 }, direction: up }
+  - tap: { id: automation-0 }
+  - await: { visible: { id: automation-edit } }
+  - await: { idle: true }
+  - tap: { id: automation-edit }
+  - await: { visible: { id: schedule-toggle } }
   - await: { idle: true }
   - scroll-to: { target: { text: iOS decides when background work runs } }
   - await: { visible: { text: iOS decides when background work runs } }

@@ -1,0 +1,144 @@
+# myself.md destination on the phone, against the myself.md staging Worker: New automation →
+# myself.md → Connect sheet → "Sign in with the same account." (no provider hint) → system sign-in
+# prompt → reviewer sign-in when the browser has no staging session → back connected (masked
+# reviewer email, storage, "Also send history" on) → Save → detail (sentence, account) → Run now
+# (Done) → the history backfill run ("History") → Remove (canvas text) disconnects it.
+# Prerequisites: iOS simulator; Debug build on Metro started with EXPO_PUBLIC_SAMPLE_DATA=1
+#   EXPO_PUBLIC_SKIP_ONBOARDING=1 (Pro without a purchase: a staging test purchase)
+#   EXPO_PUBLIC_MYSELFMD_SERVER=https://myself-md-staging.costream.workers.dev; no myself.md
+#   automation yet. Secret MYSELFMD_STAGING_REVIEWER (the staging reviewer password, from the
+#   ingest workstream's local reviewer file) in ~/.argent/secrets.env; never committed.
+# Side effects: fictional sample days (about four weeks up to yesterday) of the sample iPhone go to
+#   the shared staging reviewer account (agreed with the ingest workstream) and stay there; one
+#   connection is made and removed. Nothing on production.
+# Coordinate exceptions: none. The sign-in link is a nested Text (no testID in the tree), so it is
+#   matched by its fixed text.
+version: 3
+requires:
+  platform: ios
+steps:
+  - launch: tech.isolated.screentime
+  - tap:
+      id: tab-export
+  - echo: New automation to myself.md, connect through the staging sign-in
+  - tap:
+      id: automation-new
+  - tap:
+      id: new-dest-myselfmd
+  - tap:
+      id: automation-new-continue
+  - tap:
+      id: myselfmd-connect-open
+  - tap:
+      text: Sign in with the same account.
+      role: AXLink
+  - await:
+      visible:
+        text: to Sign In
+      timeout: 15000
+  - tap:
+      role: AXButton
+      text:
+        equals: Continue
+  - echo: Reviewer sign-in on staging, unless the browser still has a staging session
+  - when:
+      visible:
+        role: AXButton
+        text:
+          equals: Reviewer sign-in
+    steps:
+      - tap:
+          role: AXButton
+          text:
+            equals: Reviewer sign-in
+      - await:
+          visible:
+            role: AXSecureTextField
+          timeout: 20000
+      - type:
+          into:
+            role: AXSecureTextField
+          text: '{{secret:MYSELFMD_STAGING_REVIEWER}}'
+  - when:
+      visible:
+        role: AXButton
+        text:
+          equals: Allow access
+    steps:
+      - tap:
+          role: AXButton
+          text:
+            equals: Allow access
+  - await:
+      visible:
+        id: myselfmd-account
+      timeout: 60000
+  - assert:
+      visible:
+        id: myselfmd-history
+        checked: true
+  - assert:
+      visible:
+        text: '@myself.invalid'
+  - tap:
+      id: automation-save
+  - when:
+      visible:
+        text: Would Like to Send You Notifications
+    steps:
+      - tap:
+          role: AXButton
+          text:
+            equals: Don’t Allow
+  - await:
+      visible:
+        text: sends yesterday from This iPhone to myself.md as records
+        id: automation-sentence
+  - await:
+      visible:
+        text: '@myself.invalid · '
+      timeout: 20000
+  - echo: Run now sends yesterday; the history backfill runs once in the background
+  - tap:
+      id: automation-run
+  - await:
+      visible:
+        id: automation-run-0
+      timeout: 120000
+  - assert:
+      visible:
+        text:
+          equals: Done
+  - await:
+      visible:
+        text:
+          equals: History
+      timeout: 180000
+  - echo: Remove disconnects; the days stay in the account
+  - tap:
+      id: automation-remove
+  - await:
+      visible:
+        text: Days already sent stay in your myself.md account. To delete them, go to
+          myself.md › Apps and storage.
+  - tap:
+      id: automation-remove-dialog-confirm
+  - await:
+      hidden:
+        id: automation-0
+shutdown:
+  # After a failure only: the screen may still be moving after the test's own Remove.
+  - wait: 1500
+  - await:
+      idle: true
+  - when:
+      visible:
+        id: automation-remove
+    steps:
+      - tap:
+          id: automation-remove
+      - tap:
+          id: automation-remove-dialog-confirm
+      - await:
+          hidden:
+            id: automation-remove

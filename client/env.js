@@ -33,3 +33,10 @@ export const milestonesLogOnly = qaBuild || sampleMode || storeShots;
 const regionOverride = qaBuild ? (process.env.EXPO_PUBLIC_MILESTONES_REGION ?? '') : '';
 export const milestonesRegion =
   regionOverride === 'opt-in' || regionOverride === 'opt-out' ? regionOverride : null;
+/** QA builds only: the myself.md server for the myself.md destination, e.g. the staging Worker
+ * (EXPO_PUBLIC_MYSELFMD_SERVER=https://myself-md-staging.costream.workers.dev). HTTPS only; store
+ * builds always use https://myself.md. */
+const myselfOverride = qaBuild ? (process.env.EXPO_PUBLIC_MYSELFMD_SERVER ?? '') : '';
+export const myselfOrigin = /^https:\/\/[a-z0-9.-]+$/i.test(myselfOverride)
+  ? myselfOverride
+  : 'https://myself.md';

@@ -49,6 +49,7 @@ import { BuyFooter, PaywallLayout, PlanList, ProPoints, usePlans } from '../ui/p
 import { copy, device } from '../../client/platform.js';
 import { WelcomeSharing } from '../ui/milestones.js';
 import { milestone, milestones } from '../../client/milestones.js';
+import { firstSchedule } from '../../core/automations.js';
 
 /** @typedef {import('../../client/purchases.js').Offer} Offer */
 const steps = 7;
@@ -1116,8 +1117,8 @@ function Started({ offer, warning, viewOnly }) {
   const trialEnds =
     ent.trialEndsAt ?? (offer?.trial ? now + trialLengthDays(offer.trialLength) * 86400000 : null);
   const inTrial = trialEnds !== null && trialEnds > now;
-  const next = nextOccurrence(st.schedule, now);
-  const weekly = st.schedule.repeat === 'weekly';
+  const next = nextOccurrence(firstSchedule(st), now);
+  const weekly = firstSchedule(st).repeat === 'weekly';
   const needsUrl = st.destination.kind === 'endpoint' && !st.destination.endpoint;
   const needsMac = viewOnly && !cloud && !syncState().folderId;
   const period = (offer?.id ?? ent.plan) === 'weekly' ? 'week' : 'year';
