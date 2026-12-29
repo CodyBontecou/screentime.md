@@ -3,13 +3,13 @@
 // History shows yesterday failed next to the days that were done.
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { day, midnight, out, read, sleep } from './phone-schedule-state.mjs';
+import { day, midnight, out, read, sleep, autoState } from './phone-schedule-state.mjs';
 
 const until = Date.now() + 60000;
-while (Date.now() < until && read('schedule-state')?.handledThrough !== midnight) await sleep(1000);
+while (Date.now() < until && autoState()?.handledThrough !== midnight) await sleep(1000);
 
 const problems = [];
-const state = read('schedule-state');
+const state = autoState();
 if (state?.handledThrough !== midnight)
   problems.push(`handledThrough ${state?.handledThrough} != today 00:00 (${midnight})`);
 const failed = Object.keys(state?.failed ?? {});

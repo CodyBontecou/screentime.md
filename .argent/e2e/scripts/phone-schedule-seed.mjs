@@ -33,6 +33,10 @@ export function seed(options = {}) {
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const settings = JSON.parse(sql("SELECT value FROM kv WHERE key='settings'") || '{}');
   if (!settings.onboarded) throw new Error('Onboard first (run onboarding-first-note).');
+  // Settings from before automations: one top-level schedule and its state. The app migrates
+  // them into automation 1 (auto-1) on launch (client/store.js).
+  delete settings.automations;
+  sql("DELETE FROM kv WHERE key='automation-states'");
   settings.formats = { md: true, json: false, csv: false };
   settings.conflict = 'replace'; // 'keep' would write around a folder in the way
   settings.destination = { ...settings.destination, kind: 'documents' };

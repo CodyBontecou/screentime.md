@@ -13,6 +13,8 @@
 #   The last line is for Android 17: React Native's debug manifest declares ACCESS_LOCAL_NETWORK
 #   (to reach Metro), so a Debug build asks for "Nearby devices" at launch, over onboarding. Release
 #   builds don't declare it. Metro must run without EXPO_PUBLIC_DEV_PRO (the paywall is the check).
+#   A standalone Release build works too: make it with EXPO_PUBLIC_ALLOW_SAMPLE=1 (no other flag), so
+#   its anonymous setup counts are only logged, never sent to production.
 #   The Play products don't exist yet, so the paywall's button reads "Plans unavailable"; once they
 #   do, the last check changes and the test can continue through a test purchase.
 # Not replayed since setup went to 4 steps (2026-12-29). Before that: 2026-12-01 on a Pixel 7 (Android 17): 35/35 steps; 2026-12-03 on an Android 15
@@ -50,6 +52,8 @@ steps:
   - echo: Turn on "Permit access to app usage data", then press Back. Expect screentime.md to
       notice access on its own (no Check again tap)
   - tap: { text: Permit }
+  # Let Android apply the switch: a Back right after the tap can beat it on a slow connection.
+  - await: { idle: true }
   - tool: button
     args:
       button: back

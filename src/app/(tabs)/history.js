@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import {
   Badge,
   Banner,
@@ -12,10 +12,13 @@ import {
   s,
   useLayout,
 } from '../../ui/kit.js';
-import { useHistory, useScheduleState, useSettings } from '../../ui/hooks.js';
-import { runExport } from '../../../client/exporter.js';
-import { saveScheduleState, scheduleState } from '../../../client/store.js';
-import { nextOccurrence } from '../../../core/schedule.js';
+import { useAutomationStates, useHistory, useSettings } from '../../ui/hooks.js';
+import { useLocalSearchParams } from 'expo-router';
+import { retryEntry } from '../../../client/background.js';
+import { historyAutomationId, updateAutomation } from '../../../client/store.js';
+import { MyselfFix } from '../../ui/myselfmd.js';
+import { failedCount, nextRun } from '../../../core/automations.js';
+import { automationSentence, automationTitle } from '../../ui/automations.js';
 import { rangeLabel, whenLabel } from '../../ui/time.js';
 
 const kinds = {
@@ -24,6 +27,7 @@ const kinds = {
   retry: 'Retry',
   refresh: 'Refresh',
   first: 'First note',
+  backfill: 'History',
 };
 const tones = /** @type {const} */ ({
   done: 'good',
@@ -34,30 +38,65 @@ const tones = /** @type {const} */ ({
 const labels = { done: 'Done', partial: 'Partial', failed: 'Failed', skipped: 'Skipped' };
 
 export default function HistoryScreen() {
-  const entries = useHistory();
+  const all = useHistory();
   const settings = useSettings();
-  const state = useScheduleState();
+  const states = useAutomationStates();
+  // Runs of one automation ("All runs" on its detail), of Export once, or all of them.
+  const params = useLocalSearchParams();
+  const [filter, setFilter] = useState(
+    typeof params.automation === 'string' ? params.automation : 'all',
+  );
+  useEffect(() => {
+    if (typeof params.automation === 'string') setFilter(params.automation);
+  }, [params.automation]);
+  const entries =
+    filter === 'all' ? all : all.filter((e) => (historyAutomationId(e) ?? 'once') === filter);
+  const picked = settings.automations.filter((a) => filter === 'all' || a.id === filter);
+  const chips = [
+    { id: 'all', label: 'All' },
+    ...settings.automations.map((a) => ({ id: a.id, label: automationTitle(a) })),
+    ...(all.some((e) => historyAutomationId(e) === null)
+      ? [{ id: 'once', label: 'Export once' }]
+      : []),
+  ];
   // undefined = the newest entry is open, so a new export shows its details.
   const [chosen, setOpen] = useState(/** @type {string|null|undefined} */ (undefined));
   const open = chosen === undefined ? (entries[0]?.id ?? null) : chosen;
   const [retrying, setRetrying] = useState(/** @type {string|null} */ (null));
   const [message, setMessage] = useState('');
-  const failedDays = Object.keys(state.failed).length;
+  const failedDays = failedCount(picked, states);
+  const next = nextRun(picked, Date.now());
   const lastRun = entries.find((e) => e.kind !== 'refresh')?.at ?? null;
   // A wide iPad shows the list and the chosen run side by side; a phone opens runs in place.
   const { columns } = useLayout();
   const shown = columns ? (entries.find((e) => e.id === open) ?? entries[0] ?? null) : null;
+
+  /** The automation a run belongs to, by its current name; null for Export once.
+   * @param {import('../../../client/store.js').HistoryEntry} e */
+  const runName = (e) => {
+    const id = historyAutomationId(e);
+    if (!id) return null;
+    const a = settings.automations.find((x) => x.id === id);
+    return a ? automationTitle(a) : e.automation || 'Removed automation';
+  };
+
+  /** What a Sign in from this run connects: its automation, or Export once.
+   * @param {import('../../../client/store.js').HistoryEntry} e */
+  const fixProfile = (e) => {
+    const id = historyAutomationId(e);
+    const a = id ? settings.automations.find((x) => x.id === id) : null;
+    if (id && !a) return null;
+    return a
+      ? { id: a.id, name: automationTitle(a), schedule: automationSentence(a) }
+      : { id: 'once', name: 'Export once', schedule: 'By hand' };
+  };
 
   /** @param {import('../../../client/store.js').HistoryEntry} entry */
   const retry = async (entry) => {
     setRetrying(entry.id);
     setMessage('');
     try {
-      await runExport(entry.dates, 'retry');
-      const st = scheduleState();
-      const failed = { ...st.failed };
-      for (const d of entry.dates) delete failed[d];
-      saveScheduleState({ ...st, failed });
+      await retryEntry(entry);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'The retry failed.');
     } finally {
@@ -72,7 +111,20 @@ export default function HistoryScreen() {
       <Text style={{ fontSize: 13, lineHeight: 19, color: color.text2 }}>{e.message}</Text>
       <Text style={s.small}>{whenLabel(e.at)}</Text>
       {e.status === 'failed' && (
-        <View style={{ alignSelf: 'flex-start' }}>
+        <View style={{ alignSelf: 'flex-start', flexDirection: 'row', gap: 8 }}>
+          <MyselfFix
+            entry={e}
+            profile={fixProfile(e)}
+            onConnected={(x) => {
+              const id = historyAutomationId(e);
+              if (id)
+                updateAutomation(id, (v) => ({
+                  ...v,
+                  destination: { ...v.destination, account: x.email },
+                }));
+            }}
+            testID="history-fix"
+          />
           <Button
             kind="outline"
             label={retrying === e.id ? 'Retrying…' : 'Retry now'}
@@ -89,20 +141,48 @@ export default function HistoryScreen() {
       <Title>History</Title>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Summary label="Last run" value={lastRun ? whenLabel(lastRun) : '—'} />
-        <Summary
-          label="Next run"
-          value={
-            settings.schedule.enabled
-              ? whenLabel(nextOccurrence(settings.schedule, Date.now()))
-              : 'Off'
-          }
-        />
+        <Summary label="Next run" value={next === null ? 'Off' : whenLabel(next)} />
         <Summary
           label="Needs retry"
           value={failedDays ? `${failedDays} ${failedDays === 1 ? 'day' : 'days'}` : 'None'}
           tone={failedDays ? color.warn : undefined}
         />
       </View>
+      {chips.length > 2 && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: 8 }}
+          accessibilityRole="tablist"
+        >
+          {chips.map((c) => (
+            <Pressable
+              key={c.id}
+              onPress={() => setFilter(c.id)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: filter === c.id }}
+              testID={`history-filter-${c.id}`}
+              style={{
+                paddingHorizontal: 12,
+                minHeight: 32,
+                borderRadius: 999,
+                justifyContent: 'center',
+                backgroundColor: filter === c.id ? color.ink : color.faint,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: '600',
+                  color: filter === c.id ? '#fff' : color.text2,
+                }}
+              >
+                {c.label}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
       {!!message && <Banner tone="warn">{message}</Banner>}
       {entries.length ? (
         <Columns spans={[5, 7]}>
@@ -130,6 +210,7 @@ export default function HistoryScreen() {
                       {rangeLabel(e.dates)}
                     </Text>
                     <Text style={s.small} numberOfLines={1}>
+                      {filter === 'all' && runName(e) ? `${runName(e)} · ` : ''}
                       {kinds[e.kind]} ·{' '}
                       {e.formats.map((f) => (f === 'md' ? 'Markdown' : f.toUpperCase())).join(', ')}{' '}
                       → {e.destination}
