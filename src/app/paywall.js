@@ -10,7 +10,7 @@ import { milestone } from '../../client/milestones.js';
 const entryPoints = ['export', 'schedule', 'sync', 'pro'];
 
 /** Plans, opened from the Pro screen (switch plan, or Lifetime). It can be closed: the hard
- * paywalls are onboarding step 7 and the lapsed screen (src/app/lapsed.js). */
+ * paywalls are onboarding step 4 and the lapsed screen (src/app/lapsed.js). */
 export default function PaywallScreen() {
   const plans = usePlans(() => router.replace('/pro'), 'paywall');
   const { from } = useLocalSearchParams();

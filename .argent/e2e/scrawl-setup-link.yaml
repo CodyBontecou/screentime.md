@@ -36,7 +36,5 @@ steps:
 
   - echo: Still on Welcome. Get started still works
   - tap: { id: onboarding-start }
-  - await:
-      visible: { id: include-apps }
-      timeout: 10000
+  - await: { visible: { id: onboarding-allow } }
   - await: { idle: true }

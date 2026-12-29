@@ -17,10 +17,8 @@ import {
   Button,
   Card,
   Choice,
-  Label,
   Progress,
   Screen,
-  Segmented,
   color,
   mono,
   s,
@@ -35,9 +33,8 @@ import { pickFolder } from '../../client/folder.js';
 import { loadDays, addDays, sampleDay, today } from '../../client/data.js';
 import { runExport } from '../../client/exporter.js';
 import { manageSubscriptions, restore } from '../../client/purchases.js';
-import { setScheduleEnabled, syncBackgroundTask } from '../../client/background.js';
-import { chooseSyncFolder, syncIfDue, syncState } from '../../client/sync.js';
-import { prefs, updatePrefs } from '../../client/prefs.js';
+import { setScheduleEnabled } from '../../client/background.js';
+import { syncState } from '../../client/sync.js';
 import { sampleMode } from '../../client/env.js';
 import { startDemo } from '../../client/demo.js';
 import { dateTitle } from '../../core/format.js';
@@ -46,15 +43,15 @@ import { nextOccurrence } from '../../core/schedule.js';
 import { proActive, trialLengthDays } from '../../core/plans.js';
 import { whenLabel } from '../ui/time.js';
 import { BuyFooter, PaywallLayout, PlanList, ProPoints, usePlans } from '../ui/plans.js';
-import { RemindMeButton, useTrialReminder } from '../ui/reminder.js';
+import { RemindMeButton, RowButton, useTrialReminder } from '../ui/reminder.js';
 import { copy, device } from '../../client/platform.js';
 import { WelcomeSharing } from '../ui/milestones.js';
 import { milestone, milestones } from '../../client/milestones.js';
 
 /** @typedef {import('../../client/purchases.js').Offer} Offer */
-const steps = 7;
+const steps = 4;
 /** Anonymous setup counts: each step's label (docs/analytics/app-milestones.md). */
-const stepLabels = ['welcome', 'data', 'access', 'destination', 'sync', 'first_note', 'paywall'];
+const stepLabels = ['welcome', 'access', 'first_note', 'paywall'];
 
 /** What every step's screen shares: its testID and the back button with the progress bar. */
 const StepContext = createContext(
@@ -88,9 +85,9 @@ async function openDemo() {
 
 export default function Onboarding() {
   const params = useLocalSearchParams();
-  const only = params.step === '3' && currentSettings().onboarded;
-  const [step, setStep] = useState(only ? 3 : 1);
-  // Screen Time / Usage Access as step 3 left it: without it, step 6 shows sample data.
+  const only = params.step === 'access' && currentSettings().onboarded;
+  const [step, setStep] = useState(only ? 2 : 1);
+  // Screen Time / Usage Access as step 2 left it: without it, step 3 shows sample data.
   const [access, setAccess] = useState('');
   const [saved, setSaved] = useState(false);
   const [started, setStarted] = useState(
@@ -104,12 +101,10 @@ export default function Onboarding() {
     const warning = await setScheduleEnabled(true).catch((e) =>
       e instanceof Error ? e.message : String(e),
     );
-    // Folder sync chosen in step 5 starts now that Pro is on.
-    void syncIfDue({ foreground: true }).catch(() => {});
     setStarted({ offer, warning });
   };
   useEffect(() => {
-    // Step 3 opened on its own (from Today, after setup) is not onboarding.
+    // The access step opened on its own (from Today, after setup) is not onboarding.
     if (!only) milestone('onboarding_step', stepLabels[step - 1] ?? '');
   }, [step, only]);
   const next = () => (only ? router.back() : setStep((n) => Math.min(steps, n + 1)));
@@ -142,45 +137,18 @@ export default function Onboarding() {
   return (
     <StepContext value={{ testID: `onboarding-${step}`, header }}>
       {step === 1 && <Welcome onNext={next} />}
-      {step === 2 && <ChooseData onNext={next} />}
-      {step === 3 && <Access onNext={next} only={only} status={access} onStatus={setAccess} />}
-      {step === 4 && <Destination onNext={next} />}
-      {step === 5 && <SyncStep onNext={next} />}
-      {step === 6 && (
+      {step === 2 && <Access onNext={next} only={only} status={access} onStatus={setAccess} />}
+      {step === 3 && (
         <FirstNote
           onNext={next}
           access={sampleMode ? 'authorized' : access}
           onStatus={setAccess}
           saved={saved}
-          onSaved={() => setSaved(true)}
+          onSaved={setSaved}
         />
       )}
-      {step === 7 && <Paywall viewOnly={viewOnly} onPro={finish} />}
+      {step === 4 && <Paywall viewOnly={viewOnly} onPro={finish} />}
     </StepContext>
-  );
-}
-
-/** @param {{icon:string,title:string,body:string}} props */
-function Point({ icon, title, body }) {
-  return (
-    <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-      <View
-        style={{
-          width: 32,
-          height: 32,
-          borderRadius: 9,
-          backgroundColor: color.accentSoft,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Ionicons name={/** @type {any} */ (icon)} size={16} color={color.accentInk} />
-      </View>
-      <Text style={{ flex: 1, fontSize: 15, lineHeight: 21, color: color.ink }}>
-        <Text style={{ fontWeight: '600' }}>{title} </Text>
-        <Text style={{ color: color.text2 }}>{body}</Text>
-      </Text>
-    </View>
   );
 }
 
@@ -240,7 +208,7 @@ function Welcome({ onNext }) {
   const [message, setMessage] = useState(
     /** @type {{tone:'good'|'warn',text:string}|null} */ (null),
   );
-  // Restoring here only checks the purchase: setup still runs, and step 7 then just finishes.
+  // Restoring here only checks the purchase: setup still runs, and step 4 then just finishes.
   const doRestore = async () => {
     setBusy(true);
     setMessage(null);
@@ -258,6 +226,10 @@ function Welcome({ onNext }) {
   // On short phones (iPhone SE: 667 pt) the setup counts prompt under Restore must still fit on the
   // first screen, so the spacing tightens there.
   const short = useWindowDimensions().height < 700;
+  const [sample] = useState(() => {
+    const date = addDays(today(), -1);
+    return { date, data: sampleDay(date) };
+  });
   return (
     <Step
       footer={
@@ -280,107 +252,13 @@ function Welcome({ onNext }) {
     >
       <View style={{ gap: short ? 16 : 26, paddingTop: short ? 8 : 24 }}>
         <AppMark size={short ? 44 : 56} />
-        <Heading body={copy.welcome}>Your screen time, written down every day</Heading>
-        <View style={{ gap: 14 }}>
-          <Point
-            icon="lock-closed-outline"
-            title="Private by design."
-            body="No account. Usage stays on your devices; Cloud sync is optional and end-to-end encrypted."
-          />
-          <Point
-            icon="bar-chart-outline"
-            title="Honest numbers."
-            body="Gaps stay gaps, never zeros."
-          />
-          <Point
-            icon="time-outline"
-            title="On a schedule."
-            body="Yesterday's note, every morning."
-          />
-        </View>
+        <Heading body="A Markdown note, every morning.">
+          Your screen time, written down every day
+        </Heading>
+        <NoteCard date={sample.date} data={sample.data} sample />
         {sampleMode && <Banner>Sample data build — every number is fictional.</Banner>}
         {!!message && <Banner tone={message.tone}>{message.text}</Banner>}
         <WelcomeSharing />
-      </View>
-    </Step>
-  );
-}
-
-/** @param {{onNext:()=>void}} props */
-function ChooseData({ onNext }) {
-  const st = useSettings();
-  /** @param {keyof import('../../core/format.js').Include} key */
-  const flip = (key) =>
-    updateSettings((x) => ({ ...x, include: { ...x.include, [key]: !x.include[key] } }));
-  const ios = Platform.OS === 'ios' || sampleMode;
-  // Android has no website data, but counts pickups from unlocks.
-  const pickups = ios || Platform.OS === 'android';
-  const any = st.include.apps || st.include.websites || st.include.pickups || st.include.categories;
-  return (
-    <Step
-      footer={
-        <Button label="Continue" onPress={onNext} disabled={!any} testID="onboarding-continue" />
-      }
-    >
-      <View style={{ gap: 18 }}>
-        <Heading body="You can change this any time in Export.">
-          What should your notes include?
-        </Heading>
-        <Card padded={false}>
-          <Choice
-            first
-            checked={st.include.apps}
-            onPress={() => flip('apps')}
-            title="App usage by hour"
-            hint="Minutes per app for every hour the system reports."
-            testID="include-apps"
-          />
-          {ios && (
-            <Choice
-              checked={st.include.websites}
-              onPress={() => flip('websites')}
-              title="Websites"
-              hint="Time per domain in Safari and web views."
-              testID="include-websites"
-            />
-          )}
-          {pickups && (
-            <Choice
-              checked={st.include.pickups}
-              onPress={() => flip('pickups')}
-              title={copy.pickupsTitle}
-              hint={copy.pickupsHint}
-              testID="include-pickups"
-            />
-          )}
-          <Choice
-            checked={st.include.categories}
-            onPress={() => flip('categories')}
-            title="Categories"
-            hint="Social, Productivity, Entertainment and so on."
-            testID="include-categories"
-          />
-        </Card>
-        {/* Screen Time reports every device on the Apple Account; Android reports only this phone. */}
-        {ios && <Label>Devices</Label>}
-        {ios && (
-          <Segmented
-            label="Devices"
-            value={st.devices}
-            onChange={(v) => updateSettings((x) => ({ ...x, devices: v }))}
-            options={[
-              { value: 'main', label: 'Main device' },
-              { value: 'each', label: 'Each device' },
-            ]}
-          />
-        )}
-        {ios && (
-          <Text style={s.small}>
-            {st.devices === 'each'
-              ? 'Each device on your Screen Time account gets its own section. Devices are never added together.'
-              : 'Only the device with the most screen time. Others on your Screen Time account are left out.'}
-          </Text>
-        )}
       </View>
     </Step>
   );
@@ -531,284 +409,68 @@ function Access({ onNext, only, status, onStatus }) {
   );
 }
 
-/** @param {{onNext:()=>void}} props */
-function Destination({ onNext }) {
-  const st = useSettings();
+/** Where notes go: names only, with the picked folder's name once there is one.
+ * @param {{onChange:()=>void}} props */
+function DestinationCard({ onChange }) {
+  const { destination: dest } = useSettings();
   const [error, setError] = useState('');
-  const kind = st.destination.kind;
-  /** @param {import('../../core/settings.js').DestinationKind} k */
-  const choose = async (k) => {
+  /** @param {import('../../core/settings.js').DestinationKind} kind */
+  const choose = async (kind) => {
     setError('');
-    if (k === 'documents') {
-      updateSettings((x) => ({
-        ...x,
-        destination: { ...x.destination, kind: k, subfolder: 'Screen Time' },
-      }));
-      return;
-    }
-    // Everyone who finishes setup has Pro, so an endpoint is fine here; its URL is set in Export.
-    if (k === 'endpoint') {
-      updateSettings((x) => ({ ...x, destination: { ...x.destination, kind: k } }));
-      return;
-    }
-    try {
-      const folder = await pickFolder();
-      updateSettings((x) => ({
-        ...x,
-        destination: {
-          ...x.destination,
-          kind: k,
+    /** @type {Partial<typeof dest>} */
+    let change = { kind };
+    if (kind === 'documents') change = { kind, subfolder: 'Screen Time' };
+    if (kind === 'vault' || kind === 'files')
+      try {
+        const folder = await pickFolder();
+        change = {
+          kind,
           folderId: folder.id,
           folderName: folder.name,
-          subfolder: k === 'vault' ? 'Screen Time' : '',
-        },
-      }));
-    } catch (e) {
-      if (e instanceof Error && !/cancel/i.test(e.message)) setError(e.message);
-    }
-  };
-  const folder =
-    kind === 'documents'
-      ? copy.documentsPath
-      : kind === 'endpoint'
-        ? st.destination.endpoint || 'Set up in Export'
-        : `${st.destination.folderName}/${st.destination.subfolder}`;
-  return (
-    <Step
-      footer={
-        <Button
-          label="Continue"
-          onPress={() => {
-            milestone('destination', kind);
-            onNext();
-          }}
-          testID="onboarding-continue"
-        />
+          subfolder: kind === 'vault' ? 'Screen Time' : '',
+        };
+      } catch (e) {
+        if (e instanceof Error && !/cancel/i.test(e.message)) setError(e.message);
+        return;
       }
-    >
-      <View style={{ gap: 18 }}>
-        <Heading body="One Markdown note per day. Add JSON or CSV later in Export.">
-          Where should notes go?
-        </Heading>
-        <Card padded={false}>
-          <Choice
-            first
-            mark="radio"
-            checked={kind === 'vault'}
-            onPress={() => void choose('vault')}
-            title="Obsidian vault"
-            hint="Pick your vault folder. Notes land in Screen Time/."
-            testID="dest-vault"
-          />
-          <Choice
-            mark="radio"
-            checked={kind === 'files'}
-            onPress={() => void choose('files')}
-            title={copy.folderTitle}
-            hint={copy.folderHint}
-            testID="dest-files"
-          />
-          <Choice
-            mark="radio"
-            checked={kind === 'documents'}
-            onPress={() => void choose('documents')}
-            title={copy.onThisPhone}
-            hint={copy.documentsHint}
-            testID="dest-documents"
-          />
-          <Choice
-            mark="radio"
-            checked={kind === 'endpoint'}
-            onPress={() => void choose('endpoint')}
-            title="Your own endpoint"
-            hint="POST JSON to a URL you control. You set the URL in Export after setup."
-            testID="dest-endpoint"
-          />
-        </Card>
-        <Card style={{ gap: 2 }}>
-          <Text style={{ fontSize: 12, color: color.muted }}>
-            {kind === 'endpoint' ? 'Endpoint' : 'Saving to'}
-          </Text>
-          <Text style={[mono, { fontSize: 13, color: color.ink }]} testID="dest-folder">
-            {folder}
-          </Text>
-        </Card>
-        {!!error && <Banner tone="warn">{error}</Banner>}
-      </View>
-    </Step>
-  );
-}
-
-/** A radio box for step 5.
- * @param {{checked:boolean,onPress:()=>void,title:string,badge?:string,hint:string,testID:string}} props */
-function Option({ checked, onPress, title, badge, hint, testID }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityState={{ checked }}
-      accessibilityLabel={title}
-      testID={testID}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        gap: 12,
-        padding: 14,
-        borderRadius: 14,
-        backgroundColor: color.card,
-        borderWidth: checked ? 2 : 1,
-        borderColor: checked ? color.accent : color.line,
-      }}
-    >
-      <View
-        style={{
-          width: 20,
-          height: 20,
-          marginTop: 1,
-          borderRadius: 10,
-          borderWidth: checked ? 6 : 2,
-          borderColor: checked ? color.accent : '#949494',
-        }}
-      />
-      <View style={{ flex: 1, gap: 3 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Text style={{ fontSize: 16, fontWeight: '600', color: color.ink }}>{title}</Text>
-          {!!badge && <Badge tone="accent">{badge}</Badge>}
-        </View>
-        <Text style={{ fontSize: 13, lineHeight: 18, color: color.text2 }}>{hint}</Text>
-      </View>
-    </Pressable>
-  );
-}
-
-/** Optional: see the Mac here too, through a shared folder or screentime.md Cloud. Cloud is Pro,
- * so choosing it is only recorded here; its setup opens right after the trial or purchase.
- * @param {{onNext:()=>void}} props */
-function SyncStep({ onNext }) {
-  const [state, setState] = useState(syncState());
-  const [kind, setKind] = useState(prefs().cloudChosen ? 'cloud' : 'folder');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const choose = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      await chooseSyncFolder();
-      updatePrefs({ cloudChosen: false });
-      void syncBackgroundTask().catch(() => {});
-    } catch (e) {
-      if (e instanceof Error && !/cancel/i.test(e.message)) setError(e.message);
-    } finally {
-      setState(syncState());
-      setBusy(false);
-    }
+    updateSettings((x) => ({ ...x, destination: { ...x.destination, ...change } }));
+    onChange();
   };
-  const cloud = kind === 'cloud';
+  /** @type {[import('../../core/settings.js').DestinationKind,string][]} */
+  const options = [
+    ['vault', 'Obsidian'],
+    ['files', copy.folderShortTitle],
+    ['documents', copy.onThisPhone],
+    ['endpoint', 'Your own server'],
+  ];
   return (
-    <Step
-      footer={
-        <>
-          {state.folderId ? (
-            <Button
-              label="Continue"
-              onPress={() => {
-                milestone('sync_choice', 'folder');
-                onNext();
-              }}
-              testID="onboarding-continue"
-            />
-          ) : cloud ? (
-            <Button
-              label="Use screentime.md Cloud"
-              onPress={() => {
-                updatePrefs({ cloudChosen: true });
-                milestone('sync_choice', 'cloud');
-                onNext();
-              }}
-              testID="onboarding-sync-cloud"
-            />
-          ) : (
-            <Button
-              label={busy ? 'Syncing…' : 'Choose sync folder'}
-              onPress={() => void choose()}
-              disabled={busy || sampleMode}
-              testID="onboarding-sync-choose"
-            />
-          )}
-          {!state.folderId && (
-            <Button
-              kind="quiet"
-              label="Skip, I only use this phone"
-              onPress={() => {
-                updatePrefs({ cloudChosen: false });
-                milestone('sync_choice', 'skipped');
-                onNext();
-              }}
-              testID="onboarding-skip-sync"
-            />
-          )}
-        </>
-      }
-    >
-      <View style={{ gap: 18 }}>
-        <Heading body="Install screentime.md on your Mac and both apps show all your devices. Pick how they meet.">
-          See your Mac here too
-        </Heading>
-        <View style={{ gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Sync">
-          <Option
-            checked={!cloud}
-            onPress={() => setKind('folder')}
-            title={copy.syncOptionFolder}
-            hint={copy.syncOptionFolderHint}
-            testID="sync-option-folder"
+    <>
+      <Card padded={false}>
+        {options.map(([kind, title], i) => (
+          <Choice
+            key={kind}
+            first={!i}
+            mark="radio"
+            checked={dest.kind === kind}
+            onPress={() => void choose(kind)}
+            title={title}
+            hint={
+              dest.kind === kind && (kind === 'vault' || kind === 'files') ? dest.folderName : ''
+            }
+            testID={`dest-${kind}`}
           />
-          <Option
-            checked={cloud}
-            onPress={() => setKind('cloud')}
-            title="screentime.md Cloud"
-            badge="No folder needed"
-            hint="Pair your Mac with a code. Turns on with your trial."
-            testID="sync-option-cloud"
-          />
-        </View>
-        <View
-          style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start', paddingHorizontal: 2 }}
-        >
-          <Ionicons name="lock-closed-outline" size={16} color={color.text2} />
-          <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, color: color.text2 }}>
-            {cloud
-              ? 'End-to-end encrypted: the server never sees an app, a site, a date or a minute.'
-              : 'Files move only through your folder. No server.'}
-          </Text>
-        </View>
-        {!!state.folderId && (
-          <Banner tone="good">
-            {state.viewOnly
-              ? `Connected to ${state.folderName || 'your folder'}. ${copy.noOwnDataConnected}`
-              : `Syncing with ${state.folderName || 'your folder'}. Devices that write there too show up on Today.`}
-          </Banner>
-        )}
-        {!!error && <Banner tone="warn">{error}</Banner>}
-        <Text style={[s.small, { textAlign: 'center' }]}>
-          {sampleMode && !cloud
-            ? 'Sample data build: folder sync is off.'
-            : 'You can set this up later in Export › Sync with your computer.'}
-        </Text>
-      </View>
-    </Step>
+        ))}
+      </Card>
+      {!!error && <Banner tone="warn">{error}</Banner>}
+    </>
   );
 }
 
-/** Where the first note goes, as "Screen Time/2026-11-29.md".
- * @param {import('../../core/settings.js').Settings['destination']} d @param {string} date */
-function notePath(d, date) {
-  return `${d.subfolder || d.folderName || copy.documentsRoot}/${date}.md`;
-}
-
-/** The first note: the free proof before the paywall. Without Screen Time access it shows
+/** Where notes go, and yesterday as the first one: the free proof before the paywall. Without Screen
+ * Time access there is nothing to save, so it doesn't ask where (Export does later); it shows
  * fictional sample data, labelled, instead of an empty card, and saves nothing. When access was
  * skipped or refused, Continue asks once more; when it is granted, the real note takes over.
- * @param {{onNext:()=>void,access:string,onStatus:(status:string)=>void,saved:boolean,onSaved:()=>void}} props */
+ * @param {{onNext:()=>void,access:string,onStatus:(status:string)=>void,saved:boolean,onSaved:(saved:boolean)=>void}} props */
 function FirstNote({ onNext, access, onStatus, saved, onSaved }) {
   const sample = access !== 'authorized';
   const viewOnly = cannotShare(access);
@@ -835,18 +497,6 @@ function FirstNote({ onNext, access, onStatus, saved, onSaved }) {
       .then(setData)
       .catch((e) => setError(e instanceof Error ? e.message : 'Screen time could not be read.'));
   }, [date, sample]);
-  const main = data?.apps[0]?.series[0];
-  const top = main
-    ? [...main.hours]
-        .filter((h) => h.minutes !== null)
-        .sort((a, b) => (b.minutes ?? 0) - (a.minutes ?? 0))
-        .slice(0, 3)
-    : [];
-  const stats = {
-    minutes: main ? formatMinutes(main.minutes) : '—',
-    pickups: main?.pickups === null || main?.pickups === undefined ? '—' : String(main.pickups),
-    unknown: main ? String(main.unknownHours.length) : '24',
-  };
   // An endpoint has no URL yet during setup, so the first note goes to the app's own folder
   // for this one run; the endpoint stays the destination.
   const endpoint = st.destination.kind === 'endpoint';
@@ -864,17 +514,19 @@ function FirstNote({ onNext, access, onStatus, saved, onSaved }) {
       const entry = await runExport([date], 'first', endpoint ? { destination: target } : {});
       milestone('first_note_result', 'saved');
       setMessage(
-        endpoint ? `${entry.message} Your endpoint takes over once its URL is set.` : entry.message,
+        endpoint
+          ? `${entry.message} Your server takes over once its URL is set in Export.`
+          : entry.message,
       );
-      onSaved();
+      onSaved(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The note could not be saved.');
     } finally {
       setBusy(false);
     }
   };
-  const labelled = sample || sampleMode;
   const skip = () => {
+    if (!sample) milestone('destination', st.destination.kind);
     if (!saved) milestone('first_note_result', 'skipped');
     onNext();
   };
@@ -929,76 +581,97 @@ function FirstNote({ onNext, access, onStatus, saved, onSaved }) {
             </Text>
           </View>
         ) : (
-          <Heading>Here's yesterday, as a note</Heading>
+          <Heading>Where should notes go?</Heading>
         )}
-        <Card padded={false}>
-          <View
-            style={{
-              flexDirection: 'row',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              paddingHorizontal: 14,
-              paddingVertical: 10,
-              borderBottomWidth: 1,
-              borderBottomColor: color.faint,
-            }}
-          >
-            <Text style={[mono, { fontSize: 11, color: color.muted }]}>{date}.md</Text>
-            {labelled && <Badge tone="warn">Sample</Badge>}
-          </View>
-          {!data && !error && <ActivityIndicator style={{ margin: 24 }} />}
-          {data && (
-            <View style={{ padding: 14, gap: 10 }} testID="first-note-card">
-              <Text style={{ fontSize: 18, fontWeight: '700', color: color.ink }}>
-                {dateTitle(date)}
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <Mini label="Screen time" value={stats.minutes} />
-                <Mini label="Pickups" value={stats.pickups} />
-                <Mini label="Unknown hours" value={stats.unknown} />
-              </View>
-              {top.map((h) => (
-                <View
-                  key={h.hour}
-                  style={{
-                    flexDirection: 'row',
-                    gap: 8,
-                    paddingVertical: 4,
-                    borderTopWidth: 1,
-                    borderTopColor: color.faint,
-                  }}
-                >
-                  <Text style={[mono, { width: 48, fontSize: 13, color: color.ink }]}>
-                    {hourLabel(h.hour)}
-                  </Text>
-                  <Text style={{ flex: 1, fontSize: 13, color: color.text2 }} numberOfLines={1}>
-                    {h.apps
-                      .slice(0, 2)
-                      .map((a) => a.name)
-                      .join(', ')}
-                  </Text>
-                  <Text style={[mono, { fontSize: 13, color: color.ink }]}>
-                    {Math.round(h.minutes ?? 0)}
-                  </Text>
-                </View>
-              ))}
-              {!main && (
-                <Text style={s.small}>
-                  No screen-time records for yesterday. The note will say so.
-                </Text>
-              )}
-            </View>
-          )}
-        </Card>
         {!sample && (
-          <Text style={[mono, { fontSize: 12, color: color.text2 }]} testID="first-note-path">
-            {endpoint ? `${copy.documentsRoot}/Screen Time` : notePath(st.destination, date)}
-          </Text>
+          <DestinationCard
+            onChange={() => {
+              setMessage('');
+              onSaved(false);
+            }}
+          />
         )}
+        <NoteCard date={date} data={data} sample={sample || sampleMode} failed={!!error} />
         {!!message && <Banner tone="good">{message}</Banner>}
         {!!error && <Banner tone="warn">{error}</Banner>}
       </View>
     </Step>
+  );
+}
+
+/** A day's note: its totals and its three busiest hours.
+ * @param {{date:string,data:import('../../client/data.js').Loaded|null,sample:boolean,failed?:boolean}} props */
+function NoteCard({ date, data, sample, failed }) {
+  const main = data?.apps[0]?.series[0];
+  const top = main
+    ? [...main.hours]
+        .filter((h) => h.minutes !== null)
+        .sort((a, b) => (b.minutes ?? 0) - (a.minutes ?? 0))
+        .slice(0, 3)
+    : [];
+  const stats = {
+    minutes: main ? formatMinutes(main.minutes) : '—',
+    pickups: main?.pickups === null || main?.pickups === undefined ? '—' : String(main.pickups),
+    unknown: main ? String(main.unknownHours.length) : '24',
+  };
+  return (
+    <Card padded={false}>
+      <View
+        style={{
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          borderBottomWidth: 1,
+          borderBottomColor: color.faint,
+        }}
+      >
+        <Text style={[mono, { fontSize: 11, color: color.muted }]}>{date}.md</Text>
+        {sample && <Badge tone="warn">Sample</Badge>}
+      </View>
+      {!data && !failed && <ActivityIndicator style={{ margin: 24 }} />}
+      {data && (
+        <View style={{ padding: 14, gap: 10 }} testID="first-note-card">
+          <Text style={{ fontSize: 18, fontWeight: '700', color: color.ink }}>
+            {dateTitle(date)}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Mini label="Screen time" value={stats.minutes} />
+            <Mini label="Pickups" value={stats.pickups} />
+            <Mini label="Unknown hours" value={stats.unknown} />
+          </View>
+          {top.map((h) => (
+            <View
+              key={h.hour}
+              style={{
+                flexDirection: 'row',
+                gap: 8,
+                paddingVertical: 4,
+                borderTopWidth: 1,
+                borderTopColor: color.faint,
+              }}
+            >
+              <Text style={[mono, { width: 48, fontSize: 13, color: color.ink }]}>
+                {hourLabel(h.hour)}
+              </Text>
+              <Text style={{ flex: 1, fontSize: 13, color: color.text2 }} numberOfLines={1}>
+                {h.apps
+                  .slice(0, 2)
+                  .map((a) => a.name)
+                  .join(', ')}
+              </Text>
+              <Text style={[mono, { fontSize: 13, color: color.ink }]}>
+                {Math.round(h.minutes ?? 0)}
+              </Text>
+            </View>
+          ))}
+          {!main && (
+            <Text style={s.small}>No screen-time records for yesterday. The note will say so.</Text>
+          )}
+        </View>
+      )}
+    </Card>
   );
 }
 
@@ -1012,7 +685,7 @@ function Mini({ label, value }) {
   );
 }
 
-/** Step 7: the hard paywall. No close button and no "not now": the ways forward are a trial or
+/** Step 4: the hard paywall. No close button and no "not now": the ways forward are a trial or
  * purchase, Restore, or Back to an earlier step. `viewOnly`: this phone can't share its own screen
  * time, so the pitch is the Mac's.
  * @param {{viewOnly:boolean,onPro:(offer:Offer|null)=>Promise<void>}} props */
@@ -1021,7 +694,7 @@ function Paywall({ viewOnly, onPro }) {
   const pro = usePro();
   const plans = usePlans(onPro, 'onboarding');
   const [busy, setBusy] = useState(false);
-  // What step 7 offered once the store answered, for the default (yearly) plan: a trial, a plain
+  // What step 4 offered once the store answered, for the default (yearly) plan: a trial, a plain
   // subscription, no plans (store unavailable), or nothing to buy because Pro is already active.
   const yearly = plans.offers?.yearly;
   const offered = pro
@@ -1107,12 +780,16 @@ function Paywall({ viewOnly, onPro }) {
 /** "Jan 5". @param {number} ms */
 const day = (ms) => new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric' });
 
+const openSync = () => {
+  router.replace('/');
+  router.push('/sync');
+};
+
 /** After the trial or purchase: what happens next, with real dates.
  * @param {{offer:Offer|null,warning:string,viewOnly:boolean}} props */
 function Started({ offer, warning, viewOnly }) {
   const st = useSettings();
   const ent = entitlement();
-  const cloud = prefs().cloudChosen;
   const now = Date.now();
   const trialEnds =
     ent.trialEndsAt ?? (offer?.trial ? now + trialLengthDays(offer.trialLength) * 86400000 : null);
@@ -1120,7 +797,8 @@ function Started({ offer, warning, viewOnly }) {
   const next = nextOccurrence(st.schedule, now);
   const weekly = st.schedule.repeat === 'weekly';
   const needsUrl = st.destination.kind === 'endpoint' && !st.destination.endpoint;
-  const needsMac = viewOnly && !cloud && !syncState().folderId;
+  const connected = !!syncState().folderId;
+  const needsMac = viewOnly && !connected;
   const period = (offer?.id ?? ent.plan) === 'weekly' ? 'week' : 'year';
   const { reminder, remindMe } = useTrialReminder(inTrial ? trialEnds : null);
   /** @type {{icon:string,title:string,body:string,action?:React.ReactNode}[]} */
@@ -1168,39 +846,28 @@ function Started({ offer, warning, viewOnly }) {
       body: `${day(trialEnds)}${offer?.price ? `, then ${offer.price} a ${period}` : ''}`,
     });
   }
-  const setup = cloud || needsUrl || needsMac;
+  if (!connected && !needsMac)
+    rows.push({
+      icon: 'laptop-outline',
+      title: 'Your Mac',
+      body: 'See it here too',
+      action: <RowButton label="Connect" onPress={openSync} testID="started-sync" />,
+    });
+  const setup = needsUrl || needsMac;
   // With large text the reminder button goes under its row's text.
   const stacked = useWindowDimensions().fontScale > 1.3;
   return (
     <Step
       footer={
         <>
-          {cloud ? (
+          {needsUrl ? (
             <Button
-              label="Set up screentime.md Cloud"
-              onPress={() => {
-                // Cloud was chosen in step 5; start or join it now that Pro is on.
-                updatePrefs({ cloudChosen: false });
-                router.replace('/');
-                router.push('/sync');
-              }}
-              testID="started-cloud"
-            />
-          ) : needsUrl ? (
-            <Button
-              label="Set up your endpoint"
+              label="Set up your server"
               onPress={() => router.replace('/export')}
               testID="started-endpoint"
             />
           ) : needsMac ? (
-            <Button
-              label="Connect your Mac"
-              onPress={() => {
-                router.replace('/');
-                router.push('/sync');
-              }}
-              testID="started-mac"
-            />
+            <Button label="Connect your Mac" onPress={openSync} testID="started-mac" />
           ) : null}
           <Button
             kind={setup ? 'quiet' : 'primary'}

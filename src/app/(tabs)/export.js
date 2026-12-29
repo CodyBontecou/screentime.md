@@ -30,6 +30,7 @@ import {
   useScheduleState,
   useSettings,
 } from '../../ui/hooks.js';
+import { IncludeCard } from '../../ui/include.js';
 import { SharingSwitch } from '../../ui/milestones.js';
 import { updatePrefs } from '../../../client/prefs.js';
 import { sampleMode } from '../../../client/env.js';
@@ -500,6 +501,8 @@ export default function ExportScreen() {
               </View>
             )}
           </Card>
+
+          <IncludeCard />
 
           <Card padded={false}>
             <View style={{ paddingHorizontal: 14, paddingTop: 12, gap: 8, paddingBottom: 12 }}>
