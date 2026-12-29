@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Linking, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Banner, Button, Card, Label, Row, Title, Toggle, TopLink, color, s } from './kit.js';
 import { connectMyself, myselfStatus } from '../../client/myselfmd.js';
@@ -60,6 +60,7 @@ export function ConnectSheet({ visible, profile, onConnected, onClose }) {
   /** @type {('apple'|'google')[]} */
   const providers = Platform.OS === 'android' ? ['google', 'apple'] : ['apple', 'google'];
   const android = Platform.OS === 'android';
+  const insets = useSafeAreaInsets();
   return (
     <Modal
       visible={visible}
@@ -72,13 +73,16 @@ export function ConnectSheet({ visible, profile, onConnected, onClose }) {
       onRequestClose={onClose}
     >
       {android && (
-        <Pressable
-          accessibilityLabel="Close"
-          onPress={onClose}
-          // Taller than the status bar it sits under (statusBarTranslucent), so it stays tappable.
-          style={{ height: 72, backgroundColor: 'rgba(0,0,0,0.35)' }}
-          testID="myselfmd-connect-backdrop"
-        />
+        // The sheet draws under the status bar (statusBarTranslucent), which takes its own taps
+        // and is taller around a camera cutout: the strip that closes it starts below that.
+        <View style={{ paddingTop: insets.top, backgroundColor: 'rgba(0,0,0,0.35)' }}>
+          <Pressable
+            accessibilityLabel="Close"
+            onPress={onClose}
+            style={{ height: 48 }}
+            testID="myselfmd-connect-backdrop"
+          />
+        </View>
       )}
       <SafeAreaView
         edges={android ? ['bottom'] : ['top', 'bottom', 'left', 'right']}
