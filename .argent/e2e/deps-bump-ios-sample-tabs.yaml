@@ -1,0 +1,101 @@
+# Checks that the app with the 2026-12 dependency bump (gesture-handler 3.5.2, Expo SDK 58 patch
+# releases, Reanimated 4.8.1, Worklets 0.14.1) works on an iOS simulator from a fresh install:
+# onboarding in sample mode (fictional data, simulated trial), then the Today, Trends, Export and
+# History tabs render without an error screen.
+#
+# Prerequisites: a FRESH install of a build made with EXPO_PUBLIC_SAMPLE_DATA=1 (plus
+#   EXPO_PUBLIC_ALLOW_SAMPLE=1 for a standalone Release build), without EXPO_PUBLIC_SKIP_ONBOARDING
+#   (the test walks onboarding itself). A Debug build also needs Metro.
+# Side effects (sample database only): onboarding completed, one sample note written, a simulated
+#   trial recorded.
+version: 2
+requires:
+  platform: ios
+steps:
+  - echo: Fresh install. Expect onboarding Welcome
+  - launch: tech.isolated.screentime
+  - await:
+      visible: { id: onboarding-start }
+      timeout: 90000
+  - await: { idle: true }
+  - await: { visible: { text: Then try everything free for 7 days. } }
+
+  - echo: Welcome → Get started. Expect the data choices
+  - tap: { id: onboarding-start }
+  - await: { visible: { id: include-apps } }
+  - await: { idle: true }
+  - tap: { id: include-categories }
+  - tap: { id: onboarding-continue }
+
+  - echo: Screen Time access (granted in sample mode)
+  - await: { visible: { id: onboarding-allow } }
+  - await: { idle: true }
+  - tap: { id: onboarding-allow }
+  - await: { visible: { text: Screen time access is allowed. } }
+  - tap: { id: onboarding-continue }
+
+  - echo: Destination. The endpoint is offered (no Pro refusal); keep On this iPhone
+  - await: { visible: { id: dest-endpoint } }
+  - await: { idle: true }
+  - tap: { id: onboarding-continue }
+
+  - echo: 'Other devices: choose screentime.md Cloud (recorded now, set up after the trial starts)'
+  - await: { visible: { id: sync-option-cloud } }
+  - await: { idle: true }
+  - tap: { id: sync-option-cloud }
+  - await: { visible: { id: onboarding-sync-cloud } }
+  - tap: { id: onboarding-sync-cloud }
+
+  - echo: First note preview. Save it (free, before the paywall)
+  - await:
+      visible: { id: onboarding-save }
+      timeout: 15000
+  - await: { idle: true }
+  - tap: { id: onboarding-save }
+  - await:
+      visible: { text: 1 file written to On this iPhone }
+      timeout: 15000
+  - tap: { id: onboarding-continue }
+
+  - echo: 'Step 7 hard paywall: saved note card, yearly default with 7-day trial and timeline, no close button'
+  - await: { visible: { id: plan-yearly }, timeout: 15000 }
+  - await: { idle: true }
+  - await: { visible: { text: Your first note is saved } }
+  - scroll-to: { target: { id: paywall-buy } }
+  - await: { text: { in: { id: paywall-buy }, contains: Start 7-day free trial } }
+  # The billed amount sits right under the trial button (App Review 3.1.2).
+  - await: { text: { in: { id: paywall-trial-price }, contains: 'then Sample price/year' } }
+  - await: { visible: { text: 'First charge, unless you cancel' } }
+  - await: { visible: { id: paywall-restore } }
+
+  - echo: Start the simulated trial. Expect You're all set with the Cloud setup offer
+  - tap: { id: paywall-buy }
+  - await:
+      visible: { id: started-today }
+      timeout: 15000
+  - await: { idle: true }
+  - await: { visible: { text: Trial ends } }
+  - await: { visible: { id: started-cloud } }
+
+  - echo: Open Today from the Started screen, then check each tab
+  - tap: { id: started-today }
+  - await:
+      visible: { id: today-total }
+      timeout: 30000
+  - assert:
+      visible: { id: today-change }
+  - await: { idle: true }
+  - tap: { id: tab-trends }
+  - await:
+      visible: { id: trends-insights }
+      timeout: 20000
+  - tap: { id: tab-export }
+  - await:
+      visible: { id: screen-export }
+      timeout: 20000
+  - tap: { id: tab-history }
+  - await: { idle: true }
+  - tap: { id: tab-today }
+  - await:
+      visible: { id: today-total }
+      timeout: 15000
