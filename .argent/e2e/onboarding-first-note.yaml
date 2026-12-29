@@ -108,4 +108,6 @@ steps:
   - await:
       visible: { text: Free trial active }
       timeout: 15000
+  # Notifications weren't asked for, so the Pro screen offers a reminder instead of promising one.
+  - await: { visible: { id: pro-remind } }
   - await: { idle: true }

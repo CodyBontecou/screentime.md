@@ -1,0 +1,32 @@
+# Today while Screen Time access is off (skipped in setup, or refused): it says so,
+# never that the phone can't share, and offers Turn on and demo data. Trends says the same.
+# Prerequisites: setup finished, Pro active, no sync folder, and Screen Time access never granted.
+#   On a simulator: a Debug build on Metro started with EXPO_PUBLIC_DEV_PRO=1, right after
+#   demo-mode-no-data. On an iPhone: a TestFlight or store build, unlocked during the run.
+#   Run: argent e2e run phone-today-access-off --platform ios --device <udid>
+# Side effects: none lasting (demo data is in memory only and is turned off again).
+# Coordinate exceptions: none.
+version: 3
+requires:
+  platform: ios
+steps:
+  - echo: Launch. Expect Today to say access is off, with Turn on
+  - launch: tech.isolated.screentime
+  - await: { visible: { id: today-no-access }, timeout: 30000 }
+  - await: { visible: { text: Screen Time access is off } }
+  - await: { visible: { id: today-turn-on } }
+  - await: { hidden: { text: only in the EU } }
+
+  - echo: Demo data shows a labelled Today; Exit demo returns to the same state
+  - tap: { id: demo-offer-start }
+  - await: { visible: { id: demo-banner }, timeout: 15000 }
+  - await: { visible: { id: today-total }, timeout: 15000 }
+  - tap: { id: demo-exit }
+  - await: { visible: { id: today-turn-on }, timeout: 15000 }
+
+  - echo: Trends doesn't blame the region either
+  - tap: { id: tab-trends }
+  - await: { visible: { text: Screen Time access is off for screentime.md. }, timeout: 15000 }
+  - await: { hidden: { text: only in the EU } }
+  - tap: { id: tab-today }
+  - await: { visible: { id: today-turn-on } }
