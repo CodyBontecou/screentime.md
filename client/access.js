@@ -1,4 +1,4 @@
-import { authorizeUsage, noAccessMessage, usageStatus } from './usage.js';
+import { authorizeUsage, cannotShare, noAccessMessage, usageStatus } from './usage.js';
 
 /** Ask the OS for Screen Time / Usage Access and describe the outcome. With `again`, only
  * re-read the status (Android, back from Usage Access settings) without opening them again.
@@ -23,8 +23,8 @@ export async function requestUsageAccess(again = false) {
           ? 'Enable Usage Access in Settings, then return to screentime.md.'
           : again && status === 'denied'
             ? 'Usage Access is still off. Turn it on for screentime.md in Settings.'
-            : status === 'limited' || status === 'unavailable'
-              ? noAccessMessage()
+            : cannotShare(status)
+              ? noAccessMessage(status)
               : 'Screen time access was not granted. Try again.',
   };
 }

@@ -48,9 +48,33 @@ export function trialSpan(t) {
   return `${t.count} ${t.unit}${t.count === 1 ? '' : 's'}`;
 }
 
-/** "7-day", "1-month", as in "Start 7-day free trial". @param {TrialLength} t */
-export function trialAdjective(t) {
-  return `${t.count}-${t.unit}`;
+/** What a yearly price comes to per week, written like the store's own price ("$29.99" gives
+ * "$0.58", "29,99 €" gives "0,58 €"). Empty when the price text can't be read safely, so the
+ * paywall never shows a wrong amount.
+ * @param {string} price the store's yearly price text @param {number|null} amount the same price as a number
+ * @returns {string} */
+export function weeklyPrice(price, amount) {
+  const text = /\d(?:[\d.,'’\s]*\d)?/.exec(price)?.[0];
+  if (!text || !amount || amount <= 0) return '';
+  const decimals = /([.,])(\d{2})$/.exec(text);
+  const whole = decimals ? text.slice(0, -3) : text;
+  const read = Number(`${whole.replace(/\D/g, '')}.${decimals?.[2] ?? '0'}`);
+  if (Math.abs(read - amount) > 0.005) return '';
+  const [units = '', cents] = (amount / 52).toFixed(decimals ? 2 : 0).split('.');
+  if (Number(`${units}.${cents ?? 0}`) === 0) return '';
+  const group = /\D/.exec(whole)?.[0] ?? '';
+  const grouped = units.replace(/\B(?=(\d{3})+$)/g, group);
+  return price.replace(text, () => (decimals ? `${grouped}${decimals[1]}${cents}` : grouped));
+}
+
+/** How much less a year costs on the yearly plan than on the weekly one, in whole percent rounded
+ * down. 0 when the prices can't be compared or the difference is too small to mention.
+ * @param {{amount:number|null,currency:string}|undefined} yearly
+ * @param {{amount:number|null,currency:string}|undefined} weekly */
+export function yearlySaving(yearly, weekly) {
+  if (!yearly?.amount || !weekly?.amount || yearly.currency !== weekly.currency) return 0;
+  const pct = Math.floor((1 - yearly.amount / (weekly.amount * 52)) * 100);
+  return pct >= 5 ? pct : 0;
 }
 
 /** About how many days a trial lasts, for reminders and the end date the phone keeps before the

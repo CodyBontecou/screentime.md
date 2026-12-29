@@ -42,11 +42,23 @@ export function onRetryTap(retry) {
 }
 
 const reminderKey = 'trial-reminder';
-/** Remind two days before a free trial ends. @param {number} trialEndsAt */
-export async function scheduleTrialReminder(trialEndsAt) {
-  if (!(await allowNotifications())) return;
-  const at = trialEndsAt - 2 * 86400000;
-  if (at <= Date.now()) return;
+/** When the trial reminder comes: two days before the trial ends. @param {number} trialEndsAt */
+export const trialReminderAt = (trialEndsAt) => trialEndsAt - 2 * 86400000;
+
+/** Schedule the trial reminder and say how it went: 'scheduled'; 'ask' when notifications haven't
+ * been asked for yet and `ask` is false; 'off' when they are turned off; 'late' when the trial ends
+ * too soon for a reminder. Safe to call again: it replaces the earlier one.
+ * @param {number} trialEndsAt @param {boolean} ask show the system's notification prompt if needed
+ * @returns {Promise<'scheduled'|'ask'|'off'|'late'>} */
+export async function scheduleTrialReminder(trialEndsAt, ask) {
+  const at = trialReminderAt(trialEndsAt);
+  if (at <= Date.now()) return 'late';
+  const current = await Notifications.getPermissionsAsync();
+  if (!current.granted) {
+    if (!current.canAskAgain) return 'off';
+    if (!ask) return 'ask';
+    if (!(await allowNotifications())) return 'off';
+  }
   await Notifications.cancelScheduledNotificationAsync(reminderKey).catch(() => {});
   await Notifications.scheduleNotificationAsync({
     identifier: reminderKey,
@@ -56,4 +68,5 @@ export async function scheduleTrialReminder(trialEndsAt) {
     },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(at) },
   });
+  return 'scheduled';
 }

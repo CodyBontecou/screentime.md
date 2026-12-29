@@ -1,6 +1,6 @@
 import { Children, Fragment } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { setDemo } from '../../client/demo.js';
@@ -59,9 +59,24 @@ export function useLayout({ inTabs = true } = {}) {
 /**
  * `grid`: the screen lays cards out with `Columns` on wide iPads, so it may use the full width.
  * Other screens keep a centred reading column there.
- * @param {{children:React.ReactNode,scroll?:boolean,edges?:('top'|'bottom')[],testID?:string,grid?:boolean,inTabs?:boolean}} props
+ * `footer`: the screen's main buttons, pinned under the scrolling content (`footerCard`: on a white
+ * bar with a line above). With very large text or a very short window they scroll with the content
+ * instead, so they never cover it.
+ * @param {{children:React.ReactNode,footer?:React.ReactNode,footerCard?:boolean,scroll?:boolean,edges?:('top'|'bottom')[],testID?:string,grid?:boolean,inTabs?:boolean}} props
  */
-export function Screen({ children, scroll = true, edges = ['top'], testID, grid = false, inTabs }) {
+export function Screen({
+  children,
+  footer,
+  footerCard = false,
+  scroll = true,
+  edges = ['top'],
+  testID,
+  grid = false,
+  inTabs,
+}) {
+  const { height, fontScale } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const pinned = !!footer && height >= 560 && fontScale <= 1.5;
   const { sidebar, columns } = useLayout({ inTabs: inTabs ?? grid });
   const wide = sidebar && (grid ? columns : true);
   const frame = wide
@@ -74,14 +89,33 @@ export function Screen({ children, scroll = true, edges = ['top'], testID, grid 
       }
     : null;
   return (
-    <SafeAreaView style={s.screen} edges={edges} testID={testID}>
+    <SafeAreaView
+      style={s.screen}
+      edges={pinned ? edges.filter((e) => e !== 'bottom') : edges}
+      testID={testID}
+    >
       <DemoBanner />
       {scroll ? (
         <ScrollView contentContainerStyle={[s.content, frame]} keyboardShouldPersistTaps="handled">
           {children}
+          {!pinned && footer}
         </ScrollView>
       ) : (
         <View style={[s.content, frame, { flex: 1 }]}>{children}</View>
+      )}
+      {pinned && (
+        <View
+          style={[
+            footerCard && {
+              backgroundColor: color.card,
+              borderTopWidth: 1,
+              borderTopColor: color.line,
+            },
+            { paddingBottom: (edges.includes('bottom') ? insets.bottom : 0) + 8 },
+          ]}
+        >
+          <View style={[{ paddingHorizontal: 20 }, frame, { paddingTop: 12 }]}>{footer}</View>
+        </View>
       )}
     </SafeAreaView>
   );

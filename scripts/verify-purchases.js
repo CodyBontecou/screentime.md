@@ -163,6 +163,8 @@ reset();
 const yearly = /** @type {const} */ ({
   id: 'yearly',
   price: '$1',
+  amount: 1,
+  currency: 'USD',
   trial: true,
   trialLength: { count: 7, unit: 'day' },
   offerToken: 'tok',

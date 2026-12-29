@@ -26,9 +26,6 @@ export const copy = {
   welcome: android
     ? 'screentime.md turns your screen time into notes and files you keep — in Obsidian, in any folder, or on your own server.'
     : 'screentime.md turns Screen Time into notes and files you keep — in Obsidian, in Files, or on your own server.',
-  readJustNow: android
-    ? 'Read from this phone just now. Save it to see how it looks in your notes.'
-    : 'Read from Screen Time just now. Save it to see how it looks in your notes.',
   folderShortHint: android ? 'Any folder on this phone' : 'iCloud Drive or any folder',
   /** Where Whereday's Auto Export should save (Places setup). */
   wheredayFolderHint: android
@@ -75,7 +72,7 @@ export const copy = {
   /** What the access screen says the app reads. */
   reads: android
     ? 'Time per app, by hour, and how often you unlock the phone.'
-    : 'Time per app and website, by hour. Pickups and notifications.',
+    : 'Apps, websites and pickups',
   pickupsTitle: android ? 'Pickups' : 'Pickups and notifications',
   pickupsHint: android
     ? 'How often you unlocked the phone, and the first app you opened.'

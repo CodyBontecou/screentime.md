@@ -1,14 +1,21 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Linking,
+  Pressable,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Badge, Banner, Button, color, mono, s, useLayout } from './kit.js';
+import { Badge, Banner, Button, Screen, color, mono, s, useLayout } from './kit.js';
 import { buy, loadOffers, restore } from '../../client/purchases.js';
 import { sampleMode } from '../../client/env.js';
 import { copy } from '../../client/platform.js';
 import { milestone } from '../../client/milestones.js';
 import { entitlement, subscribe } from '../../client/store.js';
-import { proActive, trialAdjective, trialSpan } from '../../core/plans.js';
+import { proActive, trialSpan, weeklyPrice, yearlySaving } from '../../core/plans.js';
 
 /** The paywall pieces shared by onboarding step 7, the lapsed paywall and the Pro screen's
  * plan picker. Prices and trials come from the store (client/purchases.js `loadOffers`). */
@@ -31,25 +38,22 @@ export function ctaLabel(offer) {
   if (!offer?.available) return 'Plans unavailable';
   if (offer.id === 'lifetime') return `Buy Lifetime · ${offer.price}`;
   if (!offer.trial) return `Subscribe · ${offer.price}/${per(offer.id)}`;
-  return offer.trialLength
-    ? `Start ${trialAdjective(offer.trialLength)} free trial`
-    : 'Start free trial';
+  return 'Start free trial';
 }
 
 /** What a trial costs once it ends, shown large right under the button so the price is never
- * hidden behind "free" (App Review 3.1.2): "then $39.99/year". Empty without a trial, since the
+ * hidden behind "free" (App Review 3.1.2): "7 days free, then $29.99 a year". Empty without a trial, since the
  * button then shows the price itself. @param {Offer|undefined} offer */
 export function trialPriceText(offer) {
   if (!offer?.available || offer.id === 'lifetime' || !offer.trial) return '';
-  return `then ${offer.price}/${per(offer.id)}`;
+  return `${freeFor(offer)}, then ${offer.price} a ${per(offer.id)}`;
 }
 
-/** Price and renewal terms, shown under the button. @param {Offer|undefined} offer */
+/** Renewal terms, shown under the button and the price. @param {Offer|undefined} offer */
 export function termsText(offer) {
   if (!offer?.available) return '';
-  if (offer.id === 'lifetime') return 'One-time purchase. No renewals.';
-  const p = per(offer.id);
-  return `${offer.trial ? `${freeFor(offer)}, then ${offer.price} per ${p}` : `${offer.price} per ${p}`}. Renews automatically; cancel anytime in ${copy.manageSubscriptions}.`;
+  if (offer.id === 'lifetime') return 'Pay once. No renewals.';
+  return `Renews ${offer.id}. Cancel anytime.`;
 }
 
 /** Where notes land, for paywall copy: "Obsidian › Screen Time", "Files › On My iPhone › screentime.md".
@@ -173,20 +177,26 @@ export function usePlans(onPro, source) {
   };
 }
 
-/** What Pro includes. Everything: there is no free tier. */
-export function ProPoints() {
-  const points = [
-    ['time-outline', 'Daily or weekly notes on a schedule, with retries'],
-    ['bar-chart-outline', 'Today, Trends and all your devices together'],
-    ['document-text-outline', 'Markdown, JSON, CSV or your own endpoint'],
-    ['lock-closed-outline', 'screentime.md Cloud sync, end-to-end encrypted'],
-  ];
+/** What Pro includes. Everything: there is no free tier. `viewOnly`: this phone can't share its own
+ * screen time (iOS outside the EU), so Pro is about the Mac's.
+ * @param {{viewOnly?:boolean}} props */
+export function ProPoints({ viewOnly = false }) {
+  const points = viewOnly
+    ? [
+        ['laptop-outline', 'See your Mac here'],
+        ['document-text-outline', 'Notes from your Mac'],
+      ]
+    : [
+        ['time-outline', 'Daily or weekly notes'],
+        ['bar-chart-outline', 'All your devices together'],
+        ['document-text-outline', 'Markdown, JSON or CSV'],
+      ];
   return (
     <View style={{ gap: 9, paddingHorizontal: 2 }}>
       {points.map(([icon, text]) => (
-        <View key={text} style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
+        <View key={text} style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
           <Ionicons name={/** @type {any} */ (icon)} size={18} color={color.accent} />
-          <Text style={{ flex: 1, fontSize: 14, lineHeight: 19, color: color.ink }}>{text}</Text>
+          <Text style={{ flex: 1, fontSize: 15, lineHeight: 20, color: color.ink }}>{text}</Text>
         </View>
       ))}
     </View>
@@ -195,27 +205,37 @@ export function ProPoints() {
 
 /** The plan radio list. @param {{offers:Record<PlanId,Offer>|null,loading:boolean,plan:PlanId,onPick:(id:PlanId)=>void}} props */
 export function PlanList({ offers, loading, plan, onPick }) {
+  // With large text the price goes under the name, so neither is squeezed.
+  const stacked = useWindowDimensions().fontScale > 1.3;
   if (!offers) return loading ? <ActivityIndicator /> : null;
+  const week = weeklyPrice(offers.yearly.price, offers.yearly.amount);
+  const saving = yearlySaving(offers.yearly, offers.weekly);
   return (
     <View style={{ gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Plan">
       {planIds.map((id) => {
         const o = offers[id];
         const on = plan === id;
-        const trial = id !== 'lifetime' && o.trial;
-        const badge =
-          id === 'lifetime' ? 'One-time' : trial ? freeFor(o) : id === 'yearly' ? 'Best value' : '';
+        // The amount charged stands out more than the per-week figure (App Review 3.1.2).
+        const price = (
+          <Text style={[mono, { fontSize: 15, fontWeight: '600', color: color.ink }]}>
+            {o.price}
+          </Text>
+        );
+        const badge = id === 'yearly' && saving ? `Save ${saving}%` : '';
         const sub = !o.available
           ? 'Not available yet'
           : id === 'lifetime'
-            ? 'Pay once, keep Pro'
-            : `${trial ? `${freeFor(o)}, then billed` : 'Billed'} every ${per(id)}`;
+            ? 'Pay once'
+            : id === 'yearly' && week
+              ? `${week} a week`
+              : `Billed ${id}`;
         return (
           <Pressable
             key={id}
             onPress={() => onPick(id)}
             accessibilityRole="radio"
             accessibilityState={{ checked: on, disabled: !o.available }}
-            accessibilityLabel={`${names[id]}, ${sub}, ${o.price}`}
+            accessibilityLabel={[names[id], badge, sub, o.price].filter(Boolean).join(', ')}
             testID={`plan-${id}`}
             style={{
               flexDirection: 'row',
@@ -241,48 +261,21 @@ export function PlanList({ offers, loading, plan, onPick }) {
               }}
             />
             <View style={{ flex: 1, gap: 2 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View
+                style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}
+              >
                 <Text style={{ fontSize: 16, fontWeight: '600', color: color.ink }}>
                   {names[id]}
                 </Text>
-                {!!badge && <Badge tone={id === 'lifetime' ? 'plain' : 'accent'}>{badge}</Badge>}
+                {!!badge && <Badge tone="good">{badge}</Badge>}
               </View>
+              {stacked && price}
               <Text style={{ fontSize: 13, color: color.text2 }}>{sub}</Text>
             </View>
-            <Text style={[mono, { fontSize: 13, color: color.ink }]}>{o.price}</Text>
+            {!stacked && price}
           </Pressable>
         );
       })}
-    </View>
-  );
-}
-
-/** Today / Day 5 / Day 7 (for a 7-day trial), shown when the chosen plan starts with a free
- * trial. The reminder comes two days before the end (client/notify.js).
- * @param {{offer:Offer|undefined}} props */
-export function TrialTimeline({ offer }) {
-  const t = offer?.trialLength;
-  const days = t?.unit === 'day' && t.count >= 3 ? t.count : null;
-  const steps = [
-    ['TODAY', 'Trial starts, notes turn on', color.accentInk],
-    [days ? `DAY ${days - 2}` : '2 DAYS BEFORE', 'We remind you', color.muted],
-    [
-      days ? `DAY ${days}` : t ? `AFTER ${trialSpan(t).toUpperCase()}` : 'TRIAL ENDS',
-      'First charge, unless you cancel',
-      color.muted,
-    ],
-  ];
-  return (
-    <View
-      style={{ flexDirection: 'row', gap: 6, paddingHorizontal: 4 }}
-      testID="paywall-trial-timeline"
-    >
-      {steps.map(([when, what, tint]) => (
-        <View key={when} style={{ flex: 1, gap: 2 }}>
-          <Text style={{ fontSize: 11, fontWeight: '600', color: tint }}>{when}</Text>
-          <Text style={{ fontSize: 12, lineHeight: 16, color: color.text2 }}>{what}</Text>
-        </View>
-      ))}
     </View>
   );
 }
@@ -295,7 +288,7 @@ export function BuyFooter({ plans }) {
   const terms = termsText(offer);
   const then = trialPriceText(offer);
   return (
-    <View style={{ gap: 10 }}>
+    <View style={{ gap: 8 }}>
       {sampleMode && <Banner>Sample mode: purchases are simulated and nothing is charged.</Banner>}
       {!!error && (
         <Banner tone="warn" testID="paywall-error">
@@ -331,10 +324,10 @@ export function BuyFooter({ plans }) {
           {terms}
         </Text>
       )}
-      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 4, flexWrap: 'wrap' }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 36, flexWrap: 'wrap' }}>
         <Button
           kind="quiet"
-          label="Restore purchase"
+          label="Restore"
           disabled={busy}
           onPress={() => void plans.restore()}
           testID="paywall-restore"
@@ -357,23 +350,36 @@ export function BuyFooter({ plans }) {
 }
 
 /**
- * A paywall's two halves: the pitch (what Pro does) and the plans with the buy button. On a wide
- * iPad they sit side by side, the plans on a card; on a phone they stack as before.
- * @param {{pitch:React.ReactNode,plans:React.ReactNode}} props
+ * A paywall screen: the pitch (what Pro does), the plans, and the buy button pinned at the bottom.
+ * On a wide iPad the pitch and the plans sit side by side, with the button inside the plans card.
+ * @param {{testID:string,header?:React.ReactNode,pitch:React.ReactNode,plans:React.ReactNode,footer:React.ReactNode}} props
  */
-export function PaywallSplit({ pitch, plans }) {
+export function PaywallLayout({ testID, header, pitch, plans, footer }) {
   const { columns } = useLayout({ inTabs: false });
-  if (!columns)
-    return (
-      <>
-        {pitch}
-        {plans}
-      </>
-    );
   return (
-    <View style={{ flexDirection: 'row', gap: 40, alignItems: 'center' }}>
-      <View style={{ flex: 1, gap: 18 }}>{pitch}</View>
-      <View style={[s.card, { flex: 1, padding: 24, gap: 14, borderRadius: 20 }]}>{plans}</View>
-    </View>
+    <Screen
+      testID={testID}
+      edges={['top', 'bottom']}
+      grid
+      inTabs={false}
+      footer={columns ? null : footer}
+      footerCard
+    >
+      {header}
+      {columns ? (
+        <View style={{ flexDirection: 'row', gap: 40, alignItems: 'center' }}>
+          <View style={{ flex: 1, gap: 18 }}>{pitch}</View>
+          <View style={[s.card, { flex: 1, padding: 24, gap: 14, borderRadius: 20 }]}>
+            {plans}
+            {footer}
+          </View>
+        </View>
+      ) : (
+        <View style={{ gap: 22 }}>
+          <View style={{ gap: 18 }}>{pitch}</View>
+          {plans}
+        </View>
+      )}
+    </Screen>
   );
 }

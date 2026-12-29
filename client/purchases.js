@@ -19,8 +19,9 @@ import { copy } from './platform.js';
 /** @typedef {import('../core/plans.js').PlanId} PlanId */
 /** @typedef {import('../core/plans.js').TrialLength} TrialLength */
 /** A plan as the store sells it. `trialLength` is the free trial's length from the store's offer,
- * null when the store doesn't say (then the paywall names no length).
- * @typedef {{id:PlanId,price:string,trial:boolean,trialLength:TrialLength|null,offerToken:string|null,available:boolean}} Offer */
+ * null when the store doesn't say (then the paywall names no length). `amount` and `currency` are
+ * the price as a number, for comparing plans; `price` is the store's own text.
+ * @typedef {{id:PlanId,price:string,amount:number|null,currency:string,trial:boolean,trialLength:TrialLength|null,offerToken:string|null,available:boolean}} Offer */
 
 /** All payments go through StoreKit or Google Play. Entitlement is checked on the phone; there
  * is no account. Only screentime.md Cloud asks its server to confirm a purchase with the store
@@ -154,6 +155,8 @@ export async function loadOffers() {
     const sample = (id) => ({
       id,
       price: 'Sample price',
+      amount: null,
+      currency: '',
       trial: id !== 'lifetime' && trial,
       trialLength: id !== 'lifetime' && trial ? { count: trialDays, unit: 'day' } : null,
       offerToken: null,
@@ -172,13 +175,25 @@ export async function loadOffers() {
   const offer = async (id) => {
     const product = [...subs, ...items].find((p) => p.id === productIds[id]);
     if (!product)
-      return { id, price: '', trial: false, trialLength: null, offerToken: null, available: false };
+      return {
+        id,
+        price: '',
+        amount: null,
+        currency: '',
+        trial: false,
+        trialLength: null,
+        offerToken: null,
+        available: false,
+      };
     let trial = false;
     /** @type {TrialLength|null} */
     let length = null;
     /** @type {string|null} */
     let offerToken = null;
     let price = product.displayPrice ?? '';
+    /** @type {number|null} */
+    let amount = typeof product.price === 'number' ? product.price : null;
+    let currency = product.currency ?? '';
     if (id !== 'lifetime') {
       if (Platform.OS === 'ios') {
         trial =
@@ -206,7 +221,12 @@ export async function loadOffers() {
         // Play keeps a subscription's price in its offer: the last pricing phase is the regular
         // price (earlier phases are the free trial or an intro price).
         const phases = /** @type {any[]} */ (chosen?.pricingPhasesAndroid?.pricingPhaseList ?? []);
-        if (!price) price = phases.at(-1)?.formattedPrice ?? chosen?.displayPrice ?? '';
+        const regular = phases.at(-1);
+        if (!price) price = regular?.formattedPrice ?? chosen?.displayPrice ?? '';
+        if (regular) {
+          amount = Number(regular.priceAmountMicros) / 1e6 || null;
+          currency = regular.priceCurrencyCode ?? currency;
+        }
         // The free-trial phase costs nothing; its billing period is the trial's length.
         const freePhase = /** @type {any[]} */ (
           free?.pricingPhasesAndroid?.pricingPhaseList ?? []
@@ -222,6 +242,8 @@ export async function loadOffers() {
     return {
       id,
       price,
+      amount,
+      currency,
       trial,
       trialLength: trial ? length : null,
       offerToken,
@@ -312,7 +334,8 @@ export async function buy(offer) {
   const ent = entitlement();
   if (!proActive(ent, Date.now()))
     throw new Error(`${copy.storeTitle} has no active plan for this purchase. Please try again.`);
-  if (ent.trialEndsAt) await scheduleTrialReminder(ent.trialEndsAt).catch(() => {});
+  // Only when notifications are already on: setup asks for them after "Remind me", not here.
+  if (ent.trialEndsAt) await scheduleTrialReminder(ent.trialEndsAt, false).catch(() => {});
   return 'active';
 }
 

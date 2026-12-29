@@ -2,7 +2,7 @@
 
 iOS gives Screen Time data only to apps in the EU, and Android needs Usage Access. A phone that can't provide data (`limited`, `unavailable`, `denied`) has nothing to show, which includes App Review outside the EU. Demo mode shows fictional usage so anyone can see what the app does.
 
-It is offered only while this phone can't read its own usage: from the onboarding Screen Time step ("See it with demo data") and from the empty Today and Trends. It is never offered when real data is available, and it turns itself off when real data becomes available (for example after Usage Access is granted). It is off in sample builds, which have their own fictional data.
+It is offered only while this phone can't read its own usage: from the onboarding Screen Time step and paywall ("Try demo data") and from the empty Today and Trends. It is never offered when real data is available, and it turns itself off when real data becomes available (for example after Usage Access is granted). It is off in sample builds, which have their own fictional data.
 
 The data comes from `core/sample.js` (the same fictional names), generated on demand by `client/demo.js`. Demo state is in memory only: it is not in the database and is gone when the app restarts.
 
