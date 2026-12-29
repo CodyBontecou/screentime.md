@@ -9,6 +9,8 @@ import { sampleMode } from '../../client/env.js';
 import { trialDays } from '../../core/plans.js';
 import { cadenceLabel, refreshLabel } from '../../core/schedule.js';
 import { clock, whenLabel } from '../ui/time.js';
+import { RemindMeButton, useTrialReminder } from '../ui/reminder.js';
+import { trialReminderAt } from '../../client/notify.js';
 import { copy } from '../../client/platform.js';
 
 export default function ProScreen() {
@@ -18,6 +20,7 @@ export default function ProScreen() {
   const [message, setMessage] = useState('');
   const now = Date.now();
   const inTrial = ent.pro && ent.trialEndsAt !== null && ent.trialEndsAt > now;
+  const { reminder, remindMe } = useTrialReminder(inTrial ? ent.trialEndsAt : null);
   const length = ent.trialDays ?? trialDays;
   const trialDay =
     inTrial && ent.trialEndsAt
@@ -141,7 +144,16 @@ export default function ProScreen() {
               }}
             />
           </View>
-          <Text style={s.small}>We'll remind you 2 days before it ends.</Text>
+          {!!reminder && reminder !== 'late' && (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+              <Text style={[s.small, { flexGrow: 1 }]} testID="pro-reminder">
+                {reminder === 'off'
+                  ? 'No trial reminder: notifications are off.'
+                  : `${reminder === 'scheduled' ? 'Reminder set for' : 'Trial reminder'} ${date(trialReminderAt(ent.trialEndsAt ?? now))}`}
+              </Text>
+              {reminder === 'ask' && <RemindMeButton onPress={remindMe} testID="pro-remind" />}
+            </View>
+          )}
         </Card>
       )}
       {ent.pro && (

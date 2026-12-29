@@ -1,0 +1,42 @@
+# A real iPhone with Screen Time access on: Today and Trends show its own data, never an access
+# message or demo offer; the plan picker loads the App Store's live prices, with the yearly plan's
+# price per week and saving, and the buy button, price and terms pinned at the bottom.
+# Prerequisites: a physical iPhone with a TestFlight or store build, setup finished, Pro active on the
+#   yearly plan, Screen Time access on. Unlocked during the run. Dismiss TestFlight's "What to
+#   Test" sheet once after an update.
+#   Run: argent e2e run phone-real-access-paywall-device --platform ios --device <iPhone udid>
+# Side effects: none. Nothing is bought: the buy button is only read. Reads real usage on screen.
+# Coordinate exceptions: none.
+version: 3
+requires:
+  platform: ios
+steps:
+  - echo: Launch. Expect Today with this phone's own total
+  - launch: tech.isolated.screentime
+  - await: { visible: { id: today-total }, timeout: 30000 }
+  - await: { hidden: { id: today-no-access } }
+  - await: { hidden: { id: today-turn-on } }
+  - await: { hidden: { id: demo-offer-start } }
+
+  - echo: Trends has data and no access message
+  - tap: { id: tab-trends }
+  - await: { visible: { id: trends-insight-total }, timeout: 15000 }
+  - await: { hidden: { text: Screen Time access is off } }
+
+  - echo: Export → Pro → plans. Expect live prices, and the footer without scrolling
+  - tap: { id: tab-export }
+  - await: { visible: { id: pro-chip } }
+  - tap: { id: pro-chip }
+  - await: { visible: { id: pro-headline }, timeout: 15000 }
+  - scroll-to: { target: { text: Switch to Lifetime } }
+  - tap: { text: Switch to Lifetime }
+  - await: { visible: { id: plan-yearly }, timeout: 20000 }
+  - await: { visible: { text: a week } }
+  - await: { visible: { text: Save } }
+  - await: { visible: { id: paywall-buy } }
+  - await: { visible: { id: paywall-terms-text } }
+  - await: { visible: { id: paywall-restore } }
+  - tap: { id: plan-lifetime }
+  - await: { text: { in: { id: paywall-buy }, contains: Buy Lifetime } }
+  - tap: { id: paywall-close }
+  - await: { visible: { id: pro-headline } }

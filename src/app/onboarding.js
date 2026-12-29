@@ -30,7 +30,7 @@ import { usePro } from '../ui/hooks.js';
 import { entitlement, settings as currentSettings, updateSettings } from '../../client/store.js';
 import { requestUsageAccess } from '../../client/access.js';
 import { cannotShare } from '../../client/usage.js';
-import { scheduleTrialReminder, trialReminderAt } from '../../client/notify.js';
+import { trialReminderAt } from '../../client/notify.js';
 import { pickFolder } from '../../client/folder.js';
 import { loadDays, addDays, sampleDay, today } from '../../client/data.js';
 import { runExport } from '../../client/exporter.js';
@@ -46,6 +46,7 @@ import { nextOccurrence } from '../../core/schedule.js';
 import { proActive, trialLengthDays } from '../../core/plans.js';
 import { whenLabel } from '../ui/time.js';
 import { BuyFooter, PaywallLayout, PlanList, ProPoints, usePlans } from '../ui/plans.js';
+import { RemindMeButton, useTrialReminder } from '../ui/reminder.js';
 import { copy, device } from '../../client/platform.js';
 import { WelcomeSharing } from '../ui/milestones.js';
 import { milestone, milestones } from '../../client/milestones.js';
@@ -1121,19 +1122,7 @@ function Started({ offer, warning, viewOnly }) {
   const needsUrl = st.destination.kind === 'endpoint' && !st.destination.endpoint;
   const needsMac = viewOnly && !cloud && !syncState().folderId;
   const period = (offer?.id ?? ent.plan) === 'weekly' ? 'week' : 'year';
-  const [reminder, setReminder] = useState(
-    /** @type {'scheduled'|'ask'|'off'|'late'|null} */ (null),
-  );
-  /** Notifications are asked for only after "Remind me". @param {boolean} ask */
-  const remind = async (ask) => {
-    if (trialEnds === null) return;
-    setReminder(
-      await scheduleTrialReminder(trialEnds, ask).catch(() => /** @type {const} */ ('off')),
-    );
-  };
-  useEffect(() => {
-    if (inTrial) void remind(false);
-  }, [inTrial]);
+  const { reminder, remindMe } = useTrialReminder(inTrial ? trialEnds : null);
   /** @type {{icon:string,title:string,body:string,action?:React.ReactNode}[]} */
   const rows = [
     {
@@ -1162,23 +1151,7 @@ function Started({ offer, warning, viewOnly }) {
         body: day(trialReminderAt(trialEnds)),
         action:
           reminder === 'ask' ? (
-            <Pressable
-              onPress={() => void remind(true)}
-              accessibilityRole="button"
-              testID="started-remind"
-              style={({ pressed }) => ({
-                minHeight: 44,
-                justifyContent: 'center',
-                paddingHorizontal: 14,
-                borderRadius: 10,
-                backgroundColor: color.accentSoft,
-                opacity: pressed ? 0.7 : 1,
-              })}
-            >
-              <Text style={{ fontSize: 14, fontWeight: '600', color: color.accentInk }}>
-                Remind me
-              </Text>
-            </Pressable>
+            <RemindMeButton onPress={remindMe} testID="started-remind" />
           ) : (
             <Ionicons
               name="checkmark"
