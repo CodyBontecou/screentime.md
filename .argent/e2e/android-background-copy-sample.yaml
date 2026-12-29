@@ -4,18 +4,60 @@
 # says "this phone".
 #
 # Prerequisites: Android emulator or phone; Debug build of tech.isolated.screentime on Metro
-#   started with EXPO_PUBLIC_SAMPLE_DATA=1 (reachable through `adb reverse`); onboarding done
-#   (sample build: Get started → … → Start 7-day free trial → See today) and no sync folder
-#   chosen. English locale.
-# Side effects: none (reads only; nothing is changed or exported).
+#   started with EXPO_PUBLIC_SAMPLE_DATA=1 (reachable through `adb reverse`), or a standalone
+#   sample Release build (also EXPO_PUBLIC_ALLOW_SAMPLE=1). Works from a fresh install: the test
+#   walks onboarding itself when it is shown (a fresh install does not start on Today). No sync
+#   folder chosen. English locale.
+# Side effects: on a fresh install, onboarding is completed (sample data, simulated trial, one
+#   sample note); otherwise none (reads only).
 # Coordinate exceptions: none. The recorder kept a point for the Export tab tap (the label sits
 #   in an unlabelled child view); it replays through the tab's id, tab-export.
 version: 2
 requires:
   platform: android
 steps:
-  - echo: Restart screentime.md (sample, onboarded). Expect Today
+  - echo: Launch. A fresh install shows onboarding (walked here); an onboarded app opens on Today
   - launch: tech.isolated.screentime
+  - await: { idle: true }
+  - when: { visible: { id: onboarding-start } }
+    steps:
+      - await: { idle: true }
+      - tap: { id: onboarding-start }
+      - await: { visible: { id: include-apps } }
+      - await: { idle: true }
+      - tap: { id: include-categories }
+      - tap: { id: onboarding-continue }
+      - await: { visible: { id: onboarding-allow } }
+      - await: { idle: true }
+      - tap: { id: onboarding-allow }
+      - await: { visible: { text: Screen time access is allowed. } }
+      - tap: { id: onboarding-continue }
+      - await: { visible: { id: dest-endpoint } }
+      - await: { idle: true }
+      - tap: { id: onboarding-continue }
+      - await: { visible: { id: sync-option-cloud } }
+      - await: { idle: true }
+      - tap: { id: sync-option-cloud }
+      - await: { visible: { id: onboarding-sync-cloud } }
+      - tap: { id: onboarding-sync-cloud }
+      - await:
+          visible: { id: onboarding-save }
+          timeout: 15000
+      - await: { idle: true }
+      - tap: { id: onboarding-save }
+      - await:
+          visible: { text: 1 file written to In the app }
+          timeout: 15000
+      - tap: { id: onboarding-continue }
+      - await: { visible: { id: plan-yearly }, timeout: 15000 }
+      - await: { idle: true }
+      - scroll-to: { target: { id: paywall-buy } }
+      - tap: { id: paywall-buy }
+      - await:
+          visible: { id: started-today }
+          timeout: 15000
+      - await: { idle: true }
+      - tap: { id: started-today }
   - await:
       visible: { id: today-total }
       timeout: 30000
