@@ -5,7 +5,7 @@
 # the app) → the step 7 paywall's simulated yearly trial → Export › Pro › Switch to Lifetime (the
 # paywall sheet, closed with its Close button) → New automation sheet → myself.md → Connect sheet
 # (Google and Apple listed) → the dimmed strip closes it.
-# Prerequisites: Android emulator; a fresh install of a sample build: EXPO_PUBLIC_SAMPLE_DATA=1,
+# Prerequisites: Android emulator; an installed sample build (the test clears the app data itself, so it reruns): EXPO_PUBLIC_SAMPLE_DATA=1,
 #   and either a Debug build on Metro or a standalone Release build that also has
 #   EXPO_PUBLIC_ALLOW_SAMPLE=1 (isobot's devices.android.install). No other flags; no Metro needed
 #   for the standalone build.
@@ -16,7 +16,11 @@ version: 3
 requires:
   platform: android
 steps:
-  - echo: Fresh install. Expect onboarding Welcome
+  - echo: Clean app data (a rerun on an onboarded install), then expect onboarding Welcome
+  - launch: tech.isolated.screentime
+  - tool: clear-app-data
+    args:
+      bundleId: tech.isolated.screentime
   - launch: tech.isolated.screentime
   - await:
       visible: { id: onboarding-start }
