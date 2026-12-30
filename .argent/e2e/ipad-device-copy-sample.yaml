@@ -1,5 +1,5 @@
 # iOS copy names the device it runs on and iOS as the background scheduler: Export ("This iPhone",
-# "On this iPhone", "Files › On My iPhone", "Show this iPhone in the desktop app"), the Goals
+# "On this iPhone", "Files › On My iPhone"), the Goals
 # footer ("otherwise this iPhone", "when iOS gives the app background time") and the Scheduled
 # exports footer ("iOS decides…", "late Screen Time data"). The iPhone build runs on an iPad and
 # must say iPad everywhere the iPhone test (ios-sim-device-copy-sample) says iPhone. Run on an iPad
@@ -63,18 +63,27 @@ steps:
   - tap: { id: tab-export }
   - await: { visible: { id: sync-row } }
   - await: { idle: true }
-  - await: { visible: { text: 'Show this {{var:DEVICE}} in the desktop app' } }
+  - tap: { id: export-settings-row }
+  - await: { visible: { id: screen-export-settings } }
+  - await: { idle: true }
+  - scroll-to: { target: { id: segment-phone } }
   - await: { text: { in: { id: segment-phone }, contains: 'This {{var:DEVICE}}' } }
-  - scroll-to: { target: { id: dest-documents } }
+  - tap: { id: export-settings-done }
+  - await: { visible: { id: export-run } }
+  - await: { idle: true }
+  - tap: { id: destination-row }
+  - await: { visible: { id: dest-documents } }
   - await:
       {
         text:
           { in: { id: dest-documents }, contains: 'Files › On My {{var:DEVICE}} › screentime.md' },
       }
   - await: { text: { in: { id: dest-documents }, contains: 'On this {{var:DEVICE}}' } }
+  - tap: { id: destination-done }
+  - await: { visible: { id: export-run } }
+  - await: { idle: true }
 
   - echo: Goals & weekly summary. Expect the footer to name this device and iOS
-  - scroll-to: { target: { id: nudges-row }, direction: up }
   - tap: { id: nudges-row }
   - await: { visible: { id: nudges-weekly } }
   - await: { idle: true }
@@ -87,7 +96,6 @@ steps:
   - tap: { id: nudges-done }
   - await: { visible: { id: nudges-row } }
   - await: { idle: true }
-  - scroll-to: { target: { id: schedule-row }, direction: up }
   - tap: { id: schedule-row }
   - await: { visible: { id: schedule-later } }
   - await: { idle: true }

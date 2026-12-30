@@ -1,5 +1,5 @@
-import { Platform, View } from 'react-native';
-import { Card, Choice, Label } from './kit.js';
+import { Platform } from 'react-native';
+import { Card, Choice } from './kit.js';
 import { useSettings } from './hooks.js';
 import { updateSettings } from '../../client/store.js';
 import { sampleMode } from '../../client/env.js';
@@ -24,9 +24,6 @@ export function IncludeCard() {
   ]);
   return (
     <Card padded={false}>
-      <View style={{ paddingHorizontal: 14, paddingTop: 12 }}>
-        <Label>Include</Label>
-      </View>
       {rows.map(([key, title], i) => (
         <Choice
           key={key}

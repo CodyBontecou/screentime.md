@@ -16,14 +16,7 @@ import {
   s,
   useLayout,
 } from '../../ui/kit.js';
-import {
-  AreaTrend,
-  Breakdown,
-  ChangeBadge,
-  InsightStrip,
-  ShareDonut,
-  StatTiles,
-} from '../../ui/overview.js';
+import { AreaTrend, Breakdown, ChangeBadge, StatTiles } from '../../ui/overview.js';
 import {
   useAliases,
   useCombined,
@@ -45,15 +38,13 @@ import {
   PlaceLegend,
   PlaceLink,
   PlaceStrip,
-  PlacesPromo,
   placeColors,
   shortDay,
 } from '../../ui/places.js';
-import { openWhereday, updatePlaceSettings } from '../../../client/places.js';
+import { openWhereday } from '../../../client/places.js';
 import { WAITING, exportAgeDays, placeTotals, sumPlaceTotals } from '../../../core/places.js';
 import {
   AppList,
-  CategoryCard,
   DeviceSwitcher,
   DeviceTotals,
   SyncWarnings,
@@ -67,7 +58,7 @@ import { dateTitle } from '../../../core/format.js';
 import { formatMinutes, hourLabel } from '../../../core/summary.js';
 import { combinedView, deviceView, seriesView } from '../../../core/multi-device.js';
 import { goalStatus } from '../../../core/insights.js';
-import { changePct, overviewInsights, peakHour, shareSlices } from '../../../core/overview.js';
+import { changePct } from '../../../core/overview.js';
 import { sampleMode, storeShots } from '../../../client/env.js';
 
 export default function TodayScreen() {
@@ -115,19 +106,6 @@ export default function TodayScreen() {
   };
   const earlier = [1, 2, 3, 4, 5, 6].map((b) => viewAt(b).minutes ?? 0).filter((m) => m > 0);
   const weekAverage = earlier.length ? earlier.reduce((a, m) => a + m, 0) / earlier.length : null;
-  const peak = peakHour(view.hours);
-  // Under half a minute shows as "0m": not a top app yet.
-  const topApp = view.apps.find((a) => a.minutes >= 0.5);
-  const slices = shareSlices(view.apps);
-  const insights = overviewInsights({
-    scope: 'day',
-    today: true,
-    minutes: view.minutes,
-    apps: view.apps,
-    categories: view.categories,
-    peakHour: peak?.hour ?? null,
-    peakHourMinutes: peak?.minutes ?? 0,
-  });
   const label =
     mode === 'phone' ? main?.device : (options.find((o) => o.key === mode)?.label ?? '');
   const hour = picked === null ? null : view.hours.find((h) => h.hour === picked);
@@ -227,32 +205,11 @@ export default function TodayScreen() {
       </Card>
     </>
   );
-  const insightStrip = (
-    <>
-      <InsightStrip insights={insights} testID="today-insights" />
-    </>
-  );
   const tiles = (
     <>
       {view.minutes !== null && (
         <StatTiles
           tiles={[
-            {
-              label: 'Peak hour',
-              value: peak ? hourLabel(peak.hour) : '—',
-              detail: peak ? formatMinutes(peak.minutes) : 'No hourly records',
-              icon: 'flame',
-              tint: color.warn,
-              testID: 'tile-peak',
-            },
-            {
-              label: 'Top app',
-              value: topApp ? formatMinutes(topApp.minutes) : '—',
-              detail: topApp?.name ?? 'None yet',
-              icon: 'star',
-              tint: color.accent,
-              testID: 'tile-top-app',
-            },
             {
               label: '7-day average',
               value: formatMinutes(weekAverage),
@@ -328,14 +285,6 @@ export default function TodayScreen() {
           <Legend tone={color.accent} label="Observed" />
           <Legend tone={color.unknown} label="No records (unknown)" />
         </View>
-        {!connected && (
-          <PlaceLink
-            label="Add places to this chart"
-            icon
-            onPress={() => router.push('/places')}
-            testID="today-add-places"
-          />
-        )}
         {!!view.unallocated && (
           <Text style={s.small}>
             {view.unallocated} records span more than one hour; they count in the total but not per
@@ -402,21 +351,6 @@ export default function TodayScreen() {
           }
         />
       )}
-      {!connected && !ps.promoDismissed && (
-        <PlacesPromo onDismiss={() => updatePlaceSettings({ promoDismissed: true })} />
-      )}
-    </>
-  );
-  const distribution = (
-    <>
-      {slices.length > 0 && (
-        <Card style={{ gap: 12 }}>
-          <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
-            {mode === 'all' ? 'Distribution, all devices' : 'Distribution'}
-          </Text>
-          <ShareDonut slices={slices} testID="today-distribution" apps />
-        </Card>
-      )}
     </>
   );
   const appsBlock = (
@@ -459,15 +393,6 @@ export default function TodayScreen() {
           />
         )
       )}
-    </>
-  );
-  const categoriesCard = (
-    <>
-      <CategoryCard
-        title={mode === 'all' ? 'Categories, all devices' : 'Categories'}
-        categories={view.categories}
-        testID="today-categories"
-      />
     </>
   );
   const breakdown = (
@@ -570,39 +495,31 @@ export default function TodayScreen() {
                 {totalCard}
                 {hourlyCard}
               </Columns>
-              {insightStrip}
               {tiles}
               {placesBlock}
               <Columns spans={[7, 5]}>
                 <Col>{appsBlock}</Col>
                 <Col>
                   {deviceTotals}
-                  {distribution}
+                  {breakdown}
                 </Col>
-              </Columns>
-              <Columns>
-                {categoriesCard}
-                {breakdown}
               </Columns>
             </>
           ) : (
             <>
               {totalCard}
-              {insightStrip}
-              {tiles}
-              {deviceTotals}
               {hourlyCard}
+              {tiles}
               {placesBlock}
-              {distribution}
+              {deviceTotals}
               {appsBlock}
-              {categoriesCard}
               {breakdown}
             </>
           )}
           {mode === 'phone' && (data?.apps.at(-1)?.otherSeries ?? 0) > 0 && (
             <Text style={s.small}>
               {data?.apps.at(-1)?.otherSeries} other device(s) on this Screen Time account aren't
-              shown. Change this in Export › Devices.
+              shown. Change this in Export › Settings.
             </Text>
           )}
           <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16 }}>

@@ -36,6 +36,9 @@ steps:
   - await: { visible: { id: schedule-row } }
   - await: { idle: true }
   - tap: { id: segment-week }
+  - tap: { id: formats-row }
+  - await: { visible: { id: screen-export-settings } }
+  - await: { idle: true }
   - tap: { id: format-json }
   - tap: { id: format-csv }
   # Raw wait kept: the checked state is in the accessibility value, which the runner's tree omits.
@@ -47,8 +50,10 @@ steps:
       expectedText: checkbox, checked
 
   - echo: Run the export. Expect 21 files (7 days × 3 formats)
-  # Scroll to the footer below the button so the button clears the tab bar.
-  - scroll-to: { target: { id: export-footer } }
+  - tap: { id: export-settings-done }
+  - await: { visible: { id: export-run } }
+  - await: { idle: true }
+  - await: { text: { in: { id: formats-row }, contains: 'Markdown, JSON, CSV' } }
   - tap: { id: export-run }
   - await:
       visible: { text: 21 files written to On this iPhone }

@@ -1,5 +1,5 @@
 # Anonymous setup counts, opt-out region (docs/analytics/app-milestones.md): the Welcome step shows
-# the one-line notice ("... Turn off in Export.") and no Allow / No thanks prompt; onboarding runs
+# the one-line notice ("... Turn off in Export › Settings.") and no Allow / No thanks prompt; onboarding runs
 # to the step 4 paywall; its Privacy link shows "Share anonymous setup counts" on by default, and
 # turning it off shows "Off. Nothing is recorded or sent." (choice declined, unsent queue deleted).
 #

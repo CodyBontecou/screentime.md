@@ -66,7 +66,7 @@ steps:
   - scroll-to: { target: { id: pro-chip }, direction: up }
   - await: { visible: { id: pro-chip } }
   - await: { idle: true }
-  - await: { visible: { text: Scheduled · Every 3 weeks } }
+  - await: { text: { in: { id: schedule-row }, contains: Every 3 weeks at 6:15 } }
   - tap: { id: pro-chip }
   - await: { visible: { text: every 3 weeks at 6:15 } }
   - await: { idle: true }

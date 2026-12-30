@@ -11,25 +11,14 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Svg, { Rect } from 'react-native-svg';
-import {
-  Badge,
-  Banner,
-  Button,
-  Card,
-  Choice,
-  Progress,
-  Screen,
-  color,
-  mono,
-  s,
-} from '../ui/kit.js';
+import { Badge, Banner, Button, Card, Progress, Screen, color, mono, s } from '../ui/kit.js';
 import { useSettings } from '../ui/hooks.js';
+import { DestinationCard } from '../ui/destination.js';
 import { usePro } from '../ui/hooks.js';
 import { entitlement, settings as currentSettings, updateSettings } from '../../client/store.js';
 import { requestUsageAccess } from '../../client/access.js';
 import { cannotShare } from '../../client/usage.js';
 import { trialReminderAt } from '../../client/notify.js';
-import { pickFolder } from '../../client/folder.js';
 import { loadDays, addDays, sampleDay, today } from '../../client/data.js';
 import { runExport } from '../../client/exporter.js';
 import { manageSubscriptions, restore } from '../../client/purchases.js';
@@ -406,63 +395,6 @@ function Access({ onNext, only, status, onStatus }) {
         {state && <Banner tone={granted ? 'good' : 'warn'}>{state.message}</Banner>}
       </View>
     </Step>
-  );
-}
-
-/** Where notes go: names only, with the picked folder's name once there is one.
- * @param {{onChange:()=>void}} props */
-function DestinationCard({ onChange }) {
-  const { destination: dest } = useSettings();
-  const [error, setError] = useState('');
-  /** @param {import('../../core/settings.js').DestinationKind} kind */
-  const choose = async (kind) => {
-    setError('');
-    /** @type {Partial<typeof dest>} */
-    let change = { kind };
-    if (kind === 'documents') change = { kind, subfolder: 'Screen Time' };
-    if (kind === 'vault' || kind === 'files')
-      try {
-        const folder = await pickFolder();
-        change = {
-          kind,
-          folderId: folder.id,
-          folderName: folder.name,
-          subfolder: kind === 'vault' ? 'Screen Time' : '',
-        };
-      } catch (e) {
-        if (e instanceof Error && !/cancel/i.test(e.message)) setError(e.message);
-        return;
-      }
-    updateSettings((x) => ({ ...x, destination: { ...x.destination, ...change } }));
-    onChange();
-  };
-  /** @type {[import('../../core/settings.js').DestinationKind,string][]} */
-  const options = [
-    ['vault', 'Obsidian'],
-    ['files', copy.folderShortTitle],
-    ['documents', copy.onThisPhone],
-    ['endpoint', 'Your own server'],
-  ];
-  return (
-    <>
-      <Card padded={false}>
-        {options.map(([kind, title], i) => (
-          <Choice
-            key={kind}
-            first={!i}
-            mark="radio"
-            checked={dest.kind === kind}
-            onPress={() => void choose(kind)}
-            title={title}
-            hint={
-              dest.kind === kind && (kind === 'vault' || kind === 'files') ? dest.folderName : ''
-            }
-            testID={`dest-${kind}`}
-          />
-        ))}
-      </Card>
-      {!!error && <Banner tone="warn">{error}</Banner>}
-    </>
   );
 }
 

@@ -73,6 +73,8 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
         <Stack.Screen name="schedule" />
+        <Stack.Screen name="destination" />
+        <Stack.Screen name="export-settings" />
         <Stack.Screen name="pro" />
         <Stack.Screen name="sync" />
         <Stack.Screen name="name-app" options={{ presentation: 'modal' }} />
