@@ -7,11 +7,6 @@ import { copy } from '../../client/platform.js';
  * export with nothing in it isn't one.
  * @param {{include:import('../../core/format.js').Include,onChange:(include:import('../../core/format.js').Include)=>void}} props */
 export function IncludeCard({ include, onChange }) {
-  /** @param {keyof typeof include} key */
-  const flip = (key) => {
-    const next = { ...include, [key]: !include[key] };
-    if (Object.values(next).some(Boolean)) onChange(next);
-  };
   // Android has no website data, but counts pickups from unlocks.
   const ios = Platform.OS === 'ios' || sampleMode;
   const rows = /** @type {[keyof typeof include, string][]} */ ([
@@ -20,6 +15,12 @@ export function IncludeCard({ include, onChange }) {
     ['pickups', copy.pickupsTitle],
     ['categories', 'Categories'],
   ]);
+  // Only the listed ones count: Android's hidden "websites" is on by default.
+  /** @param {keyof typeof include} key */
+  const flip = (key) => {
+    const next = { ...include, [key]: !include[key] };
+    if (rows.some(([k]) => next[k])) onChange(next);
+  };
   return (
     <Card padded={false}>
       <View style={{ paddingHorizontal: 14, paddingTop: 12 }}>

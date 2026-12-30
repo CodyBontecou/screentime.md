@@ -1,0 +1,36 @@
+# Android, a normal (not sample) build: what notes include can't be emptied. Websites isn't listed on
+# Android but is on by default, and used to let every listed choice be turned off.
+#
+# Prerequisites: Android phone or emulator; a build without EXPO_PUBLIC_SAMPLE_DATA; onboarding done
+#   and past the paywall; Apps by hour and Pickups on, Categories off (the defaults).
+# Side effects: none (both choices end on, as they started; nothing is exported).
+# Coordinate exceptions: none.
+version: 3
+requires:
+  platform: android
+steps:
+  - echo: Export › Settings. Websites isn't listed
+  - launch: tech.isolated.screentime
+  - await: { visible: { id: tab-export }, timeout: 60000 }
+  - await: { idle: true }
+  - tap: { id: tab-export }
+  - await: { visible: { id: export-settings-row } }
+  - await: { idle: true }
+  - tap: { id: export-settings-row }
+  - await: { visible: { id: include-apps, checked: true } }
+  - await: { idle: true }
+  - assert: { hidden: { id: include-websites } }
+  - assert: { visible: { id: include-categories, checked: false } }
+
+  - echo: Untick Apps by hour, then Pickups. Pickups is the last one, so it stays on
+  - tap: { id: include-apps }
+  - await: { visible: { id: include-apps, checked: false } }
+  - tap: { id: include-pickups }
+  - wait: 1000
+  - assert: { visible: { id: include-pickups, checked: true } }
+
+  - echo: Apps by hour back on
+  - tap: { id: include-apps }
+  - await: { visible: { id: include-apps, checked: true } }
+  - tap: { id: export-settings-done }
+  - await: { visible: { id: export-run } }
