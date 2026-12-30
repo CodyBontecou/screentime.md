@@ -9,7 +9,6 @@ import {
   Segmented,
   Title,
   color,
-  mono,
   s,
   useLayout,
 } from '../../ui/kit.js';
@@ -145,16 +144,14 @@ export default function TrendsScreen() {
   const dailyCard = (
     <>
       <Card style={{ gap: 12 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <View style={{ gap: 2 }}>
           <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
             {mode === 'all' ? 'Combined daily total' : 'Daily total'}
           </Text>
-          <Text style={s.small}>
-            avg of complete days{' '}
-            <Text style={[mono, { color: color.ink }]}>{formatMinutes(avg)}</Text>
-          </Text>
+          <Text style={s.small}>Average {formatMinutes(avg)}</Text>
         </View>
-        <DayBars values={totals} />
+        {/* On a wide iPad, as tall as the distribution card beside it. */}
+        <DayBars values={totals} height={columns ? 242 : 120} />
       </Card>
     </>
   );
@@ -170,7 +167,12 @@ export default function TrendsScreen() {
           <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
             {kind === 'web' ? 'Distribution of websites' : 'Distribution this week'}
           </Text>
-          <ShareDonut slices={slices} testID="trends-distribution" apps={kind === 'apps'} />
+          <ShareDonut
+            slices={slices}
+            testID="trends-distribution"
+            apps={kind === 'apps'}
+            stacked={columns}
+          />
         </Card>
       )}
     </>
@@ -206,10 +208,11 @@ export default function TrendsScreen() {
           }
         />
       )}
-      {!ps.folderId && !ps.promoDismissed && (
+      {/* Not on a wide iPad, where Export › Settings has it. */}
+      {!columns && !ps.folderId && !ps.promoDismissed && (
         <PlacesPromo onDismiss={() => updatePlaceSettings({ promoDismissed: true })} />
       )}
-      {!ps.folderId && ps.promoDismissed && (
+      {!columns && !ps.folderId && ps.promoDismissed && (
         <Pressable
           accessibilityRole="link"
           onPress={() => router.push('/places')}
@@ -226,7 +229,14 @@ export default function TrendsScreen() {
   const heatmapCard = (
     <>
       <Card style={{ gap: 10 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            columnGap: 8,
+          }}
+        >
           <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>When you look</Text>
           <Text style={s.small}>minutes per hour</Text>
         </View>

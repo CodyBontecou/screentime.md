@@ -3,7 +3,7 @@
 # Prerequisites: iOS simulator; Debug build on Metro started with EXPO_PUBLIC_SAMPLE_DATA=1;
 #   onboarding-first-note has just passed (Pro status screen, simulated trial, schedule on at
 #   6:00 AM daily).
-# Side effects (sample database only): the first automation moved to 6:15 AM daily; JSON and CSV turned on;
+# Side effects (sample database only): the first automation moved a few minutes past 6:00 AM; JSON and CSV turned on;
 #   21 files written to Documents/Sample exports/Screen Time/; one History entry.
 # Coordinate exceptions: none. The recorder could not resolve most taps from its pre-tap tree;
 #   each was converted to the id or label `describe` showed at the tapped point.
@@ -26,19 +26,27 @@ steps:
   - tap: { id: automation-edit }
   - await: { visible: { id: automation-name } }
   - await: { idle: true }
-  # The schedule sits below the export options. Scroll past the time row so Later is mid-screen;
-  # at the bottom edge a tap lands in the home-indicator zone.
-  - scroll-to: { target: { id: schedule-include-today } }
-  - await: { visible: { id: schedule-later } }
+  # The schedule sits below the export options. Scroll to the end of the next card so the wheel
+  # opens with room around it.
+  - scroll-to: { target: { id: schedule-notify } }
   - await: { idle: true }
 
-  - echo: Move the time 15 minutes later and save
-  - tap: { id: schedule-later }
-  - await: { visible: { text: Every day at 6:15 } }
+  - echo: Tap the time, turn the minutes wheel a few minutes on, and save
+  - tap: { id: schedule-time }
+  - await: { visible: { text: 00 minutes } }
+  - await: { idle: true }
+  - swipe: { from: { text: 00 minutes }, by: { y: -0.107 }, duration: 800, momentum: false }
+  # How far one swipe turns the wheel varies by a minute or so; what matters is that it's not on
+  # a quarter hour, which the old buttons couldn't do.
+  - await: { hidden: { text: 'Every day at 6:00' } }
+  - await: { visible: { text: 'Every day at 6:0' } }
+  - tap: { id: schedule-time }
+  - await: { hidden: { id: schedule-time-picker } }
   - scroll-to: { target: { id: automation-save-bottom } }
   - tap: { id: automation-save-bottom }
   - await: { visible: { id: automation-sentence } }
-  - await: { visible: { text: Every day at 6:15 } }
+  - await: { visible: { text: Every day at 6:0 } }
+  - await: { hidden: { text: Every day at 6:00 } }
   - await: { idle: true }
 
   - echo: Back to Export. Choose the last 7 days with JSON and CSV

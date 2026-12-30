@@ -66,6 +66,9 @@ export function useLayout({ inTabs = true } = {}) {
   return { sidebar, columns: content >= 720, width: content, landscape: width > height };
 }
 
+/** Large accessibility text: side-by-side things stack, and weekdays shrink to one letter. */
+export const useLargeText = () => useWindowDimensions().fontScale > 1.3;
+
 /**
  * `grid`: the screen lays cards out with `Columns` on wide iPads, so it may use the full width.
  * Other screens keep a centred reading column there.
@@ -293,7 +296,13 @@ export function Segmented({ options, value, onChange, label, idPrefix = 'segment
           testID={`${idPrefix}-${o.value}`}
           style={[s.segment, o.value === value && s.segmentOn]}
         >
-          <Text style={[s.segmentText, o.value === value && { color: color.ink }]}>{o.label}</Text>
+          <Text
+            style={[s.segmentText, o.value === value && { color: color.ink }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            {o.label}
+          </Text>
         </Pressable>
       ))}
     </View>
@@ -464,8 +473,14 @@ export function Progress({ step, of }) {
 export function Stat({ label, value, tone }) {
   return (
     <View style={s.stat}>
-      <Text style={{ fontSize: 11, color: color.muted }}>{label}</Text>
-      <Text style={[mono, { fontSize: 17, fontWeight: '500', color: tone ?? color.ink }]}>
+      <Text style={{ fontSize: 11, color: color.muted }} numberOfLines={1} adjustsFontSizeToFit>
+        {label}
+      </Text>
+      <Text
+        style={[mono, { fontSize: 17, fontWeight: '500', color: tone ?? color.ink }]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+      >
         {value}
       </Text>
     </View>
@@ -607,6 +622,7 @@ export const s = StyleSheet.create({
   segmented: { flexDirection: 'row', backgroundColor: color.line, borderRadius: 10, padding: 3 },
   segment: {
     flex: 1,
+    paddingHorizontal: 6,
     minHeight: 34,
     borderRadius: 8,
     alignItems: 'center',

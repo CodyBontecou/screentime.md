@@ -79,6 +79,17 @@
         }
       ],
       "expo-background-task",
+      [
+        "@react-native-community/datetimepicker",
+        {
+          "android": {
+            "timePicker": {
+              "headerBackground": { "light": "#005ff2" },
+              "numbersSelectorColor": { "light": "#005ff2" }
+            }
+          }
+        }
+      ],
       "./plugins/without-push.cjs",
       "./plugins/release-signing.cjs",
       "./plugins/android-release-signing.cjs"

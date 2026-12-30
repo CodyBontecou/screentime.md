@@ -1,0 +1,53 @@
+# Android: an automation's time is picked in the system's time dialog, to the minute (6:25 AM; the old
+# buttons moved in quarter hours). Cancel leaves it as it was; the saved time shows on the detail.
+#
+# Prerequisites: Android phone or emulator; a sample build (EXPO_PUBLIC_SAMPLE_DATA=1, plus
+#   EXPO_PUBLIC_ALLOW_SAMPLE=1 for a standalone Release build); onboarding done with Pro (run
+#   deps-bump-android-sample-tabs first). English locale, 12-hour clock.
+# Side effects (sample database only): the first automation runs at 6:25 AM.
+# Coordinate exceptions: none.
+version: 3
+requires:
+  platform: android
+steps:
+  - echo: Open the first automation's editor and its schedule
+  - launch: tech.isolated.screentime
+  - await: { visible: { id: today-total }, timeout: 60000 }
+  - await: { idle: true }
+  - tap: { id: tab-export }
+  - await: { visible: { id: automation-0 } }
+  - await: { idle: true }
+  - tap: { id: automation-0 }
+  - await: { visible: { id: automation-edit } }
+  - await: { idle: true }
+  - tap: { id: automation-edit }
+  - await: { visible: { id: automation-name } }
+  - await: { idle: true }
+  - scroll-to: { target: { id: schedule-notify } }
+  - await: { idle: true }
+
+  - echo: Cancel leaves the time as it was
+  - tap: { id: schedule-time }
+  - await: { visible: { id: 'android:id/timePicker' } }
+  - await: { idle: true }
+  - tap: { id: 'android:id/button2' }
+  - await: { hidden: { id: 'android:id/timePicker' } }
+
+  - echo: Pick 6:25 AM
+  - tap: { id: schedule-time }
+  - await: { visible: { id: 'android:id/timePicker' } }
+  - await: { idle: true }
+  - tap: { id: 'android:id/am_label' }
+  - tap: { text: { equals: '6' }, role: RadialPickerTouchHelper }
+  - await: { idle: true }
+  - tap: { id: 'android:id/minutes' }
+  - await: { idle: true }
+  - tap: { text: '25' }
+  - tap: { id: 'android:id/button1' }
+  - await: { visible: { text: 'Every day at 6:25' } }
+
+  - echo: Save; the detail shows it
+  - scroll-to: { target: { id: automation-save-bottom } }
+  - tap: { id: automation-save-bottom }
+  - await: { visible: { id: automation-sentence } }
+  - await: { visible: { text: 'Every day at 6:25' } }

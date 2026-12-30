@@ -1,15 +1,8 @@
 import { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Linking,
-  Pressable,
-  Text,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { ActivityIndicator, Linking, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Badge, Banner, Button, Screen, color, mono, s, useLayout } from './kit.js';
+import { Badge, Banner, Button, Screen, color, mono, s, useLargeText, useLayout } from './kit.js';
 import { buy, loadOffers, restore } from '../../client/purchases.js';
 import { sampleMode } from '../../client/env.js';
 import { copy } from '../../client/platform.js';
@@ -207,7 +200,7 @@ export function ProPoints({ viewOnly = false }) {
 /** The plan radio list. @param {{offers:Record<PlanId,Offer>|null,loading:boolean,plan:PlanId,onPick:(id:PlanId)=>void}} props */
 export function PlanList({ offers, loading, plan, onPick }) {
   // With large text the price goes under the name, so neither is squeezed.
-  const stacked = useWindowDimensions().fontScale > 1.3;
+  const stacked = useLargeText();
   if (!offers) return loading ? <ActivityIndicator /> : null;
   const week = weeklyPrice(offers.yearly.price, offers.yearly.amount);
   const saving = yearlySaving(offers.yearly, offers.weekly);

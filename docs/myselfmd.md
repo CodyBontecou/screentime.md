@@ -29,7 +29,7 @@ The API is the myself.md `cloud` branch's `docs/cloud/app-api.md`. Code:
   what Screen Time keeps) is on the first time.
 - A new automation gets its id before Save, because the connection belongs to it; Cancel
   disconnects a connection it made. Saving an automation off myself.md disconnects it.
-- **Detail**: "Every day at 06:00, sends yesterday from This iPhone to myself.md as records.", the
+- **Detail**: "Every day at 06:00, sends yesterday from this iPhone to myself.md as records.", the
   account with used storage and Storage (myself.md › Apps and storage). A failed run shows its fix
   next to Retry now: Sign in (the Connect sheet again), Manage storage, Open myself.md (a parent's
   approval) or Restore Pro. History shows the same buttons.

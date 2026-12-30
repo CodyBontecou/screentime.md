@@ -30,10 +30,17 @@ export function cadenceWord(s) {
   return cadenceLabel(s);
 }
 
-/** The automation's name, or "Daily to Obsidian" when it has none.
+/** "in the app", "on this iPhone": the app's own folder, mid-sentence. */
+const savedHere = copy.onThisPhone.replace(/^./, (c) => c.toLowerCase());
+
+/** The automation's name, or "Daily to Obsidian" / "Daily, saved in the app" when it has none.
  * @param {Pick<Automation,'name'|'schedule'|'destination'>} a */
 export function automationTitle(a) {
-  return a.name || `${cadenceWord(a.schedule)} to ${destinationShort(a.destination)}`;
+  if (a.name) return a.name;
+  const often = cadenceWord(a.schedule);
+  return a.destination.kind === 'documents'
+    ? `${often}, saved ${savedHere}`
+    : `${often} to ${destinationShort(a.destination)}`;
 }
 
 /** ".md, .json" or "JSON" for an endpoint. @param {Pick<Automation,'formats'|'destination'>} a */
@@ -51,7 +58,7 @@ export function automationLine(a) {
   return `${clock(a.schedule.minuteOfDay)} ${cadenceWord(a.schedule).toLowerCase()} · ${formatsLabel(a)} · ${destinationTitle(a.destination)}`;
 }
 
-/** "Every day at 06:00, writes yesterday from This iPhone to Obsidian vault as .md."
+/** "Every day at 06:00, writes yesterday from this iPhone to Obsidian vault as .md."
  * @param {Automation} a */
 export function automationSentence(a) {
   const s = a.schedule;
@@ -64,8 +71,12 @@ export function automationSentence(a) {
   const what = windowLabel(s).toLowerCase();
   // myself.md gets this phone's own days only, whatever the scope.
   const mine = a.scope !== 'all' || a.destination.kind === 'myselfmd';
-  const from = mine ? copy.thisPhone : 'all devices';
+  const from = mine ? copy.thisPhone.replace('This', 'this') : 'all devices';
   const verb =
     a.destination.kind === 'endpoint' || a.destination.kind === 'myselfmd' ? 'sends' : 'writes';
-  return `${when}, ${verb} ${what} from ${from} to ${destinationTitle(a.destination)} as ${formatsLabel(a)}.`;
+  const where =
+    a.destination.kind === 'documents'
+      ? `, saved ${savedHere}`
+      : ` to ${destinationTitle(a.destination)}`;
+  return `${when}, ${verb} ${what} from ${from}${where} as ${formatsLabel(a)}.`;
 }

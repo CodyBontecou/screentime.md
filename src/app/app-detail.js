@@ -226,7 +226,14 @@ export default function AppDetailScreen() {
           />
           <InsightStrip insights={insights} testID="app-insights" idPrefix="app-insight-" />
           <Card style={{ gap: 10 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                columnGap: 8,
+              }}
+            >
               <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
                 Time per day
               </Text>
@@ -299,7 +306,14 @@ export default function AppDetailScreen() {
                 })}
               </View>
             </View>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                columnGap: 8,
+              }}
+            >
               <Text style={[mono, { fontSize: 10, color: color.muted }]}>
                 {shortDay(h.days[0]?.date ?? '')}
               </Text>
@@ -327,7 +341,14 @@ export default function AppDetailScreen() {
             <Text style={s.small}>Tap a day to see it above and by hour below.</Text>
           </Card>
           <Card style={{ gap: 10 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                columnGap: 8,
+              }}
+            >
               <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
                 {`By hour · ${dayWord}`}
               </Text>
@@ -344,7 +365,14 @@ export default function AppDetailScreen() {
             )}
           </Card>
           <Card style={{ gap: 10 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                columnGap: 8,
+              }}
+            >
               <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
                 When you use it
               </Text>
