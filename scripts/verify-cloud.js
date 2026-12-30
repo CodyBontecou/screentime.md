@@ -113,7 +113,11 @@ sqlite.exec(
 );
 /** @param {string} sql @param {unknown[]} values @returns {any} */
 const statement = (sql, values = []) => ({
-  bind: (/** @type {unknown[]} */ ...v) => statement(sql, v),
+  bind: (/** @type {unknown[]} */ ...v) => {
+    // D1 allows at most 100 bound values per statement.
+    if (v.length > 100) throw new Error('too many SQL variables');
+    return statement(sql, v);
+  },
   first: async () => sqlite.prepare(sql).get(.../** @type {any[]} */ (values)) ?? null,
   all: async () => ({ results: sqlite.prepare(sql).all(.../** @type {any[]} */ (values)) }),
   run: async () => sqlite.prepare(sql).run(.../** @type {any[]} */ (values)),
@@ -311,21 +315,20 @@ await assert.rejects(client.files.list(0), /no longer in the sync group/);
   const stolen = await recoveryKey(c, oldKey);
   const groupsBefore = sqlite.prepare('select count(*) as n from groups').get()?.n;
 
-  // The Mac changes the key. The first try fails halfway on the server: the new group exists,
-  // but deleting the old blobs breaks off (a 500). That is no refusal, so the Mac keeps the new
-  // key and sends it again on its next pass, which finishes the change.
+  // The Mac changes the key. Deleting the old blobs breaks off, but the old key is refused
+  // already; the new group exists and the purge deletes what is left.
   const newKey = newSyncKey(c);
   const newKeys = await cloudKeys(c, newKey);
   const r2Delete = env.BLOBS.delete;
   env.BLOBS.delete = async () => {
     throw new Error('R2 is down');
   };
-  const halfway = await oldClient.rotate(newKeys).catch((e) => e);
-  env.BLOBS.delete = r2Delete;
-  assert.equal(halfway.status, 500, 'The server error reaches the client');
-  assert.equal(refused(halfway), false, 'A server error keeps the pending key');
-  assert.ok(sqlite.prepare('select 1 from groups where id = ?').get(newKeys.group));
   await oldClient.rotate(newKeys);
+  env.BLOBS.delete = r2Delete;
+  assert.ok(sqlite.prepare('select 1 from groups where id = ?').get(newKeys.group));
+  assert.ok(sqlite.prepare('select 1 from groups where id = ?').get(oldKeys.group), 'Cut off');
+  await assert.rejects(oldClient.files.list(0), /key was changed/, 'Old key refused at once');
+  await worker.scheduled({ scheduledTime: Date.now() }, /** @type {any} */ (env));
   assert.equal(
     sqlite.prepare('select count(*) as n from groups').get()?.n,
     groupsBefore,
@@ -1045,6 +1048,29 @@ assert.equal(
   await bigAgain.destroy();
   assert.ok(!exists(again.group));
   assert.equal([...blobs.keys()].filter((k) => k.startsWith(`${again.group}/`)).length, 0);
+}
+
+// Rotating a group over one request's deletion budget: the old key is refused at once, and the
+// purge finishes the old group's data.
+{
+  const oldK = await cloudKeys(c, newSyncKey(c));
+  const newK = await cloudKeys(c, newSyncKey(c));
+  const old = cloudClient(fetch, base, oldK);
+  await old.join(dev);
+  const insert = sqlite.prepare(
+    "insert into files (group_id, hid, meta, size, seq, deleted, updated_at) values (?, ?, 'm', 1, 1, 0, 0)",
+  );
+  for (let i = 0; i < 10 * 500 + 150; i++) {
+    insert.run(oldK.group, `h${i}`);
+    blobs.set(`${oldK.group}/h${i}`, new ArrayBuffer(1));
+  }
+  await old.rotate(newK);
+  assert.ok(exists(oldK.group), 'Deletion was cut off');
+  await assert.rejects(old.files.list(0), /key was changed/, 'The old key gets 410 at once');
+  await worker.scheduled({ scheduledTime: now }, /** @type {any} */ (env));
+  await worker.scheduled({ scheduledTime: now }, /** @type {any} */ (env));
+  assert.ok(!exists(oldK.group), 'The purge finishes the old group');
+  await cloudClient(fetch, base, newK).destroy();
 }
 
 delete env.ALLOW_DEV_PROOF;
