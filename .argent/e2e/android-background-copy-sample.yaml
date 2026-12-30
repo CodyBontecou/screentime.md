@@ -60,7 +60,6 @@ steps:
   - tap: { id: tab-export }
   - await: { visible: { id: nudges-row } }
   - await: { idle: true }
-  - await: { visible: { text: Show this phone in the desktop app } }
   - tap: { id: nudges-row }
   - await: { visible: { id: nudges-weekly } }
   - await: { idle: true }

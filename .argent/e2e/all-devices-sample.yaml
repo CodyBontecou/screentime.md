@@ -33,7 +33,6 @@ steps:
   - echo: Switch to the sample Mac alone
   - scroll-to: { target: { id: view-sample-macbook-0001 }, direction: up }
   - tap: { id: view-sample-macbook-0001 }
-  - await: { visible: { text: Sample Editor } }
   # Raw wait kept: the checked state is in the accessibility value, which the runner's tree omits.
   - tool: await-ui-element
     args:
@@ -41,6 +40,8 @@ steps:
       selector:
         identifier: view-sample-macbook-0001
       expectedText: radio button, checked
+  - scroll-to: { target: { text: Sample Editor } }
+  - scroll-to: { target: { id: view-phone }, direction: up }
 
   - echo: Switch to the sample iPhone. Expect the unnamed app with Name this app
   - tap: { id: view-phone }
@@ -94,7 +95,7 @@ steps:
   - await: { visible: { id: sync-row } }
   - await: { idle: true }
   - tap: { id: sync-row }
-  - await: { visible: { text: Sync with your computer } }
+  - await: { visible: { text: Sync with your Mac } }
   - await: { idle: true }
   # The folder card and its device list sit below the screentime.md Cloud section, off screen.
   - scroll-to: { target: { id: sync-seen-sample-macbook-0001 } }
@@ -105,20 +106,28 @@ steps:
   - await: { idle: true }
   - scroll-to: { target: { id: sync-done } }
   - tap: { id: sync-done }
-  - await: { visible: { id: segment-all } }
+  - await: { visible: { id: export-settings-row } }
   - await: { idle: true }
 
-  - echo: Export All devices. Expect the combined note preview and 3 combined files
+  - echo: Export All devices. Expect 3 combined files
+  - tap: { id: export-settings-row }
+  - await: { visible: { id: screen-export-settings } }
+  - await: { idle: true }
+  - scroll-to: { target: { id: segment-all } }
   - tap: { id: segment-all }
-  - scroll-to: { target: { id: export-footer } }
-  - await: { visible: { text: combined_device_minutes } }
+  - tap: { id: export-settings-done }
+  - await: { visible: { id: export-run } }
+  - await: { idle: true }
   - tap: { id: export-run }
   - await:
       visible: { text: 3 files for all devices written to On this iPhone }
       timeout: 20000
 
   - echo: Back to This iPhone exports
-  - scroll-to: { target: { id: segment-phone }, direction: up }
+  - tap: { id: export-settings-row }
+  - await: { visible: { id: screen-export-settings } }
+  - await: { idle: true }
+  - scroll-to: { target: { id: segment-phone } }
   - await: { idle: true }
   - tap: { id: segment-phone }
   - tool: await-ui-element
@@ -127,3 +136,5 @@ steps:
       selector:
         identifier: segment-phone
       expectedText: radio button, checked
+  - tap: { id: export-settings-done }
+  - await: { visible: { id: export-run } }

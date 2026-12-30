@@ -1,0 +1,78 @@
+# Export's destination and Settings screens (sample data): choosing your own endpoint hides the
+# formats row and checks the address; the choice returns to On this iPhone; Settings can't untick
+# everything notes include; Share anonymous counts switches; Privacy policy opens from Settings.
+#
+# Prerequisites: iOS simulator; Debug build of tech.isolated.screentime on Metro started with
+#   EXPO_PUBLIC_SAMPLE_DATA=1; onboarding done with Pro (run onboarding-first-note first), with
+#   notes going to On this iPhone.
+# Side effects (sample database only): the endpoint address is left as "http://example.com" while
+#   the destination ends on On this iPhone; Share anonymous counts and what notes include end as
+#   they started. Nothing is exported or sent.
+# Coordinate exceptions: none.
+version: 3
+requires:
+  platform: ios
+steps:
+  - echo: Export. Choose your own endpoint; expect its address field
+  - launch: tech.isolated.screentime
+  - await: { visible: { id: today-total }, timeout: 60000 }
+  - await: { idle: true }
+  - tap: { id: tab-export }
+  - await: { visible: { id: destination-row } }
+  - await: { idle: true }
+  - tap: { id: destination-row }
+  - await: { visible: { id: dest-endpoint } }
+  - await: { idle: true }
+  - tap: { id: dest-endpoint }
+  - await: { visible: { id: endpoint-url } }
+
+  - echo: A plain http address on the internet is refused with the rule
+  - type: { into: { id: endpoint-url }, text: 'http://example.com', clear: true }
+  - await: { visible: { text: https } }
+
+  - echo: Back on Export, the row names the endpoint and the formats row is gone
+  - tap: { id: destination-done }
+  - await: { visible: { id: export-run } }
+  - await: { idle: true }
+  - await: { text: { in: { id: destination-row }, contains: Your own endpoint } }
+  - await: { hidden: { id: formats-row } }
+
+  - echo: Back to On this device. Expect Markdown again
+  - tap: { id: destination-row }
+  - await: { visible: { id: dest-documents } }
+  - await: { idle: true }
+  - tap: { id: dest-documents }
+  - await: { hidden: { id: endpoint-url } }
+  - tap: { id: destination-done }
+  - await: { visible: { id: formats-row } }
+  - await: { idle: true }
+  - await: { text: { in: { id: destination-row }, contains: On this } }
+
+  - echo: Settings. Untick everything notes include; the last one stays on
+  - tap: { id: export-settings-row }
+  - await: { visible: { id: include-apps } }
+  - await: { idle: true }
+  - when: { text: { in: { id: include-categories }, contains: 'checkbox, checked' } }
+    steps:
+      - tap: { id: include-categories }
+  - tap: { id: include-apps }
+  - tap: { id: include-websites }
+  - await: { text: { in: { id: include-websites }, contains: 'checkbox, unchecked' } }
+  - tap: { id: include-pickups }
+  - await: { text: { in: { id: include-pickups }, contains: 'checkbox, checked' } }
+  - tap: { id: include-apps }
+  - tap: { id: include-websites }
+  - await: { text: { in: { id: include-websites }, contains: 'checkbox, checked' } }
+
+  - echo: Privacy policy opens from Settings and returns to it
+  - scroll-to: { target: { id: export-privacy } }
+  - await: { idle: true }
+  - tap: { id: export-privacy }
+  - await: { visible: { id: screen-privacy } }
+  - scroll-to: { target: { text: Done } }
+  - await: { idle: true }
+  - tap: { text: Done }
+  - await: { visible: { id: export-settings-done } }
+  - await: { idle: true }
+  - tap: { id: export-settings-done }
+  - await: { visible: { id: export-run } }

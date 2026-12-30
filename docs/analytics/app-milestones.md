@@ -76,13 +76,13 @@ The rule is the website's (isolated-analytics README, "Consent"):
   caches the answer. A failed lookup is not cached, counts as **opt-in**, and is asked again on the
   next launch.
 - **Opt-out regions:** on by default. Onboarding's first screen shows one line: "Anonymous setup counts
-  help improve screentime.md. Turn off in Export."
+  help improve screentime.md. Turn off in Export › Settings."
 - **Opt-in regions** (EEA, UK, Switzerland, unknown): nothing is recorded or sent until the user taps
   **Allow** in the compact row on onboarding's first screen ("Share anonymous setup counts to help
   improve screentime.md?" with **No thanks** / **Allow**) or turns the switch on. Milestones reached
   while the region lookup is in flight wait in memory and are dropped unless the region is opt-out.
-- **Export › Privacy › Share anonymous setup counts** (also on the Privacy screen, which the lapsed
-  paywall links to): one switch on both platforms, subtitle "Counts which setup steps are reached. No
+- **Export › Settings › Share anonymous counts** (also on the Privacy screen, which the lapsed
+  paywall links to): one switch on both platforms. The Privacy screen adds the subtitle "Counts which setup steps are reached. No
   personal data or identifiers." While off the subtitle reads "Off. Nothing is recorded or sent." Turning it off deletes the unsent queue at once.
 
 Accessibility ids: `milestones-notice`, `milestones-prompt`, `milestones-allow`, `milestones-decline`,

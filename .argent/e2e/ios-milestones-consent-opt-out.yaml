@@ -1,5 +1,5 @@
 # Anonymous setup counts, opt-out region (docs/analytics/app-milestones.md): the Welcome step shows
-# the one-line notice ("... Turn off in Export.") and no Allow / No thanks prompt; onboarding runs
+# the one-line notice ("... Turn off in Export › Settings.") and no Allow / No thanks prompt; onboarding runs
 # to the step 4 paywall (sample data, no Screen Time access: view only); its Privacy link shows
 # "Share anonymous setup counts" on by default, and turning it off shows "Off. Nothing is recorded
 # or sent." (choice declined, unsent queue deleted).
@@ -27,7 +27,8 @@ steps:
       timeout: 120000
   - await: { idle: true }
   - await:
-      visible: { text: Anonymous setup counts help improve screentime.md. Turn off in Export. }
+      visible:
+        { text: Anonymous setup counts help improve screentime.md. Turn off in Export › Settings. }
       timeout: 8000
 
   - echo: Get started. Expect Screen Time access step

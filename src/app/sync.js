@@ -331,7 +331,7 @@ export default function SyncScreen() {
 
   return (
     <Screen testID="screen-sync" edges={['top', 'bottom']}>
-      <Title kicker="Export">Sync with your computer</Title>
+      <Title kicker="Export">Sync with your Mac</Title>
       <Card style={{ gap: 10 }}>
         <Text style={s.body}>{copy.syncFolderIntro}</Text>
         <Text style={s.body}>

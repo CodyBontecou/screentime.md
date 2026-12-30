@@ -793,7 +793,7 @@ function cloudControls(s) {
       ${c.pro ? '' : '<div class="note small">Cloud sync is part of Pro.</div>'}
       <div class="inline"><button class="btn primary" data-act="cloud-start" data-testid="cloud-start" ${c.pro ? '' : 'disabled'}>Start cloud sync</button></div>
       <form data-form="cloud-join" class="inline"><input type="text" name="code" placeholder="Code from another device, or recovery key" aria-label="Pairing code or recovery key" maxlength="100" autocomplete="off" spellcheck="false" data-testid="cloud-code" class="grow" /><button class="btn" type="submit" data-testid="cloud-join">Join</button></form>
-      <p class="small muted">On your iPhone: Export › Sync with your computer › Add a device, then type the code here.${s.sync.folder ? ' Cloud sync replaces the sync folder on this Mac.' : ''}</p>`;
+      <p class="small muted">On your iPhone: Export › Sync › Add a device, then type the code here.${s.sync.folder ? ' Cloud sync replaces the sync folder on this Mac.' : ''}</p>`;
   const link =
     ui.cloudLink && ui.cloudLink.expiresAt > Date.now()
       ? `<div class="row flat"><span class="label"><span>Type this code on the other device</span><span class="small muted">Works once, for 15 minutes.</span></span><span class="pair-code mono" data-testid="cloud-link-code">${esc(ui.cloudLink.code)}</span></div>`
@@ -829,7 +829,7 @@ function folderControls(s) {
     ${
       phones || ui.viewOnly.length
         ? ''
-        : `<div class="note small" data-testid="waiting-phone"><strong>Waiting for your iPhone…</strong> Open screentime.md on your iPhone › Export › Sync with your computer and choose the same folder${s.sync.icloud ? ` (iCloud Drive › ${esc(baseName(folder.path))})` : ''}.</div>`
+        : `<div class="note small" data-testid="waiting-phone"><strong>Waiting for your iPhone…</strong> Open screentime.md on your iPhone › Export › Sync and choose the same folder${s.sync.icloud ? ` (iCloud Drive › ${esc(baseName(folder.path))})` : ''}.</div>`
     }`;
 }
 

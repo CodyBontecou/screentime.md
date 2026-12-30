@@ -1,4 +1,4 @@
-# App detail page on the phone: tapping an app in Today's Distribution legend opens that app's
+# App detail page on the phone: tapping an app in Today's Top apps opens that app's
 # page (name, the picked day, period tiles, per-day bars, hours, weekday grid, devices), the
 # 7 / 30 day picker changes the period, and Back returns to Today. Asserts structure and fixed
 # labels only, never usage values.
@@ -14,12 +14,12 @@ requires:
   platform: ios
 steps:
   - launch: tech.isolated.screentime
-  - await: { visible: { id: tile-top-app }, timeout: 60000 }
+  - await: { visible: { id: tile-average }, timeout: 60000 }
   - await: { idle: true }
 
-  - echo: Today shows the Distribution donut. Tap Safari in its legend; expect Safari's page
-  - scroll-to: { target: { id: today-distribution-app-com.apple.Safari } }
-  - tap: { id: today-distribution-app-com.apple.Safari }
+  - echo: Tap Safari in Today's Top apps; expect Safari's page
+  - scroll-to: { target: { id: app-row-com.apple.Safari } }
+  - tap: { id: app-row-com.apple.Safari }
   - await: { visible: { id: app-day }, timeout: 20000 }
   - await: { idle: true }
   - assert: { text: { in: { id: app-name }, equals: Safari } }
@@ -38,6 +38,6 @@ steps:
   - scroll-to: { target: { id: app-back }, direction: up }
   - await: { idle: true }
   - tap: { id: app-back }
-  - await: { visible: { id: today-distribution-ring } }
+  - await: { visible: { id: tile-average } }
   - await: { idle: true }
   - await: { hidden: { id: app-back } }

@@ -31,9 +31,17 @@ steps:
   - when: { visible: { id: places-close } }
     steps:
       - tap: { id: places-close }
+  - when: { visible: { id: export-settings-done } }
+    steps:
+      - tap: { id: export-settings-done }
   - tap: { id: tab-export }
-  - await: { visible: { id: places-row } }
-  - when: { visible: { text: On · a Place column } }
+  - await: { visible: { id: export-settings-row } }
+  - await: { idle: true }
+  - tap: { id: export-settings-row }
+  - await: { visible: { id: screen-export-settings } }
+  - await: { idle: true }
+  - scroll-to: { target: { id: places-row } }
+  - when: { visible: { text: 'Places from Whereday, On' } }
     steps:
       - tap: { id: places-row }
       - await: { visible: { id: places-strip-toggle }, timeout: 15000 }
@@ -44,7 +52,7 @@ steps:
       - tap: { id: places-close }
   - await: { idle: true }
 
-  - echo: Export › Places from Whereday › Choose (sample folder connects), then Change
+  - echo: Export › Settings › Places from Whereday › Choose (sample folder connects), then Change
   - tap: { id: places-row }
   - await:
       visible: { id: places-choose }
@@ -87,6 +95,9 @@ steps:
   - scroll-to: { target: { id: places-done } }
   - await: { idle: true }
   - tap: { id: places-done }
+  - await: { visible: { id: export-settings-done } }
+  - await: { idle: true }
+  - tap: { id: export-settings-done }
   - await:
       visible: { id: tab-today }
       timeout: 10000
@@ -111,7 +122,12 @@ steps:
 
   - echo: Disconnect; expect the setup screen, then close it
   - tap: { id: tab-export }
-  - await: { visible: { id: places-row } }
+  - await: { visible: { id: export-settings-row } }
+  - await: { idle: true }
+  - tap: { id: export-settings-row }
+  - await: { visible: { id: screen-export-settings } }
+  - await: { idle: true }
+  - scroll-to: { target: { id: places-row } }
   - await: { idle: true }
   - tap: { id: places-row }
   - await:
@@ -128,3 +144,5 @@ steps:
   - await: { hidden: { id: places-disconnect } }
   - tap: { id: places-close }
   - await: { visible: { id: places-row } }
+  - tap: { id: export-settings-done }
+  - await: { visible: { id: export-run } }

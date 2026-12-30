@@ -106,8 +106,9 @@ export function destinationProblem(dest, formats) {
  * controls, shared by Export once and the automation editor. `locked` marks choices that need
  * Pro and sends `onPaywall` instead of changing them.
  * `profile` is what a myself.md connection belongs to (the automation, or `once`); `offerHistory`
- * shows "Also send history" (automations only).
- * @param {{value:Options,onChange:(patch:Partial<Options>)=>void,locked:boolean,onPaywall:()=>void,onError:(message:string)=>void,scopeHint?:string,profile:{id:string,name:string,schedule:string},offerHistory?:boolean}} props */
+ * shows "Also send history" (automations only). `show`: Export once has its destination and the rest
+ * on two screens.
+ * @param {{value:Options,onChange:(patch:Partial<Options>)=>void,locked:boolean,onPaywall:()=>void,onError:(message:string)=>void,scopeHint?:string,profile:{id:string,name:string,schedule:string},offerHistory?:boolean,show?:'all'|'destination'|'content'}} props */
 export function ExportOptions({
   value,
   onChange,
@@ -117,6 +118,7 @@ export function ExportOptions({
   scopeHint,
   profile,
   offerHistory = false,
+  show = 'all',
 }) {
   const { canAll: anyScope, viewOnly } = useScopeChoice();
   const dest = value.destination;
@@ -154,7 +156,7 @@ export function ExportOptions({
     }
   };
 
-  return (
+  const scopePart = (
     <>
       {canAll && (
         <>
@@ -182,7 +184,10 @@ export function ExportOptions({
           )}
         </>
       )}
-
+    </>
+  );
+  const formatsPart = (
+    <>
       {dest.kind !== 'endpoint' && !myself && (
         <Card padded={false}>
           <View style={{ paddingHorizontal: 14, paddingTop: 12 }}>
@@ -214,7 +219,10 @@ export function ExportOptions({
           />
         </Card>
       )}
-
+    </>
+  );
+  const destinationPart = (
+    <>
       <Card padded={false}>
         <View style={{ paddingHorizontal: 14, paddingTop: 12 }}>
           <Label>Destination</Label>
@@ -284,9 +292,15 @@ export function ExportOptions({
           </View>
         )}
       </Card>
-
+    </>
+  );
+  const includePart = (
+    <>
       <IncludeCard include={value.include} onChange={(include) => onChange({ include })} />
-
+    </>
+  );
+  const devicesPart = (
+    <>
       {!myself && (
         <Card padded={false}>
           <View style={{ paddingHorizontal: 14, paddingTop: 12, gap: 8, paddingBottom: 12 }}>
@@ -318,6 +332,25 @@ export function ExportOptions({
           </View>
         </Card>
       )}
+    </>
+  );
+  if (show === 'destination') return destinationPart;
+  if (show === 'content')
+    return (
+      <>
+        {includePart}
+        {formatsPart}
+        {scopePart}
+        {devicesPart}
+      </>
+    );
+  return (
+    <>
+      {scopePart}
+      {formatsPart}
+      {destinationPart}
+      {includePart}
+      {devicesPart}
     </>
   );
 }

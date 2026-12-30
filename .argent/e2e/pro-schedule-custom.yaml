@@ -98,4 +98,4 @@ steps:
   - await: { idle: true }
   - tap: { id: automation-back }
   - await: { visible: { id: automation-0 } }
-  - await: { visible: { text: every 3 weeks · .md } }
+  - await: { text: { in: { id: automation-0 }, contains: Every 3 weeks to On this iPhone } }
