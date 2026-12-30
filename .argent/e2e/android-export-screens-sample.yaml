@@ -1,0 +1,104 @@
+# Android: Export's short list, its "Where notes go" and Settings screens, and an export by hand
+# (sample data). The pinned Export button is on screen without scrolling; Android's destination
+# names and https-only rule; the system Back button closes both screens; what notes include can't
+# be emptied; a format picked in Settings shows on the row and in the export.
+#
+# Prerequisites: Android phone or emulator; a sample build (EXPO_PUBLIC_SAMPLE_DATA=1, plus
+#   EXPO_PUBLIC_ALLOW_SAMPLE=1 for a standalone Release build); onboarding done with Pro (run
+#   deps-bump-android-sample-tabs first), notes going to In the app, Markdown only.
+# Side effects (sample database only): one export of yesterday in Markdown and JSON to In the app;
+#   the endpoint address is left as "http://example.com". Destination, formats and what notes
+#   include end as they started. Nothing is sent.
+# Coordinate exceptions: none.
+version: 3
+requires:
+  platform: android
+steps:
+  - echo: Export. The list and the pinned Export button are on screen without scrolling
+  - launch: tech.isolated.screentime
+  - await: { visible: { id: today-total }, timeout: 60000 }
+  - await: { idle: true }
+  - tap: { id: tab-export }
+  - await: { visible: { id: export-run } }
+  - await: { idle: true }
+  - assert: { visible: { id: destination-row } }
+  - assert: { visible: { id: formats-row } }
+  - assert: { visible: { id: automation-0 } }
+  - assert: { visible: { id: automation-new } }
+  - assert: { visible: { id: sync-row } }
+  - assert: { visible: { id: nudges-row } }
+  - assert: { visible: { id: export-settings-row } }
+
+  - echo: Where notes go. Android's names; a plain http address is refused with the https rule
+  - tap: { id: destination-row }
+  - await: { visible: { id: dest-endpoint } }
+  - await: { idle: true }
+  - await: { text: { in: { id: dest-files }, contains: Any folder on this phone } }
+  - tap: { id: dest-endpoint }
+  - await: { visible: { id: endpoint-url } }
+  - type: { into: { id: endpoint-url }, text: 'http://example.com', clear: true }
+  - await: { visible: { text: Android allows only https } }
+
+  - echo: Done. The row names the endpoint and the formats row is gone
+  - tap: { id: destination-done }
+  - await: { visible: { id: export-run } }
+  - await: { idle: true }
+  - await: { text: { in: { id: destination-row }, contains: Your own endpoint } }
+  - await: { hidden: { id: formats-row } }
+
+  - echo: Back to In the app, leaving with the system Back button
+  - tap: { id: destination-row }
+  - await: { visible: { id: dest-documents } }
+  - await: { idle: true }
+  - tap: { id: dest-documents }
+  - await: { hidden: { id: endpoint-url } }
+  - tool: button
+    args: { button: back }
+  - await: { visible: { id: formats-row } }
+  - await: { idle: true }
+  - await: { text: { in: { id: destination-row }, contains: In the app } }
+
+  - echo: Settings. Untick everything notes include; the last one stays on
+  # Sample builds list Websites on Android too; a normal build doesn't (it has no website data)
+  - tap: { id: export-settings-row }
+  - await: { visible: { id: include-apps } }
+  - await: { idle: true }
+  - tap: { id: include-apps }
+  - await: { visible: { id: include-apps, checked: false } }
+  - tap: { id: include-websites }
+  - await: { visible: { id: include-websites, checked: false } }
+  - tap: { id: include-pickups }
+  - await: { visible: { id: include-pickups, checked: true } }
+  - tap: { id: include-apps }
+  - await: { visible: { id: include-apps, checked: true } }
+  - tap: { id: include-websites }
+  - await: { visible: { id: include-websites, checked: true } }
+
+  - echo: Add JSON; the row lists both formats
+  - scroll-to: { target: { id: format-json } }
+  - tap: { id: format-json }
+  - await: { visible: { id: format-json, checked: true } }
+  - tool: button
+    args: { button: back }
+  - await: { visible: { id: export-run } }
+  - await: { idle: true }
+  - await: { text: { in: { id: formats-row }, contains: 'Markdown, JSON' } }
+
+  - echo: Export yesterday. Expect 2 files, and the export in History
+  - tap: { id: export-run }
+  - await: { visible: { text: 2 files written to In the app }, timeout: 20000 }
+  - tap: { id: tab-history }
+  - await: { visible: { text: 'Manual · Markdown, JSON' } }
+
+  - echo: Markdown only again
+  - tap: { id: tab-export }
+  - await: { visible: { id: formats-row } }
+  - await: { idle: true }
+  - tap: { id: formats-row }
+  - await: { visible: { id: screen-export-settings } }
+  - await: { idle: true }
+  - scroll-to: { target: { id: format-json } }
+  - tap: { id: format-json }
+  - await: { visible: { id: format-json, checked: false } }
+  - tap: { id: export-settings-done }
+  - await: { visible: { id: export-run } }
