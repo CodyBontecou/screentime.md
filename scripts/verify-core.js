@@ -62,7 +62,7 @@ import {
   parseDeviceChoices,
   visibleDays,
 } from '../core/device-list.js';
-import { parseDeviceSettings, serializeDeviceSettings } from '../core/sync.js';
+import { filterRecords, parseDeviceSettings, serializeDeviceSettings } from '../core/sync.js';
 import {
   defaultPlaceSettings,
   exportAgeDays,
@@ -1898,4 +1898,31 @@ console.log('core: names, categories, insights ok');
     lateUse(file.vectors[0].evening, { ...file.vectors[0].next, date: '2026-03-12' }),
   );
   console.log('core: late phone use ok');
+}
+
+{
+  const app = record('applications', 't', {
+    identifier: 'a.b',
+    category: 'Social',
+    pickups: 3,
+    notifications: 2,
+    durationMs: 60000,
+  });
+  const web = record('websites', 't', { identifier: 'example.com', category: 'News' });
+  const run = record('running', 't', { identifier: 'a.b' });
+  const all = { apps: true, websites: true, pickups: true, categories: true };
+  assert.equal(filterRecords([app, web, run], all).length, 3);
+  const noWeb = filterRecords([app, web, run], { ...all, websites: false });
+  assert.ok(noWeb.every((r) => r.type !== 'websites'));
+  assert.ok(noWeb.every((r) => /** @type {any} */ (r.native).identifier !== 'example.com'));
+  assert.equal(noWeb.length, 2);
+  const noApps = filterRecords([app, web, run], { ...all, apps: false });
+  assert.deepEqual(
+    noApps.map((r) => r.type),
+    ['websites'],
+  );
+  const bare = filterRecords([app], { ...all, pickups: false, categories: false })[0];
+  assert.deepEqual(bare?.native, { identifier: 'a.b', durationMs: 60000 });
+  assert.equal(/** @type {any} */ (app.native).pickups, 3);
+  console.log('core: sync include filter ok');
 }
