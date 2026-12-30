@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import {
   Banner,
@@ -16,14 +16,7 @@ import {
   s,
   useLayout,
 } from '../../ui/kit.js';
-import {
-  AreaTrend,
-  Breakdown,
-  ChangeBadge,
-  InsightStrip,
-  ShareDonut,
-  StatTiles,
-} from '../../ui/overview.js';
+import { AreaTrend, Breakdown, ChangeBadge, StatTiles } from '../../ui/overview.js';
 import {
   useAliases,
   useCombined,
@@ -35,21 +28,23 @@ import {
   useSyncState,
 } from '../../ui/hooks.js';
 import { DemoOffer } from '../../ui/demo.js';
+import { requestUsageAccess } from '../../../client/access.js';
+import { startDemo } from '../../../client/demo.js';
+import { copy } from '../../../client/platform.js';
+import { cannotShare } from '../../../client/usage.js';
 import {
   HourPlaces,
   PlaceCard,
   PlaceLegend,
   PlaceLink,
   PlaceStrip,
-  PlacesPromo,
   placeColors,
   shortDay,
 } from '../../ui/places.js';
-import { openWhereday, updatePlaceSettings } from '../../../client/places.js';
+import { openWhereday } from '../../../client/places.js';
 import { WAITING, exportAgeDays, placeTotals, sumPlaceTotals } from '../../../core/places.js';
 import {
   AppList,
-  CategoryCard,
   DeviceSwitcher,
   DeviceTotals,
   SyncWarnings,
@@ -63,14 +58,14 @@ import { dateTitle } from '../../../core/format.js';
 import { formatMinutes, hourLabel } from '../../../core/summary.js';
 import { combinedView, deviceView, seriesView } from '../../../core/multi-device.js';
 import { goalStatus } from '../../../core/insights.js';
-import { changePct, overviewInsights, peakHour, shareSlices } from '../../../core/overview.js';
+import { changePct } from '../../../core/overview.js';
 import { sampleMode, storeShots } from '../../../client/env.js';
 
 export default function TodayScreen() {
   const date = today();
   // A week, like Trends (same cached read): today is the last day, the rest give the
   // comparison with yesterday and the 7-day average.
-  const { status, data, error, reload } = useDays(date, 7);
+  const { status, data, error, access, reload } = useDays(date, 7);
   const sync = useSyncState();
   const p = usePrefs();
   const names = useAliases();
@@ -111,19 +106,6 @@ export default function TodayScreen() {
   };
   const earlier = [1, 2, 3, 4, 5, 6].map((b) => viewAt(b).minutes ?? 0).filter((m) => m > 0);
   const weekAverage = earlier.length ? earlier.reduce((a, m) => a + m, 0) / earlier.length : null;
-  const peak = peakHour(view.hours);
-  // Under half a minute shows as "0m": not a top app yet.
-  const topApp = view.apps.find((a) => a.minutes >= 0.5);
-  const slices = shareSlices(view.apps);
-  const insights = overviewInsights({
-    scope: 'day',
-    today: true,
-    minutes: view.minutes,
-    apps: view.apps,
-    categories: view.categories,
-    peakHour: peak?.hour ?? null,
-    peakHourMinutes: peak?.minutes ?? 0,
-  });
   const label =
     mode === 'phone' ? main?.device : (options.find((o) => o.key === mode)?.label ?? '');
   const hour = picked === null ? null : view.hours.find((h) => h.hour === picked);
@@ -156,6 +138,32 @@ export default function TodayScreen() {
   const age = exportAgeDays(loaded?.newestExport ?? null, Date.now());
   const waitingForToday = waitingFrom !== null;
   const { columns } = useLayout();
+  // This phone's own usage can't be read: turned off (it can be turned on here), or never given to
+  // apps by iOS (then the Mac's is what Today can show). With nothing else to show, it is the screen.
+  const viewOnly = cannotShare(access);
+  const noAccess = !!access && status === 'error';
+  const blank = noAccess && !data && !options.length;
+  const [asking, setAsking] = useState('');
+  const turnOn = async () => {
+    // Android needs its Usage Access disclosure first; it is on the setup screen.
+    if (Platform.OS === 'android') {
+      router.push('/onboarding?step=access');
+      return;
+    }
+    setAsking('busy');
+    const result = await requestUsageAccess();
+    setAsking(result.status === 'authorized' || cannotShare(result.status) ? '' : result.message);
+    await reload();
+  };
+  const turnOnButton = (/** @type {'primary'|'outline'} */ kind) => (
+    <Button
+      kind={kind}
+      label="Turn on"
+      disabled={asking === 'busy'}
+      onPress={() => void turnOn()}
+      testID="today-turn-on"
+    />
+  );
   // The cards, laid out below: one column on a phone, a grid on a wide iPad.
   const totalCard = (
     <>
@@ -197,32 +205,11 @@ export default function TodayScreen() {
       </Card>
     </>
   );
-  const insightStrip = (
-    <>
-      <InsightStrip insights={insights} testID="today-insights" />
-    </>
-  );
   const tiles = (
     <>
       {view.minutes !== null && (
         <StatTiles
           tiles={[
-            {
-              label: 'Peak hour',
-              value: peak ? hourLabel(peak.hour) : '—',
-              detail: peak ? formatMinutes(peak.minutes) : 'No hourly records',
-              icon: 'flame',
-              tint: color.warn,
-              testID: 'tile-peak',
-            },
-            {
-              label: 'Top app',
-              value: topApp ? formatMinutes(topApp.minutes) : '—',
-              detail: topApp?.name ?? 'None yet',
-              icon: 'star',
-              tint: color.accent,
-              testID: 'tile-top-app',
-            },
             {
               label: '7-day average',
               value: formatMinutes(weekAverage),
@@ -256,7 +243,14 @@ export default function TodayScreen() {
   const hourlyCard = (
     <>
       <Card style={{ gap: 10 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            columnGap: 8,
+          }}
+        >
           <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>Hourly trend</Text>
           <Text style={[s.small, { flexShrink: 1 }]} testID="hour-detail" numberOfLines={1}>
             {hour
@@ -294,22 +288,15 @@ export default function TodayScreen() {
         {showPlaces && pickedPlace && (
           <HourPlaces place={pickedPlace} minMinutes={ps.rules.minMinutes} />
         )}
-        <View style={{ flexDirection: 'row', gap: 14 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 4 }}>
           <Legend tone={color.accent} label="Observed" />
           <Legend tone={color.unknown} label="No records (unknown)" />
         </View>
-        {!connected && (
-          <PlaceLink
-            label="Add places to this chart"
-            icon
-            onPress={() => router.push('/places')}
-            testID="today-add-places"
-          />
-        )}
         {!!view.unallocated && (
           <Text style={s.small}>
-            {view.unallocated} records span more than one hour; they count in the total but not per
-            hour.
+            {view.unallocated === 1
+              ? '1 record spans more than one hour; it counts in the total but not per hour.'
+              : `${view.unallocated} records span more than one hour; they count in the total but not per hour.`}
           </Text>
         )}
       </Card>
@@ -372,21 +359,6 @@ export default function TodayScreen() {
           }
         />
       )}
-      {!connected && !ps.promoDismissed && (
-        <PlacesPromo onDismiss={() => updatePlaceSettings({ promoDismissed: true })} />
-      )}
-    </>
-  );
-  const distribution = (
-    <>
-      {slices.length > 0 && (
-        <Card style={{ gap: 12 }}>
-          <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
-            {mode === 'all' ? 'Distribution, all devices' : 'Distribution'}
-          </Text>
-          <ShareDonut slices={slices} testID="today-distribution" apps />
-        </Card>
-      )}
     </>
   );
   const appsBlock = (
@@ -431,22 +403,37 @@ export default function TodayScreen() {
       )}
     </>
   );
-  const categoriesCard = (
-    <>
-      <CategoryCard
-        title={mode === 'all' ? 'Categories, all devices' : 'Categories'}
-        categories={view.categories}
-        testID="today-categories"
-      />
-    </>
-  );
   const breakdown = (
     <>
       <Breakdown items={view.apps} total={view.minutes} testID="today-breakdown" />
     </>
   );
   return (
-    <Screen testID="screen-today" grid>
+    <Screen
+      testID="screen-today"
+      grid
+      footer={
+        blank && (
+          <View style={{ gap: 6 }}>
+            {viewOnly ? (
+              <Button
+                label="Connect your Mac"
+                onPress={() => router.push('/sync')}
+                testID="today-connect-mac"
+              />
+            ) : (
+              turnOnButton('primary')
+            )}
+            <Button
+              kind="quiet"
+              label="Try demo data"
+              onPress={() => void startDemo()}
+              testID="demo-offer-start"
+            />
+          </View>
+        )
+      }
+    >
       <View
         style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}
       >
@@ -458,7 +445,7 @@ export default function TodayScreen() {
         )}
       </View>
       {sampleMode && !storeShots && <Banner>Sample data — these numbers are fictional.</Banner>}
-      <DemoOffer empty={status === 'error' || (ready && view.minutes === null)} />
+      <DemoOffer empty={!noAccess && (status === 'error' || (ready && view.minutes === null))} />
       {multi && <SyncWarnings data={combined.data} lastError={sync.lastError} />}
       {options.length > 0 && (
         <DeviceSwitcher
@@ -484,19 +471,29 @@ export default function TodayScreen() {
           />
         </View>
       )}
-      {status === 'error' && (
-        <View style={{ gap: 8 }} testID="own-access-note">
-          {/* With other devices synced, missing access on this phone is a note, not a dead end. */}
-          <Banner tone={options.length ? 'info' : 'warn'}>
-            {options.length ? `${error} Showing your other devices.` : error}
-          </Banner>
-          <Button
-            kind="outline"
-            label="Review access"
-            onPress={() => router.push('/onboarding?step=3')}
-          />
-        </View>
+      {blank ? (
+        <Card>
+          <Text
+            style={{ fontSize: 20, lineHeight: 26, fontWeight: '700', color: color.ink }}
+            testID="today-no-access"
+          >
+            {viewOnly
+              ? `This ${copy.deviceNoun} can't share its screen time`
+              : `${copy.usageAccess} is off`}
+          </Text>
+        </Card>
+      ) : (
+        status === 'error' && (
+          <View style={{ gap: 8 }} testID="own-access-note">
+            {/* With other devices synced, missing access on this phone is a note, not a dead end. */}
+            <Banner tone={options.length ? 'info' : 'warn'}>
+              {options.length ? `${error} Showing your other devices.` : error}
+            </Banner>
+            {noAccess && !viewOnly && turnOnButton('outline')}
+          </View>
+        )
       )}
+      {!!asking && asking !== 'busy' && noAccess && <Banner tone="warn">{asking}</Banner>}
       {status === 'loading' && !data && <ActivityIndicator style={{ marginTop: 40 }} />}
       {ready && (
         <>
@@ -506,39 +503,31 @@ export default function TodayScreen() {
                 {totalCard}
                 {hourlyCard}
               </Columns>
-              {insightStrip}
               {tiles}
               {placesBlock}
               <Columns spans={[7, 5]}>
                 <Col>{appsBlock}</Col>
                 <Col>
                   {deviceTotals}
-                  {distribution}
+                  {breakdown}
                 </Col>
-              </Columns>
-              <Columns>
-                {categoriesCard}
-                {breakdown}
               </Columns>
             </>
           ) : (
             <>
               {totalCard}
-              {insightStrip}
-              {tiles}
-              {deviceTotals}
               {hourlyCard}
+              {tiles}
               {placesBlock}
-              {distribution}
+              {deviceTotals}
               {appsBlock}
-              {categoriesCard}
               {breakdown}
             </>
           )}
           {mode === 'phone' && (data?.apps.at(-1)?.otherSeries ?? 0) > 0 && (
             <Text style={s.small}>
               {data?.apps.at(-1)?.otherSeries} other device(s) on this Screen Time account aren't
-              shown. Change this in Export › Devices.
+              shown. Change this in Export › Settings.
             </Text>
           )}
           <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16 }}>

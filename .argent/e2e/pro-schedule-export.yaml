@@ -1,9 +1,9 @@
 # Pro path after the onboarding trial: the trial already turned the daily schedule on, so this
-# moves its time, then exports 7 days as Markdown + JSON + CSV and checks History.
+# moves its time in the automation editor, then exports by hand (Export once) 7 days as Markdown + JSON + CSV and checks History.
 # Prerequisites: iOS simulator; Debug build on Metro started with EXPO_PUBLIC_SAMPLE_DATA=1;
 #   onboarding-first-note has just passed (Pro status screen, simulated trial, schedule on at
 #   6:00 AM daily).
-# Side effects (sample database only): schedule moved to 6:15 AM daily; JSON and CSV turned on;
+# Side effects (sample database only): the first automation moved a few minutes past 6:00 AM; JSON and CSV turned on;
 #   21 files written to Documents/Sample exports/Screen Time/; one History entry.
 # Coordinate exceptions: none. The recorder could not resolve most taps from its pre-tap tree;
 #   each was converted to the id or label `describe` showed at the tapped point.
@@ -15,27 +15,49 @@ executionPrerequisite: >-
   passed, so the Pro status screen shows 'Free trial active' and the daily schedule is on at
   6:00 AM.
 steps:
-  - echo: 'On Pro status: the trial turned the daily schedule on. Open it'
-  - await: { visible: { text: 'Scheduled exports, On' } }
-  - tap: { text: 'Scheduled exports, On' }
-  - await: { visible: { id: schedule-later } }
+  - echo: 'On Pro status: the trial turned the first automation on. Open Automations'
+  - await: { visible: { text: 'Automations, 1 on' } }
+  - tap: { text: 'Automations, 1 on' }
+  - await: { visible: { id: automation-0 } }
   - await: { idle: true }
+  - tap: { id: automation-0 }
+  - await: { visible: { id: automation-sentence } }
   - await: { visible: { text: Every day at 6:00 } }
+  - tap: { id: automation-edit }
+  - await: { visible: { id: automation-name } }
+  - await: { idle: true }
+  # The schedule sits below the export options. Scroll to the end of the next card so the wheel
+  # opens with room around it.
+  - scroll-to: { target: { id: schedule-notify } }
+  - await: { idle: true }
 
-  - echo: Move the time 15 minutes later
-  - tap: { id: schedule-later }
-  - await: { visible: { text: Every day at 6:15 } }
-
-  - echo: Back to Pro status, which shows the new time
-  - tap: { text: Back }
-  - await: { visible: { text: every day at 6:15 } }
+  - echo: Tap the time, turn the minutes wheel a few minutes on, and save
+  - tap: { id: schedule-time }
+  - await: { visible: { text: 00 minutes } }
+  - await: { idle: true }
+  - swipe: { from: { text: 00 minutes }, by: { y: -0.107 }, duration: 800, momentum: false }
+  # How far one swipe turns the wheel varies by a minute or so; what matters is that it's not on
+  # a quarter hour, which the old buttons couldn't do.
+  - await: { hidden: { text: 'Every day at 6:00' } }
+  - await: { visible: { text: 'Every day at 6:0' } }
+  - tap: { id: schedule-time }
+  - await: { hidden: { id: schedule-time-picker } }
+  - scroll-to: { target: { id: automation-save-bottom } }
+  - tap: { id: automation-save-bottom }
+  - await: { visible: { id: automation-sentence } }
+  - await: { visible: { text: Every day at 6:0 } }
+  - await: { hidden: { text: Every day at 6:00 } }
   - await: { idle: true }
 
   - echo: Back to Export. Choose the last 7 days with JSON and CSV
-  - tap: { text: Back }
-  - await: { visible: { id: schedule-row } }
+  - tap: { id: automation-back }
+  - await: { visible: { id: automation-0 } }
   - await: { idle: true }
   - tap: { id: segment-week }
+  - tap: { id: formats-row }
+  - await: { visible: { id: screen-export-settings } }
+  - await: { idle: true }
+  - scroll-to: { target: { id: format-csv } }
   - tap: { id: format-json }
   - tap: { id: format-csv }
   # Raw wait kept: the checked state is in the accessibility value, which the runner's tree omits.
@@ -47,8 +69,10 @@ steps:
       expectedText: checkbox, checked
 
   - echo: Run the export. Expect 21 files (7 days × 3 formats)
-  # Scroll to the footer below the button so the button clears the tab bar.
-  - scroll-to: { target: { id: export-footer } }
+  - tap: { id: export-settings-done }
+  - await: { visible: { id: export-run } }
+  - await: { idle: true }
+  - await: { text: { in: { id: formats-row }, contains: 'Markdown, JSON, CSV' } }
   - tap: { id: export-run }
   - await:
       visible: { text: 21 files written to On this iPhone }

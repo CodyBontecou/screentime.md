@@ -1,6 +1,15 @@
 import { Children, Fragment } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { setDemo } from '../../client/demo.js';
@@ -31,8 +40,9 @@ export const color = {
  * never colour alone. */
 export const series = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'];
 export const seriesOther = '#a8a8a8';
+// Android has no Menlo; its built-in monospace (Droid Sans Mono) ships on every phone.
 export const mono = {
-  fontFamily: 'Menlo',
+  fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
   fontVariant: /** @type {['tabular-nums']} */ (['tabular-nums']),
 };
 
@@ -56,12 +66,30 @@ export function useLayout({ inTabs = true } = {}) {
   return { sidebar, columns: content >= 720, width: content, landscape: width > height };
 }
 
+/** Large accessibility text: side-by-side things stack, and weekdays shrink to one letter. */
+export const useLargeText = () => useWindowDimensions().fontScale > 1.3;
+
 /**
  * `grid`: the screen lays cards out with `Columns` on wide iPads, so it may use the full width.
  * Other screens keep a centred reading column there.
- * @param {{children:React.ReactNode,scroll?:boolean,edges?:('top'|'bottom')[],testID?:string,grid?:boolean,inTabs?:boolean}} props
+ * `footer`: the screen's main buttons, pinned under the scrolling content (`footerCard`: on a white
+ * bar with a line above). With very large text or a very short window they scroll with the content
+ * instead, so they never cover it.
+ * @param {{children:React.ReactNode,footer?:React.ReactNode,footerCard?:boolean,scroll?:boolean,edges?:('top'|'bottom')[],testID?:string,grid?:boolean,inTabs?:boolean}} props
  */
-export function Screen({ children, scroll = true, edges = ['top'], testID, grid = false, inTabs }) {
+export function Screen({
+  children,
+  footer,
+  footerCard = false,
+  scroll = true,
+  edges = ['top'],
+  testID,
+  grid = false,
+  inTabs,
+}) {
+  const { height, fontScale } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const pinned = !!footer && height >= 560 && fontScale <= 1.5;
   const { sidebar, columns } = useLayout({ inTabs: inTabs ?? grid });
   const wide = sidebar && (grid ? columns : true);
   const frame = wide
@@ -74,14 +102,33 @@ export function Screen({ children, scroll = true, edges = ['top'], testID, grid 
       }
     : null;
   return (
-    <SafeAreaView style={s.screen} edges={edges} testID={testID}>
+    <SafeAreaView
+      style={s.screen}
+      edges={pinned ? edges.filter((e) => e !== 'bottom') : edges}
+      testID={testID}
+    >
       <DemoBanner />
       {scroll ? (
         <ScrollView contentContainerStyle={[s.content, frame]} keyboardShouldPersistTaps="handled">
           {children}
+          {!pinned && footer}
         </ScrollView>
       ) : (
         <View style={[s.content, frame, { flex: 1 }]}>{children}</View>
+      )}
+      {pinned && (
+        <View
+          style={[
+            footerCard && {
+              backgroundColor: color.card,
+              borderTopWidth: 1,
+              borderTopColor: color.line,
+            },
+            { paddingBottom: (edges.includes('bottom') ? insets.bottom : 0) + 8 },
+          ]}
+        >
+          <View style={[{ paddingHorizontal: 20 }, frame, { paddingTop: 12 }]}>{footer}</View>
+        </View>
       )}
     </SafeAreaView>
   );
@@ -249,7 +296,13 @@ export function Segmented({ options, value, onChange, label, idPrefix = 'segment
           testID={`${idPrefix}-${o.value}`}
           style={[s.segment, o.value === value && s.segmentOn]}
         >
-          <Text style={[s.segmentText, o.value === value && { color: color.ink }]}>{o.label}</Text>
+          <Text
+            style={[s.segmentText, o.value === value && { color: color.ink }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            {o.label}
+          </Text>
         </Pressable>
       ))}
     </View>
@@ -279,20 +332,36 @@ export function Toggle({ value, onChange, label, testID }) {
   );
 }
 
-/** @param {{title:string,hint?:string,right?:React.ReactNode,onPress?:()=>void,first?:boolean,testID?:string}} props */
-export function Row({ title, hint, right, onPress, first, testID }) {
+/** `icon` leads the row; `value` is a short state before the chevron ("On").
+ * `warn` marks the hint as a problem, kept to one line.
+ * @param {{title:string,hint?:string,icon?:string,value?:string,warn?:boolean,right?:React.ReactNode,onPress?:()=>void,first?:boolean,testID?:string}} props */
+export function Row({ title, hint, icon, value, warn, right, onPress, first, testID }) {
   const body = (
     <View style={[s.row, !first && s.rowLine]}>
+      {!!icon && <Ionicons name={/** @type {any} */ (icon)} size={20} color={color.accentInk} />}
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={s.rowTitle}>{title}</Text>
-        {!!hint && <Text style={s.rowHint}>{hint}</Text>}
+        {!!hint && (
+          <Text
+            style={[s.rowHint, warn && { color: color.warn }]}
+            numberOfLines={warn ? 1 : undefined}
+          >
+            {hint}
+          </Text>
+        )}
       </View>
+      {!!value && <Text style={{ fontSize: 14, color: color.muted }}>{value}</Text>}
       {right}
       {onPress && !right && <Ionicons name="chevron-forward" size={16} color={color.muted} />}
     </View>
   );
   return onPress ? (
-    <Pressable onPress={onPress} accessibilityRole="button" testID={testID}>
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={[title, value, hint].filter(Boolean).join(', ')}
+      testID={testID}
+    >
       {body}
     </Pressable>
   ) : (
@@ -404,11 +473,104 @@ export function Progress({ step, of }) {
 export function Stat({ label, value, tone }) {
   return (
     <View style={s.stat}>
-      <Text style={{ fontSize: 11, color: color.muted }}>{label}</Text>
-      <Text style={[mono, { fontSize: 17, fontWeight: '500', color: tone ?? color.ink }]}>
+      <Text style={{ fontSize: 11, color: color.muted }} numberOfLines={1} adjustsFontSizeToFit>
+        {label}
+      </Text>
+      <Text
+        style={[mono, { fontSize: 17, fontWeight: '500', color: tone ?? color.ink }]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+      >
         {value}
       </Text>
     </View>
+  );
+}
+
+/** A text link back (or another top-bar action), e.g. "‹ Export".
+ * @param {{label:string,onPress:()=>void,testID?:string,chevron?:boolean,align?:'left'|'right'}} props */
+export function TopLink({ label, onPress, testID, chevron = false, align = 'left' }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      testID={testID}
+      hitSlop={8}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 2,
+        minHeight: 36,
+        justifyContent: align === 'right' ? 'flex-end' : 'flex-start',
+      }}
+    >
+      {chevron && <Ionicons name="chevron-back" size={18} color={color.accent} />}
+      <Text style={{ color: color.accent, fontSize: 15, fontWeight: '500' }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** An in-app confirmation, drawn the same on iOS and Android (Alert.alert is Material on
+ * Android). `destructive` colours the confirm button as a warning.
+ * @param {{visible:boolean,title:string,body?:string,confirm:string,onConfirm:()=>void,onCancel:()=>void,destructive?:boolean,testID?:string}} props */
+export function ConfirmDialog({
+  visible,
+  title,
+  body,
+  confirm,
+  onConfirm,
+  onCancel,
+  destructive,
+  testID,
+}) {
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: 'rgba(0,0,0,0.35)',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 24,
+        }}
+      >
+        <View
+          accessibilityViewIsModal
+          testID={testID}
+          style={{
+            width: '100%',
+            maxWidth: 360,
+            backgroundColor: color.card,
+            borderRadius: 16,
+            padding: 18,
+            gap: 10,
+          }}
+        >
+          <Text style={{ fontSize: 17, fontWeight: '600', color: color.ink }}>{title}</Text>
+          {!!body && (
+            <Text style={{ fontSize: 14, lineHeight: 20, color: color.text2 }}>{body}</Text>
+          )}
+          <Pressable
+            onPress={onConfirm}
+            accessibilityRole="button"
+            testID={`${testID ?? 'dialog'}-confirm`}
+            style={({ pressed }) => [
+              s.primary,
+              destructive && { backgroundColor: color.warn },
+              pressed && { opacity: 0.7 },
+            ]}
+          >
+            <Text style={s.primaryText}>{confirm}</Text>
+          </Pressable>
+          <Button
+            kind="quiet"
+            label="Cancel"
+            onPress={onCancel}
+            testID={`${testID ?? 'dialog'}-cancel`}
+          />
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -460,6 +622,7 @@ export const s = StyleSheet.create({
   segmented: { flexDirection: 'row', backgroundColor: color.line, borderRadius: 10, padding: 3 },
   segment: {
     flex: 1,
+    paddingHorizontal: 6,
     minHeight: 34,
     borderRadius: 8,
     alignItems: 'center',
@@ -467,10 +630,8 @@ export const s = StyleSheet.create({
   },
   segmentOn: {
     backgroundColor: '#fff',
-    shadowColor: '#000',
-    shadowOpacity: 0.08,
-    shadowRadius: 2,
-    shadowOffset: { width: 0, height: 1 },
+    // boxShadow draws on iOS and Android alike; the shadow* props are iOS-only.
+    boxShadow: '0 1px 2px rgba(0,0,0,0.08)',
   },
   segmentText: { fontSize: 13, fontWeight: '600', color: color.text2 },
   track: { width: 51, height: 31, borderRadius: 999, padding: 2, justifyContent: 'center' },
@@ -479,10 +640,7 @@ export const s = StyleSheet.create({
     height: 27,
     borderRadius: 14,
     backgroundColor: '#fff',
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 2,
-    shadowOffset: { width: 0, height: 1 },
+    boxShadow: '0 1px 2px rgba(0,0,0,0.2)',
   },
   row: {
     flexDirection: 'row',

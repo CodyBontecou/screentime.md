@@ -1,7 +1,7 @@
-# Android onboarding with real usage data: the Android data choices (Pickups, no Websites), Usage
+# Android onboarding with real usage data: Usage
 # Access granted on Android's own App usage data page for screentime.md (one Back returns to the
-# app, which notices the grant by itself), the In the app destination, sync skipped, yesterday's
-# note read from this phone and saved, and the step 7 hard paywall with no Play products ("Plans
+# app, which notices the grant by itself), the In the app destination
+# with yesterday's note read from this phone and saved, and the step 4 hard paywall with no Play products ("Plans
 # unavailable"). Without products there is no way past the paywall, so the test ends there.
 #
 # Prerequisites: an Android phone or emulator (Android 10+, English locale: the Settings steps use
@@ -13,9 +13,11 @@
 #   The last line is for Android 17: React Native's debug manifest declares ACCESS_LOCAL_NETWORK
 #   (to reach Metro), so a Debug build asks for "Nearby devices" at launch, over onboarding. Release
 #   builds don't declare it. Metro must run without EXPO_PUBLIC_DEV_PRO (the paywall is the check).
+#   A standalone Release build works too: make it with EXPO_PUBLIC_ALLOW_SAMPLE=1 (no other flag), so
+#   its anonymous setup counts are only logged, never sent to production.
 #   The Play products don't exist yet, so the paywall's button reads "Plans unavailable"; once they
 #   do, the last check changes and the test can continue through a test purchase.
-# Last replayed 2026-12-01 on a Pixel 7 (Android 17): 35/35 steps; 2026-12-03 on an Android 15
+# Not replayed since setup went to 4 steps (2026-12-29). Before that: 2026-12-01 on a Pixel 7 (Android 17): 35/35 steps; 2026-12-03 on an Android 15
 #   emulator without a Google account (Metro on its own port: -PreactNativeDevServerPort).
 # Side effects (app data only): Usage Access turned on for screentime.md; onboarding completed;
 #   one Markdown note for yesterday written to the app's private Exports/Screen Time folder; one
@@ -32,14 +34,9 @@ steps:
       timeout: 30000
   - await: { idle: true }
 
-  - echo: Get started. Expect "What should your notes include?" with Pickups offered
+  - echo: Get started. Expect the Allow Usage Access step with the prominent disclosure of how
+      usage data is used
   - tap: { id: onboarding-start }
-  - await: { visible: { id: include-pickups } }
-  - await: { idle: true }
-
-  - echo: Continue. Expect the Allow Usage Access step with the prominent disclosure of how usage
-      data is used
-  - tap: { id: onboarding-continue }
   - await: { visible: { id: onboarding-allow } }
   - await:
       text: { in: { id: usage-disclosure }, contains: used only to build your notes }
@@ -55,6 +52,8 @@ steps:
   - echo: Turn on "Permit access to app usage data", then press Back. Expect screentime.md to
       notice access on its own (no Check again tap)
   - tap: { text: Permit }
+  # Let Android apply the switch: a Back right after the tap can beat it on a slow connection.
+  - await: { idle: true }
   - tool: button
     args:
       button: back
@@ -64,21 +63,11 @@ steps:
 
   - echo: Continue. Expect "Where should notes go?" with the In the app destination
   - tap: { id: onboarding-continue }
-  - await:
-      text: { in: { id: dest-folder }, contains: In the app }
-  - await: { idle: true }
-
-  - echo: Continue. Expect the sync step (choose folder or skip)
-  - tap: { id: onboarding-continue }
-  - await: { visible: { id: onboarding-skip-sync } }
-  - await: { idle: true }
-
-  - echo: Skip sync. Expect yesterday's note read from this phone's real usage
-  - tap: { id: onboarding-skip-sync }
+  - await: { visible: { id: dest-documents } }
   - await:
       visible: { id: onboarding-save }
       timeout: 20000
-  - await: { visible: { text: Read from this phone just now } }
+  - await: { visible: { id: first-note-card } }
   - await: { idle: true }
 
   - echo: Save my first note. Expect the confirmation that 1 file was written in the app

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
-import { entitlement, history, scheduleState, settings, subscribe } from '../../client/store.js';
+import { automationStates, entitlement, history, settings, subscribe } from '../../client/store.js';
 import { loadDays } from '../../client/data.js';
+import { NoAccessError } from '../../client/usage.js';
 import { canDemo, demoOn, loadDemoDays } from '../../client/demo.js';
 import { loadCombined } from '../../client/combined.js';
 import { prefs } from '../../client/prefs.js';
@@ -39,9 +40,10 @@ export function useHistory() {
   useStore();
   return history();
 }
-export function useScheduleState() {
+/** Every automation's run state, by id. */
+export function useAutomationStates() {
   useStore();
-  return scheduleState();
+  return automationStates();
 }
 export function usePrefs() {
   useStore();
@@ -128,10 +130,11 @@ export function useDays(last, count) {
   const demo = useDemo();
   const nameKey = JSON.stringify(useAliases());
   const [state, setState] = useState(
-    /** @type {{status:'loading'|'ready'|'error',data:import('../../client/data.js').Loaded|null,error:string,demo:boolean}} */ ({
+    /** @type {{status:'loading'|'ready'|'error',data:import('../../client/data.js').Loaded|null,error:string,access:string,demo:boolean}} */ ({
       status: 'loading',
       data: null,
       error: '',
+      access: '',
       demo,
     }),
   );
@@ -142,11 +145,11 @@ export function useDays(last, count) {
       setState((p) =>
         p.demo === demo
           ? { ...p, status: p.data ? p.status : 'loading' }
-          : { status: 'loading', data: null, error: '', demo },
+          : { status: 'loading', data: null, error: '', access: '', demo },
       );
       try {
         const data = demo ? loadDemoDays(last, count) : await loadDays(last, count, force);
-        if (alive.current) setState({ status: 'ready', data, error: '', demo });
+        if (alive.current) setState({ status: 'ready', data, error: '', access: '', demo });
       } catch (error) {
         if (alive.current)
           setState((p) => ({
@@ -154,6 +157,8 @@ export function useDays(last, count) {
             demo,
             data: p.demo === demo ? p.data : null,
             error: error instanceof Error ? error.message : 'Screen time could not be read.',
+            // The OS status when access is what's missing, otherwise empty.
+            access: error instanceof NoAccessError ? error.access : '',
           }));
       }
     },
@@ -172,6 +177,7 @@ export function useDays(last, count) {
     status: state.demo === demo ? state.status : 'loading',
     data: state.demo === demo ? state.data : null,
     error: state.demo === demo ? state.error : '',
+    access: state.demo === demo ? state.access : '',
     reload: () => load(true),
   };
 }

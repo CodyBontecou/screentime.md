@@ -17,8 +17,8 @@ steps:
   - await: { idle: true }
   - assert:
       visible: { id: today-change }
-  - echo: The SVG donut renders
+  - echo: The SVG hourly chart renders
   - scroll-to:
-      target: { id: today-distribution-ring }
+      target: { id: hour-9 }
   - assert:
-      visible: { id: today-distribution-ring }
+      visible: { id: hour-9 }

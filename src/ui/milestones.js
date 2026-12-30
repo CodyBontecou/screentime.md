@@ -4,7 +4,7 @@ import { useMilestoneSharing } from './hooks.js';
 import { milestones } from '../../client/milestones.js';
 
 /** Anonymous setup counts (docs/analytics/app-milestones.md): the consent line on onboarding's
- * first screen and the switch in Export and Privacy. English only, like the rest of the app. */
+ * first screen and the switch in Export › Settings and Privacy. English only, like the rest of the app. */
 
 const title = 'Share anonymous setup counts';
 const hint = 'Counts which setup steps are reached. No personal data or identifiers.';
@@ -17,7 +17,7 @@ export function WelcomeSharing() {
   if (v.welcome === 'notice')
     return (
       <Text style={[s.small, { textAlign: 'center' }]} testID="milestones-notice">
-        Anonymous setup counts help improve screentime.md. Turn off in Export.
+        Anonymous setup counts help improve screentime.md. Turn off in Export › Settings.
       </Text>
     );
   if (v.welcome !== 'prompt') return null;
@@ -56,7 +56,7 @@ export function WelcomeSharing() {
   );
 }
 
-/** "Share anonymous setup counts". Off also deletes the unsent queue. */
+/** "Share anonymous setup counts", on the Privacy screen. Off also deletes the unsent queue. */
 export function SharingSwitch() {
   const v = useMilestoneSharing();
   return (

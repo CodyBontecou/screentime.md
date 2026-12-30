@@ -86,7 +86,7 @@ export function SyncWarnings({ data, lastError }) {
     <View style={{ gap: 8 }} testID="sync-warning">
       {!!folderError && <Banner tone="warn">{`Can't open the sync folder: ${folderError}`}</Banner>}
       {!folderError && !!lastError && (
-        <Banner tone="warn">{`Sync with your computer is failing: ${lastError}`}</Banner>
+        <Banner tone="warn">{`Sync with your Mac is failing: ${lastError}`}</Banner>
       )}
       {!!data?.others.pending && (
         <Banner>{`${data.others.pending} synced ${data.others.pending === 1 ? 'file is' : 'files are'} still downloading from iCloud, so other devices may be incomplete.`}</Banner>
@@ -155,10 +155,6 @@ export function DeviceTotals({ view, health, data }) {
           </View>
         );
       })}
-      <Text style={[s.small, { paddingBottom: 10 }]}>
-        Combined device time adds devices: two screens at once count twice. Websites count inside
-        their computer's time.
-      </Text>
     </Card>
   );
 }
@@ -172,6 +168,9 @@ export function AppList({ title, items, aliases, right, showBars = true, opens =
       <View
         style={{
           flexDirection: 'row',
+          flexWrap: 'wrap',
+          columnGap: 8,
+          alignContent: 'center',
           justifyContent: 'space-between',
           alignItems: 'center',
           minHeight: 44,

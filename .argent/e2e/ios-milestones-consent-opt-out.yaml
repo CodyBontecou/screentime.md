@@ -1,6 +1,6 @@
 # Anonymous setup counts, opt-out region (docs/analytics/app-milestones.md): the Welcome step shows
-# the one-line notice ("... Turn off in Export.") and no Allow / No thanks prompt; onboarding runs
-# to the step 7 paywall (sample data, no Screen Time access: view only); its Privacy link shows
+# the one-line notice ("... Turn off in Export › Settings.") and no Allow / No thanks prompt; onboarding runs
+# to the step 4 paywall (sample data, no Screen Time access: view only); its Privacy link shows
 # "Share anonymous setup counts" on by default, and turning it off shows "Off. Nothing is recorded
 # or sent." (choice declined, unsent queue deleted).
 #
@@ -8,8 +8,8 @@
 #   test expects onboarding) built with RCT_METRO_PORT=8091, and Metro started from this repo with
 #   the opt-out region forced and sample data:
 #     EXPO_PUBLIC_SAMPLE_DATA=1 EXPO_PUBLIC_MILESTONES_REGION=opt-out npx expo start --port 8091 --clear
-# Side effects (sample database only): onboarding steps 1-6 passed (Screen Time access skipped,
-#   sync skipped, first note not saved); sharing declined in the app. Milestones are only logged by
+# Side effects (sample database only): onboarding steps 1-3 passed (Screen Time access skipped,
+#   first note not saved); sharing declined in the app. Milestones are only logged by
 #   the Debug build (Metro log: "[AppMilestones] not sent, log-only: {"consent":"default",...}");
 #   nothing is posted. Leaves the app on the Privacy screen.
 # Coordinate exceptions: none. As in onboarding-first-note.yaml, the recorder could not resolve
@@ -27,16 +27,12 @@ steps:
       timeout: 120000
   - await: { idle: true }
   - await:
-      visible: { text: Anonymous setup counts help improve screentime.md. Turn off in Export. }
+      visible:
+        { text: Anonymous setup counts help improve screentime.md. Turn off in Export › Settings. }
       timeout: 8000
 
-  - echo: Get started. Expect the data choices step
+  - echo: Get started. Expect Screen Time access step
   - tap: { id: onboarding-start }
-  - await:
-      visible: { id: include-apps }
-      timeout: 8000
-  - await: { idle: true }
-  - tap: { id: onboarding-continue }
 
   - echo: Screen Time access step. Skip it
   - await:
@@ -50,14 +46,6 @@ steps:
       visible: { id: dest-endpoint }
       timeout: 8000
   - await: { idle: true }
-  - tap: { id: onboarding-continue }
-
-  - echo: Sync step. Skip it
-  - await:
-      visible: { id: onboarding-skip-sync }
-      timeout: 8000
-  - await: { idle: true }
-  - tap: { id: onboarding-skip-sync }
 
   - echo: First note. Continue without saving
   - await:

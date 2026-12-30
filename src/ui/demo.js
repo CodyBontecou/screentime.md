@@ -14,12 +14,12 @@ export function DemoOffer({ empty }) {
     <View testID="demo-offer">
       <Card style={{ gap: 10 }}>
         <Text style={s.body}>
-          There is nothing to show yet: this phone can't share its screen time with the app. See
-          what screentime.md does with fictional demo data. Nothing is exported or synced.
+          Nothing to show yet. Demo data shows what screentime.md does. It is never exported or
+          synced.
         </Text>
         <Button
           kind="outline"
-          label="See it with demo data"
+          label="Try demo data"
           onPress={() => void startDemo()}
           testID="demo-offer-start"
         />

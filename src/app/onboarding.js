@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -17,60 +17,81 @@ import {
   Button,
   Card,
   Choice,
-  Label,
   Progress,
   Screen,
-  Segmented,
   color,
   mono,
   s,
+  useLargeText,
 } from '../ui/kit.js';
 import { useSettings } from '../ui/hooks.js';
 import { usePro } from '../ui/hooks.js';
 import { entitlement, settings as currentSettings, updateSettings } from '../../client/store.js';
 import { requestUsageAccess } from '../../client/access.js';
+import { cannotShare } from '../../client/usage.js';
+import { trialReminderAt } from '../../client/notify.js';
 import { pickFolder } from '../../client/folder.js';
 import { loadDays, addDays, sampleDay, today } from '../../client/data.js';
 import { runExport } from '../../client/exporter.js';
 import { manageSubscriptions, restore } from '../../client/purchases.js';
-import { setScheduleEnabled, syncBackgroundTask } from '../../client/background.js';
-import { chooseSyncFolder, syncIfDue, syncState } from '../../client/sync.js';
-import { prefs, updatePrefs } from '../../client/prefs.js';
+import { setScheduleEnabled } from '../../client/background.js';
+import { syncState } from '../../client/sync.js';
 import { sampleMode } from '../../client/env.js';
 import { startDemo } from '../../client/demo.js';
 import { dateTitle } from '../../core/format.js';
 import { formatMinutes, hourLabel } from '../../core/summary.js';
 import { nextOccurrence } from '../../core/schedule.js';
 import { proActive, trialLengthDays } from '../../core/plans.js';
-import { clock, whenLabel } from '../ui/time.js';
-import {
-  BuyFooter,
-  PaywallSplit,
-  PlanList,
-  ProPoints,
-  TrialTimeline,
-  notesPlace,
-  usePlans,
-} from '../ui/plans.js';
-import { copy } from '../../client/platform.js';
+import { whenLabel } from '../ui/time.js';
+import { BuyFooter, PaywallLayout, PlanList, ProPoints, usePlans } from '../ui/plans.js';
+import { RemindMeButton, RowButton, useTrialReminder } from '../ui/reminder.js';
+import { copy, device } from '../../client/platform.js';
 import { WelcomeSharing } from '../ui/milestones.js';
 import { milestone, milestones } from '../../client/milestones.js';
+import { firstSchedule } from '../../core/automations.js';
 
 /** @typedef {import('../../client/purchases.js').Offer} Offer */
-/** The saved first note, shown again on the paywall.
- * @typedef {{path:string,minutes:string,pickups:string,unknown:string,sample:boolean}} SavedNote */
-
-const steps = 7;
+const steps = 4;
 /** Anonymous setup counts: each step's label (docs/analytics/app-milestones.md). */
-const stepLabels = ['welcome', 'data', 'access', 'destination', 'sync', 'first_note', 'paywall'];
+const stepLabels = ['welcome', 'access', 'first_note', 'paywall'];
+
+/** What every step's screen shares: its testID and the back button with the progress bar. */
+const StepContext = createContext(
+  /** @type {{testID:string,header:React.ReactNode}} */ ({ testID: '', header: null }),
+);
+
+/** One step's screen, with its buttons pinned at the bottom.
+ * @param {{children:React.ReactNode,footer:React.ReactNode}} props */
+function Step({ children, footer }) {
+  const { testID, header } = useContext(StepContext);
+  return (
+    <Screen
+      testID={testID}
+      edges={['top', 'bottom']}
+      inTabs={false}
+      footer={<View style={{ gap: 6 }}>{footer}</View>}
+    >
+      {header}
+      {children}
+    </Screen>
+  );
+}
+
+/** Demo data (client/demo.js) before the paywall, for a phone that can't provide its own. Setup is
+ * unchanged; Exit demo comes back to it. */
+async function openDemo() {
+  if (!(await startDemo())) return;
+  milestone('demo_start');
+  router.replace('/');
+}
 
 export default function Onboarding() {
   const params = useLocalSearchParams();
-  const only = params.step === '3' && currentSettings().onboarded;
-  const [step, setStep] = useState(only ? 3 : 1);
-  // Screen Time / Usage Access as step 3 left it: without it, step 6 shows sample data.
+  const only = params.step === 'access' && currentSettings().onboarded;
+  const [step, setStep] = useState(only ? 2 : 1);
+  // Screen Time / Usage Access as step 2 left it: without it, step 3 shows sample data.
   const [access, setAccess] = useState('');
-  const [note, setNote] = useState(/** @type {SavedNote|null} */ (null));
+  const [saved, setSaved] = useState(false);
   const [started, setStarted] = useState(
     /** @type {{offer:Offer|null,warning:string}|null} */ (null),
   );
@@ -82,86 +103,54 @@ export default function Onboarding() {
     const warning = await setScheduleEnabled(true).catch((e) =>
       e instanceof Error ? e.message : String(e),
     );
-    // Folder sync chosen in step 5 starts now that Pro is on.
-    void syncIfDue({ foreground: true }).catch(() => {});
     setStarted({ offer, warning });
   };
   useEffect(() => {
-    // Step 3 opened on its own (from Today, after setup) is not onboarding.
+    // The access step opened on its own (from Today, after setup) is not onboarding.
     if (!only) milestone('onboarding_step', stepLabels[step - 1] ?? '');
   }, [step, only]);
   const next = () => (only ? router.back() : setStep((n) => Math.min(steps, n + 1)));
   const back = () => (only ? router.back() : setStep((n) => Math.max(1, n - 1)));
+  const viewOnly = cannotShare(access);
   if (started)
     return (
-      <Screen testID="onboarding-started" edges={['top', 'bottom']}>
-        <Started offer={started.offer} warning={started.warning} />
-      </Screen>
+      <StepContext value={{ testID: 'onboarding-started', header: null }}>
+        <Started offer={started.offer} warning={started.warning} viewOnly={viewOnly} />
+      </StepContext>
     );
-  return (
-    <Screen
-      testID={`onboarding-${step}`}
-      edges={['top', 'bottom']}
-      grid={step === 7}
-      inTabs={false}
-    >
-      {step > 1 && !only && (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <Pressable
-            onPress={back}
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-            testID="onboarding-back"
-            hitSlop={8}
-            style={{ width: 32, height: 44, justifyContent: 'center' }}
-          >
-            <Ionicons name="chevron-back" size={22} color={color.ink} />
-          </Pressable>
-          <Progress step={step} of={steps} />
-          <Text style={[mono, { fontSize: 12, color: color.muted }]}>
-            {step}/{steps}
-          </Text>
-        </View>
-      )}
-      {step === 1 && <Welcome onNext={next} />}
-      {step === 2 && <ChooseData onNext={next} />}
-      {step === 3 && <Access onNext={next} only={only} status={access} onStatus={setAccess} />}
-      {step === 4 && <Destination onNext={next} />}
-      {step === 5 && <SyncStep onNext={next} />}
-      {step === 6 && (
-        <FirstNote
-          onNext={next}
-          sample={!sampleMode && access !== 'authorized'}
-          saved={note}
-          onSaved={setNote}
-        />
-      )}
-      {step === 7 && <Paywall note={note} onPro={finish} />}
-    </Screen>
-  );
-}
-
-/** @param {{icon:string,title:string,body:string}} props */
-function Point({ icon, title, body }) {
-  return (
-    <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-      <View
-        style={{
-          width: 32,
-          height: 32,
-          borderRadius: 9,
-          backgroundColor: color.accentSoft,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
+  const header = step > 1 && !only && (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <Pressable
+        onPress={back}
+        accessibilityRole="button"
+        accessibilityLabel="Back"
+        testID="onboarding-back"
+        hitSlop={8}
+        style={{ width: 32, height: 44, justifyContent: 'center' }}
       >
-        <Ionicons name={/** @type {any} */ (icon)} size={16} color={color.accentInk} />
-      </View>
-      <Text style={{ flex: 1, fontSize: 15, lineHeight: 21, color: color.ink }}>
-        <Text style={{ fontWeight: '600' }}>{title} </Text>
-        <Text style={{ color: color.text2 }}>{body}</Text>
+        <Ionicons name="chevron-back" size={22} color={color.ink} />
+      </Pressable>
+      <Progress step={step} of={steps} />
+      <Text style={[mono, { fontSize: 12, color: color.muted }]}>
+        {step}/{steps}
       </Text>
     </View>
+  );
+  return (
+    <StepContext value={{ testID: `onboarding-${step}`, header }}>
+      {step === 1 && <Welcome onNext={next} />}
+      {step === 2 && <Access onNext={next} only={only} status={access} onStatus={setAccess} />}
+      {step === 3 && (
+        <FirstNote
+          onNext={next}
+          access={sampleMode ? 'authorized' : access}
+          onStatus={setAccess}
+          saved={saved}
+          onSaved={setSaved}
+        />
+      )}
+      {step === 4 && <Paywall viewOnly={viewOnly} onPro={finish} />}
+    </StepContext>
   );
 }
 
@@ -221,7 +210,7 @@ function Welcome({ onNext }) {
   const [message, setMessage] = useState(
     /** @type {{tone:'good'|'warn',text:string}|null} */ (null),
   );
-  // Restoring here only checks the purchase: setup still runs, and step 7 then just finishes.
+  // Restoring here only checks the purchase: setup still runs, and step 4 then just finishes.
   const doRestore = async () => {
     setBusy(true);
     setMessage(null);
@@ -239,125 +228,48 @@ function Welcome({ onNext }) {
   // On short phones (iPhone SE: 667 pt) the setup counts prompt under Restore must still fit on the
   // first screen, so the spacing tightens there.
   const short = useWindowDimensions().height < 700;
+  const [sample] = useState(() => {
+    const date = addDays(today(), -1);
+    return { date, data: sampleDay(date) };
+  });
   return (
-    <View style={{ gap: short ? 16 : 26, paddingTop: short ? 8 : 24 }}>
-      <AppMark size={short ? 44 : 56} />
-      <Heading body={copy.welcome}>Your screen time, written down every day</Heading>
-      <View style={{ gap: 14 }}>
-        <Point
-          icon="lock-closed-outline"
-          title="Private by design."
-          body="No account. Usage stays on your devices; Cloud sync is optional and end-to-end encrypted."
-        />
-        <Point
-          icon="bar-chart-outline"
-          title="Honest numbers."
-          body="Gaps stay gaps, never zeros."
-        />
-        <Point icon="time-outline" title="On a schedule." body="Yesterday's note, every morning." />
-      </View>
-      {sampleMode && <Banner>Sample data build — every number is fictional.</Banner>}
-      {!!message && <Banner tone={message.tone}>{message.text}</Banner>}
-      <View style={{ gap: 6, paddingTop: short ? 4 : 12 }}>
-        <Button
-          label="Get started"
-          icon="arrow-forward"
-          onPress={onNext}
-          testID="onboarding-start"
-        />
-        <Text style={[s.small, { textAlign: 'center' }]}>
-          Set up takes a minute. Then try everything free for 7 days.
-        </Text>
-        <Button
-          kind="quiet"
-          label={busy ? 'Checking…' : 'I already have Pro: restore'}
-          disabled={busy}
-          onPress={() => void doRestore()}
-          testID="onboarding-restore"
-        />
+    <Step
+      footer={
+        <>
+          <Button
+            label="Get started"
+            icon="arrow-forward"
+            onPress={onNext}
+            testID="onboarding-start"
+          />
+          <Button
+            kind="quiet"
+            label={busy ? 'Checking…' : 'I already have Pro: restore'}
+            disabled={busy}
+            onPress={() => void doRestore()}
+            testID="onboarding-restore"
+          />
+        </>
+      }
+    >
+      <View style={{ gap: short ? 16 : 26, paddingTop: short ? 8 : 24 }}>
+        <AppMark size={short ? 44 : 56} />
+        <Heading body="A Markdown note, every morning.">
+          Your screen time, written down every day
+        </Heading>
+        <NoteCard date={sample.date} data={sample.data} sample />
+        {sampleMode && <Banner>Sample data build — every number is fictional.</Banner>}
+        {!!message && <Banner tone={message.tone}>{message.text}</Banner>}
         <WelcomeSharing />
       </View>
-    </View>
+    </Step>
   );
 }
 
-/** @param {{onNext:()=>void}} props */
-function ChooseData({ onNext }) {
-  const st = useSettings();
-  /** @param {keyof import('../../core/format.js').Include} key */
-  const flip = (key) =>
-    updateSettings((x) => ({ ...x, include: { ...x.include, [key]: !x.include[key] } }));
-  const ios = Platform.OS === 'ios' || sampleMode;
-  // Android has no website data, but counts pickups from unlocks.
-  const pickups = ios || Platform.OS === 'android';
-  const any = st.include.apps || st.include.websites || st.include.pickups || st.include.categories;
-  return (
-    <View style={{ gap: 18 }}>
-      <Heading body="You can change this any time in Export.">
-        What should your notes include?
-      </Heading>
-      <Card padded={false}>
-        <Choice
-          first
-          checked={st.include.apps}
-          onPress={() => flip('apps')}
-          title="App usage by hour"
-          hint="Minutes per app for every hour the system reports."
-          testID="include-apps"
-        />
-        {ios && (
-          <Choice
-            checked={st.include.websites}
-            onPress={() => flip('websites')}
-            title="Websites"
-            hint="Time per domain in Safari and web views."
-            testID="include-websites"
-          />
-        )}
-        {pickups && (
-          <Choice
-            checked={st.include.pickups}
-            onPress={() => flip('pickups')}
-            title={copy.pickupsTitle}
-            hint={copy.pickupsHint}
-            testID="include-pickups"
-          />
-        )}
-        <Choice
-          checked={st.include.categories}
-          onPress={() => flip('categories')}
-          title="Categories"
-          hint="Social, Productivity, Entertainment and so on."
-          testID="include-categories"
-        />
-      </Card>
-      {/* Screen Time reports every device on the Apple Account; Android reports only this phone. */}
-      {ios && <Label>Devices</Label>}
-      {ios && (
-        <Segmented
-          label="Devices"
-          value={st.devices}
-          onChange={(v) => updateSettings((x) => ({ ...x, devices: v }))}
-          options={[
-            { value: 'main', label: 'Main device' },
-            { value: 'each', label: 'Each device' },
-          ]}
-        />
-      )}
-      {ios && (
-        <Text style={s.small}>
-          {st.devices === 'each'
-            ? 'Each device on your Screen Time account gets its own section. Devices are never added together.'
-            : 'Only the device with the most screen time. Others on your Screen Time account are left out.'}
-        </Text>
-      )}
-      <Button label="Continue" onPress={onNext} disabled={!any} testID="onboarding-continue" />
-    </View>
-  );
-}
-
-/** @param {{onNext:()=>void,only:boolean,status:string,onStatus:(status:string)=>void}} props */
-function Access({ onNext, only, status, onStatus }) {
+/** Asking for Screen Time / Usage Access, and what came of it. Android grants it in Settings,
+ * outside the app, so the status is read again on the way back.
+ * @param {string} status @param {(status:string)=>void} onStatus */
+function useAccess(status, onStatus) {
   const [state, setState] = useState(
     /** @type {{status:string,message:string}|null} */ (
       status === 'authorized' ? { status, message: 'Screen time access is allowed.' } : null
@@ -367,29 +279,21 @@ function Access({ onNext, only, status, onStatus }) {
   /** @param {boolean} [again] Only re-read the status; don't open Settings again. */
   const ask = async (again = false) => {
     setBusy(true);
+    /** @type {{status:string,message:string}} */
+    let result;
     try {
-      const result = await requestUsageAccess(again);
-      setState(result);
-      onStatus(result.status);
+      result = await requestUsageAccess(again);
     } catch {
-      setState({
+      result = {
         status: 'denied',
         message: 'Screen time access was not granted. Try again.',
-      });
-      onStatus('denied');
-    } finally {
-      setBusy(false);
+      };
     }
+    setState(result);
+    onStatus(result.status);
+    setBusy(false);
+    return result.status;
   };
-  const granted = state?.status === 'authorized';
-  // This phone can't provide data: show fictional demo data (client/demo.js) in the app, before
-  // the paywall. Setup is unchanged; Exit demo comes back to it.
-  const demo = async () => {
-    if (!(await startDemo())) return;
-    milestone('demo_start');
-    router.replace('/');
-  };
-  // Android grants Usage Access in Settings, outside the app: check again on the way back.
   const waiting = state?.status === 'settings-opened';
   useEffect(() => {
     if (!waiting) return;
@@ -398,366 +302,184 @@ function Access({ onNext, only, status, onStatus }) {
     });
     return () => sub.remove();
   }, [waiting]);
+  return { state, busy, waiting, ask };
+}
+
+/** @param {{onNext:()=>void,only:boolean,status:string,onStatus:(status:string)=>void}} props */
+function Access({ onNext, only, status, onStatus }) {
+  const { state, busy, waiting, ask } = useAccess(status, onStatus);
+  const granted = state?.status === 'authorized';
   return (
-    <View style={{ gap: 18 }}>
-      <View
-        style={{
-          width: 56,
-          height: 56,
-          borderRadius: 14,
-          backgroundColor: color.ink,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Ionicons name="shield-checkmark-outline" size={28} color="#fff" />
+    <Step
+      footer={
+        <>
+          {granted || (state && cannotShare(state.status)) ? (
+            <Button
+              label={only ? 'Done' : 'Continue'}
+              onPress={() => {
+                if (!only)
+                  milestone('usage_access', granted ? 'granted' : (state?.status ?? 'unavailable'));
+                onNext();
+              }}
+              testID="onboarding-continue"
+            />
+          ) : (
+            <Button
+              label={
+                busy
+                  ? 'Waiting…'
+                  : waiting
+                    ? 'Check again'
+                    : Platform.OS === 'android'
+                      ? `Allow ${copy.usageAccess}`
+                      : 'Continue'
+              }
+              onPress={() => void ask(waiting)}
+              disabled={busy}
+              testID="onboarding-allow"
+            />
+          )}
+          {!granted && !!state && !sampleMode && (
+            <Button
+              kind="quiet"
+              label="Try demo data"
+              onPress={() => void openDemo()}
+              testID="onboarding-demo"
+            />
+          )}
+          {!granted && !(state && cannotShare(state.status)) && (
+            <Button
+              kind="quiet"
+              label="Skip for now"
+              onPress={() => {
+                // Skipped after the OS said no (or Settings was opened and left off) counts as denied.
+                if (!only) milestone('usage_access', state ? 'denied' : 'skipped');
+                onNext();
+              }}
+              testID="onboarding-skip-access"
+            />
+          )}
+        </>
+      }
+    >
+      <View style={{ gap: 18 }}>
+        <View
+          style={{
+            width: 56,
+            height: 56,
+            borderRadius: 14,
+            backgroundColor: color.ink,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Ionicons name="shield-checkmark-outline" size={28} color="#fff" />
+        </View>
+        <Heading
+          body={
+            Platform.OS === 'android'
+              ? 'Android opens Usage Access settings. Turn it on for screentime.md, then come back.'
+              : state
+                ? ''
+                : 'iOS will ask next.'
+          }
+        >
+          {/* App Review (5.1.1(iv)): before the iOS Screen Time prompt, no screen may ask to "Allow". */}
+          {Platform.OS === 'android' ? `Allow ${copy.usageAccess}` : copy.usageAccess}
+        </Heading>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Card style={{ flex: 1, gap: 6 }}>
+            <Text style={{ fontSize: 13, fontWeight: '600', color: color.good }}>We read</Text>
+            <Text style={{ fontSize: 13, lineHeight: 19, color: color.text2 }}>{copy.reads}</Text>
+          </Card>
+          <Card style={{ flex: 1, gap: 6 }}>
+            <Text style={{ fontSize: 13, fontWeight: '600', color: color.ink }}>We never</Text>
+            <Text style={{ fontSize: 13, lineHeight: 19, color: color.text2 }}>
+              Block apps or see your screen
+            </Text>
+          </Card>
+        </View>
+        {/* Google Play wants the use of app-usage data spelled out before Usage Access is asked. */}
+        <Text style={s.small} testID="usage-disclosure">
+          {Platform.OS === 'android'
+            ? 'Your app usage data is used only to build your notes. It stays on this phone unless you turn on screentime.md Cloud, which is end-to-end encrypted.'
+            : `Stays on this ${device} unless you turn on sync.`}
+        </Text>
+        {state && <Banner tone={granted ? 'good' : 'warn'}>{state.message}</Banner>}
       </View>
-      <Heading
-        body={
-          Platform.OS === 'android'
-            ? 'Android opens Usage Access settings. Turn it on for screentime.md, then come back.'
-            : 'iOS shows a Screen Time prompt. Choose Continue, then confirm with Face ID.'
-        }
-      >
-        {/* App Review (5.1.1(iv)): before the iOS Screen Time prompt, no screen may ask to "Allow". */}
-        {Platform.OS === 'android' ? `Allow ${copy.usageAccess}` : copy.usageAccess}
-      </Heading>
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <Card style={{ flex: 1, gap: 6 }}>
-          <Text style={{ fontSize: 13, fontWeight: '600', color: color.good }}>We read</Text>
-          <Text style={{ fontSize: 13, lineHeight: 19, color: color.text2 }}>{copy.reads}</Text>
-        </Card>
-        <Card style={{ flex: 1, gap: 6 }}>
-          <Text style={{ fontSize: 13, fontWeight: '600', color: color.ink }}>We never</Text>
-          <Text style={{ fontSize: 13, lineHeight: 19, color: color.text2 }}>
-            Block apps, see what's on screen, or send your usage anywhere you didn't pick.
-          </Text>
-        </Card>
-      </View>
-      <Text style={s.small} testID="usage-disclosure">
-        {`Your ${Platform.OS === 'android' ? 'app usage' : 'Screen Time'} data is used only to build your notes. It stays on this phone unless you turn on screentime.md Cloud, which is end-to-end encrypted.`}
-      </Text>
-      {state && <Banner tone={granted ? 'good' : 'warn'}>{state.message}</Banner>}
-      <View style={{ gap: 6 }}>
-        {granted || state?.status === 'limited' || state?.status === 'unavailable' ? (
-          <Button
-            label={only ? 'Done' : 'Continue'}
-            onPress={() => {
-              if (!only)
-                milestone('usage_access', granted ? 'granted' : (state?.status ?? 'unavailable'));
-              onNext();
-            }}
-            testID="onboarding-continue"
-          />
-        ) : (
-          <Button
-            label={
-              busy
-                ? 'Waiting…'
-                : state?.status === 'settings-opened'
-                  ? 'Check again'
-                  : Platform.OS === 'android'
-                    ? `Allow ${copy.usageAccess}`
-                    : 'Continue'
-            }
-            onPress={() => void ask(state?.status === 'settings-opened')}
-            disabled={busy}
-            testID="onboarding-allow"
-          />
-        )}
-        {!granted && !!state && !sampleMode && (
-          <Button
-            kind="outline"
-            label="See it with demo data"
-            onPress={() => void demo()}
-            testID="onboarding-demo"
-          />
-        )}
-        {!granted && (
-          <Button
-            kind="quiet"
-            label="Skip for now"
-            onPress={() => {
-              // Skipped after the OS said no (or Settings was opened and left off) counts as denied.
-              if (!only) milestone('usage_access', state ? 'denied' : 'skipped');
-              onNext();
-            }}
-            testID="onboarding-skip-access"
-          />
-        )}
-      </View>
-    </View>
+    </Step>
   );
 }
 
-/** @param {{onNext:()=>void}} props */
-function Destination({ onNext }) {
-  const st = useSettings();
+/** Where notes go: names only, with the picked folder's name once there is one.
+ * @param {{onChange:()=>void}} props */
+function DestinationCard({ onChange }) {
+  const { destination: dest } = useSettings();
   const [error, setError] = useState('');
-  const kind = st.destination.kind;
-  /** @param {import('../../core/settings.js').DestinationKind} k */
-  const choose = async (k) => {
+  /** @param {import('../../core/settings.js').DestinationKind} kind */
+  const choose = async (kind) => {
     setError('');
-    if (k === 'documents') {
-      updateSettings((x) => ({
-        ...x,
-        destination: { ...x.destination, kind: k, subfolder: 'Screen Time' },
-      }));
-      return;
-    }
-    // Everyone who finishes setup has Pro, so an endpoint is fine here; its URL is set in Export.
-    if (k === 'endpoint') {
-      updateSettings((x) => ({ ...x, destination: { ...x.destination, kind: k } }));
-      return;
-    }
-    try {
-      const folder = await pickFolder();
-      updateSettings((x) => ({
-        ...x,
-        destination: {
-          ...x.destination,
-          kind: k,
+    /** @type {Partial<typeof dest>} */
+    let change = { kind };
+    if (kind === 'documents') change = { kind, subfolder: 'Screen Time' };
+    if (kind === 'vault' || kind === 'files')
+      try {
+        const folder = await pickFolder();
+        change = {
+          kind,
           folderId: folder.id,
           folderName: folder.name,
-          subfolder: k === 'vault' ? 'Screen Time' : '',
-        },
-      }));
-    } catch (e) {
-      if (e instanceof Error && !/cancel/i.test(e.message)) setError(e.message);
-    }
+          subfolder: kind === 'vault' ? 'Screen Time' : '',
+        };
+      } catch (e) {
+        if (e instanceof Error && !/cancel/i.test(e.message)) setError(e.message);
+        return;
+      }
+    updateSettings((x) => ({ ...x, destination: { ...x.destination, ...change } }));
+    onChange();
   };
-  const folder =
-    kind === 'documents'
-      ? copy.documentsPath
-      : kind === 'endpoint'
-        ? st.destination.endpoint || 'Set up in Export'
-        : `${st.destination.folderName}/${st.destination.subfolder}`;
+  /** @type {[import('../../core/settings.js').DestinationKind,string][]} */
+  const options = [
+    ['vault', 'Obsidian'],
+    ['files', copy.folderShortTitle],
+    ['documents', copy.onThisPhone],
+    ['endpoint', 'Your own server'],
+  ];
   return (
-    <View style={{ gap: 18 }}>
-      <Heading body="One Markdown note per day. Add JSON or CSV later in Export.">
-        Where should notes go?
-      </Heading>
+    <>
       <Card padded={false}>
-        <Choice
-          first
-          mark="radio"
-          checked={kind === 'vault'}
-          onPress={() => void choose('vault')}
-          title="Obsidian vault"
-          hint="Pick your vault folder. Notes land in Screen Time/."
-          testID="dest-vault"
-        />
-        <Choice
-          mark="radio"
-          checked={kind === 'files'}
-          onPress={() => void choose('files')}
-          title={copy.folderTitle}
-          hint={copy.folderHint}
-          testID="dest-files"
-        />
-        <Choice
-          mark="radio"
-          checked={kind === 'documents'}
-          onPress={() => void choose('documents')}
-          title={copy.onThisPhone}
-          hint={copy.documentsHint}
-          testID="dest-documents"
-        />
-        <Choice
-          mark="radio"
-          checked={kind === 'endpoint'}
-          onPress={() => void choose('endpoint')}
-          title="Your own endpoint"
-          hint="POST JSON to a URL you control. You set the URL in Export after setup."
-          testID="dest-endpoint"
-        />
-      </Card>
-      <Card style={{ gap: 2 }}>
-        <Text style={{ fontSize: 12, color: color.muted }}>
-          {kind === 'endpoint' ? 'Endpoint' : 'Saving to'}
-        </Text>
-        <Text style={[mono, { fontSize: 13, color: color.ink }]} testID="dest-folder">
-          {folder}
-        </Text>
+        {options.map(([kind, title], i) => (
+          <Choice
+            key={kind}
+            first={!i}
+            mark="radio"
+            checked={dest.kind === kind}
+            onPress={() => void choose(kind)}
+            title={title}
+            hint={
+              dest.kind === kind && (kind === 'vault' || kind === 'files') ? dest.folderName : ''
+            }
+            testID={`dest-${kind}`}
+          />
+        ))}
       </Card>
       {!!error && <Banner tone="warn">{error}</Banner>}
-      <Button
-        label="Continue"
-        onPress={() => {
-          milestone('destination', kind);
-          onNext();
-        }}
-        testID="onboarding-continue"
-      />
-    </View>
+    </>
   );
 }
 
-/** A radio box for step 5.
- * @param {{checked:boolean,onPress:()=>void,title:string,badge?:string,hint:string,testID:string}} props */
-function Option({ checked, onPress, title, badge, hint, testID }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityState={{ checked }}
-      accessibilityLabel={title}
-      testID={testID}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        gap: 12,
-        padding: 14,
-        borderRadius: 14,
-        backgroundColor: color.card,
-        borderWidth: checked ? 2 : 1,
-        borderColor: checked ? color.accent : color.line,
-      }}
-    >
-      <View
-        style={{
-          width: 20,
-          height: 20,
-          marginTop: 1,
-          borderRadius: 10,
-          borderWidth: checked ? 6 : 2,
-          borderColor: checked ? color.accent : '#949494',
-        }}
-      />
-      <View style={{ flex: 1, gap: 3 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Text style={{ fontSize: 16, fontWeight: '600', color: color.ink }}>{title}</Text>
-          {!!badge && <Badge tone="accent">{badge}</Badge>}
-        </View>
-        <Text style={{ fontSize: 13, lineHeight: 18, color: color.text2 }}>{hint}</Text>
-      </View>
-    </Pressable>
-  );
-}
-
-/** Optional: see the Mac here too, through a shared folder or screentime.md Cloud. Cloud is Pro,
- * so choosing it is only recorded here; its setup opens right after the trial or purchase.
- * @param {{onNext:()=>void}} props */
-function SyncStep({ onNext }) {
-  const [state, setState] = useState(syncState());
-  const [kind, setKind] = useState(prefs().cloudChosen ? 'cloud' : 'folder');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const choose = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      await chooseSyncFolder();
-      updatePrefs({ cloudChosen: false });
-      void syncBackgroundTask().catch(() => {});
-    } catch (e) {
-      if (e instanceof Error && !/cancel/i.test(e.message)) setError(e.message);
-    } finally {
-      setState(syncState());
-      setBusy(false);
-    }
-  };
-  const cloud = kind === 'cloud';
-  return (
-    <View style={{ gap: 18 }}>
-      <Heading body="Install screentime.md on your Mac and both apps show all your devices. Pick how they meet.">
-        See your Mac here too
-      </Heading>
-      <View style={{ gap: 8 }} accessibilityRole="radiogroup" accessibilityLabel="Sync">
-        <Option
-          checked={!cloud}
-          onPress={() => setKind('folder')}
-          title={copy.syncOptionFolder}
-          hint={copy.syncOptionFolderHint}
-          testID="sync-option-folder"
-        />
-        <Option
-          checked={cloud}
-          onPress={() => setKind('cloud')}
-          title="screentime.md Cloud"
-          badge="No folder needed"
-          hint="Pair your Mac with a code. Turns on with your trial."
-          testID="sync-option-cloud"
-        />
-      </View>
-      <View
-        style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start', paddingHorizontal: 2 }}
-      >
-        <Ionicons name="lock-closed-outline" size={16} color={color.text2} />
-        <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, color: color.text2 }}>
-          {cloud
-            ? 'End-to-end encrypted: the server never sees an app, a site, a date or a minute.'
-            : 'Files move only through your folder. No server.'}
-        </Text>
-      </View>
-      {!!state.folderId && (
-        <Banner tone="good">
-          {state.viewOnly
-            ? `Connected to ${state.folderName || 'your folder'}. ${copy.noOwnDataConnected}`
-            : `Syncing with ${state.folderName || 'your folder'}. Devices that write there too show up on Today.`}
-        </Banner>
-      )}
-      {!!error && <Banner tone="warn">{error}</Banner>}
-      <View style={{ gap: 6 }}>
-        {state.folderId ? (
-          <Button
-            label="Continue"
-            onPress={() => {
-              milestone('sync_choice', 'folder');
-              onNext();
-            }}
-            testID="onboarding-continue"
-          />
-        ) : cloud ? (
-          <Button
-            label="Use screentime.md Cloud"
-            onPress={() => {
-              updatePrefs({ cloudChosen: true });
-              milestone('sync_choice', 'cloud');
-              onNext();
-            }}
-            testID="onboarding-sync-cloud"
-          />
-        ) : (
-          <Button
-            label={busy ? 'Syncing…' : 'Choose sync folder'}
-            onPress={() => void choose()}
-            disabled={busy || sampleMode}
-            testID="onboarding-sync-choose"
-          />
-        )}
-        {!state.folderId && (
-          <Button
-            kind="quiet"
-            label="Skip, I only use this phone"
-            onPress={() => {
-              updatePrefs({ cloudChosen: false });
-              milestone('sync_choice', 'skipped');
-              onNext();
-            }}
-            testID="onboarding-skip-sync"
-          />
-        )}
-      </View>
-      <Text style={[s.small, { textAlign: 'center' }]}>
-        {sampleMode && !cloud
-          ? 'Sample data build: folder sync is off.'
-          : 'You can set this up later in Export › Sync with your computer.'}
-      </Text>
-    </View>
-  );
-}
-
-/** Where the first note goes, as "Screen Time/2026-11-29.md".
- * @param {import('../../core/settings.js').Settings['destination']} d @param {string} date */
-function notePath(d, date) {
-  return `${d.subfolder || d.folderName || copy.documentsRoot}/${date}.md`;
-}
-
-/** The first note: the free proof before the paywall. Without Screen Time access it shows
- * fictional sample data, labelled, instead of an empty card, and saves nothing.
- * @param {{onNext:()=>void,sample:boolean,saved:SavedNote|null,onSaved:(note:SavedNote)=>void}} props */
-function FirstNote({ onNext, sample, saved, onSaved }) {
+/** Where notes go, and yesterday as the first one: the free proof before the paywall. Without Screen
+ * Time access there is nothing to save, so it doesn't ask where (Export does later); it shows
+ * fictional sample data, labelled, instead of an empty card, and saves nothing. When access was
+ * skipped or refused, Continue asks once more; when it is granted, the real note takes over.
+ * @param {{onNext:()=>void,access:string,onStatus:(status:string)=>void,saved:boolean,onSaved:(saved:boolean)=>void}} props */
+function FirstNote({ onNext, access, onStatus, saved, onSaved }) {
+  const sample = access !== 'authorized';
+  const viewOnly = cannotShare(access);
+  const asking = useAccess(access, (status) => {
+    if (status === 'authorized') milestone('usage_access', 'granted');
+    onStatus(status);
+  });
   const st = useSettings();
   const date = addDays(today(), -1);
   const [data, setData] = useState(
@@ -768,6 +490,7 @@ function FirstNote({ onNext, sample, saved, onSaved }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     milestones.record('first_note', sample ? 'sample' : 'real');
+    setData(null);
     if (sample) {
       setData(sampleDay(date));
       return;
@@ -776,18 +499,6 @@ function FirstNote({ onNext, sample, saved, onSaved }) {
       .then(setData)
       .catch((e) => setError(e instanceof Error ? e.message : 'Screen time could not be read.'));
   }, [date, sample]);
-  const main = data?.apps[0]?.series[0];
-  const top = main
-    ? [...main.hours]
-        .filter((h) => h.minutes !== null)
-        .sort((a, b) => (b.minutes ?? 0) - (a.minutes ?? 0))
-        .slice(0, 3)
-    : [];
-  const stats = {
-    minutes: main ? formatMinutes(main.minutes) : '—',
-    pickups: main?.pickups === null || main?.pickups === undefined ? '—' : String(main.pickups),
-    unknown: main ? String(main.unknownHours.length) : '24',
-  };
   // An endpoint has no URL yet during setup, so the first note goes to the app's own folder
   // for this one run; the endpoint stays the destination.
   const endpoint = st.destination.kind === 'endpoint';
@@ -805,122 +516,164 @@ function FirstNote({ onNext, sample, saved, onSaved }) {
       const entry = await runExport([date], 'first', endpoint ? { destination: target } : {});
       milestone('first_note_result', 'saved');
       setMessage(
-        endpoint ? `${entry.message} Your endpoint takes over once its URL is set.` : entry.message,
+        endpoint
+          ? `${entry.message} Your server takes over once its URL is set in Export.`
+          : entry.message,
       );
-      onSaved({
-        path: notePath(endpoint ? target : currentSettings().destination, date),
-        ...stats,
-        sample: sampleMode,
-      });
+      onSaved(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The note could not be saved.');
     } finally {
       setBusy(false);
     }
   };
-  const labelled = sample || sampleMode;
+  const skip = () => {
+    if (!sample) milestone('destination', st.destination.kind);
+    if (!saved) milestone('first_note_result', 'skipped');
+    onNext();
+  };
+  const askAgain = async () => {
+    const status = await asking.ask(asking.waiting);
+    // Granted: the real note takes over here. Android opened Settings: the answer comes back with
+    // the app. Anything else is an answer too, so setup goes on.
+    if (status !== 'authorized' && status !== 'settings-opened') skip();
+  };
   return (
-    <View style={{ gap: 16 }}>
-      <Heading body={copy.readJustNow}>Here's yesterday, as a note</Heading>
-      <Card padded={false}>
-        <View
-          style={{
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            paddingHorizontal: 14,
-            paddingVertical: 10,
-            borderBottomWidth: 1,
-            borderBottomColor: color.faint,
-          }}
-        >
-          <Text style={[mono, { fontSize: 11, color: color.muted }]}>{date}.md</Text>
-          {labelled && <Badge tone="warn">Sample</Badge>}
-        </View>
-        {!data && !error && <ActivityIndicator style={{ margin: 24 }} />}
-        {data && (
-          <View style={{ padding: 14, gap: 10 }} testID="first-note-card">
-            <Text style={{ fontSize: 18, fontWeight: '700', color: color.ink }}>
-              {dateTitle(date)}
+    <Step
+      footer={
+        sample && !viewOnly ? (
+          <>
+            <Button
+              label={asking.busy ? 'Waiting…' : 'Continue'}
+              onPress={() => void askAgain()}
+              disabled={asking.busy}
+              testID="onboarding-ask-again"
+            />
+            <Button
+              kind="quiet"
+              label="Not now"
+              onPress={skip}
+              disabled={asking.busy}
+              testID="onboarding-not-now"
+            />
+          </>
+        ) : sample || saved ? (
+          <Button label="Continue" onPress={skip} testID="onboarding-continue" />
+        ) : (
+          <>
+            <Button
+              label={busy ? 'Saving…' : 'Save my first note'}
+              onPress={() => void save()}
+              disabled={busy || !data}
+              testID="onboarding-save"
+            />
+            <Button kind="quiet" label="Skip" onPress={skip} testID="onboarding-skip-save" />
+          </>
+        )
+      }
+    >
+      <View style={{ gap: 16 }}>
+        {sample ? (
+          <View style={{ gap: 8 }}>
+            <Heading>Here's a sample note</Heading>
+            <Text style={s.body} testID="first-note-sample">
+              {viewOnly
+                ? `This ${copy.deviceNoun} can't share its own screen time.`
+                : `Yours needs ${copy.usageAccess}.`}
             </Text>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <Mini label="Screen time" value={stats.minutes} />
-              <Mini label="Pickups" value={stats.pickups} />
-              <Mini label="Unknown hours" value={stats.unknown} />
-            </View>
-            {top.map((h) => (
-              <View
-                key={h.hour}
-                style={{
-                  flexDirection: 'row',
-                  gap: 8,
-                  paddingVertical: 4,
-                  borderTopWidth: 1,
-                  borderTopColor: color.faint,
-                }}
-              >
-                <Text style={[mono, { width: 48, fontSize: 13, color: color.ink }]}>
-                  {hourLabel(h.hour)}
-                </Text>
-                <Text style={{ flex: 1, fontSize: 13, color: color.text2 }} numberOfLines={1}>
-                  {h.apps
-                    .slice(0, 2)
-                    .map((a) => a.name)
-                    .join(', ')}
-                </Text>
-                <Text style={[mono, { fontSize: 13, color: color.ink }]}>
-                  {Math.round(h.minutes ?? 0)}
-                </Text>
-              </View>
-            ))}
-            {!main && (
-              <Text style={s.small}>
-                No screen-time records for yesterday. The note will say so.
-              </Text>
-            )}
           </View>
+        ) : (
+          <Heading>Where should notes go?</Heading>
         )}
-      </Card>
-      {sample ? (
-        <Banner testID="first-note-sample">
-          Sample data: this phone can't read its own screen time yet, so these numbers aren't yours.
-        </Banner>
-      ) : (
-        <Text style={[mono, { fontSize: 12, color: color.text2 }]} testID="first-note-path">
-          {endpoint ? `${copy.documentsRoot}/Screen Time` : notePath(st.destination, date)}
-        </Text>
+        {!sample && (
+          <DestinationCard
+            onChange={() => {
+              setMessage('');
+              onSaved(false);
+            }}
+          />
+        )}
+        <NoteCard date={date} data={data} sample={sample || sampleMode} failed={!!error} />
+        {!!message && <Banner tone="good">{message}</Banner>}
+        {!!error && <Banner tone="warn">{error}</Banner>}
+      </View>
+    </Step>
+  );
+}
+
+/** A day's note: its totals and its three busiest hours.
+ * @param {{date:string,data:import('../../client/data.js').Loaded|null,sample:boolean,failed?:boolean}} props */
+function NoteCard({ date, data, sample, failed }) {
+  const main = data?.apps[0]?.series[0];
+  const top = main
+    ? [...main.hours]
+        .filter((h) => h.minutes !== null)
+        .sort((a, b) => (b.minutes ?? 0) - (a.minutes ?? 0))
+        .slice(0, 3)
+    : [];
+  const stats = {
+    minutes: main ? formatMinutes(main.minutes) : '—',
+    pickups: main?.pickups === null || main?.pickups === undefined ? '—' : String(main.pickups),
+    unknown: main ? String(main.unknownHours.length) : '24',
+  };
+  return (
+    <Card padded={false}>
+      <View
+        style={{
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          borderBottomWidth: 1,
+          borderBottomColor: color.faint,
+        }}
+      >
+        <Text style={[mono, { fontSize: 11, color: color.muted }]}>{date}.md</Text>
+        {sample && <Badge tone="warn">Sample</Badge>}
+      </View>
+      {!data && !failed && <ActivityIndicator style={{ margin: 24 }} />}
+      {data && (
+        <View style={{ padding: 14, gap: 10 }} testID="first-note-card">
+          <Text style={{ fontSize: 18, fontWeight: '700', color: color.ink }}>
+            {dateTitle(date)}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Mini label="Screen time" value={stats.minutes} />
+            <Mini label="Pickups" value={stats.pickups} />
+            <Mini label="Unknown hours" value={stats.unknown} />
+          </View>
+          {top.map((h) => (
+            <View
+              key={h.hour}
+              style={{
+                flexDirection: 'row',
+                gap: 8,
+                paddingVertical: 4,
+                borderTopWidth: 1,
+                borderTopColor: color.faint,
+              }}
+            >
+              <Text style={[mono, { width: 48, fontSize: 13, color: color.ink }]}>
+                {hourLabel(h.hour)}
+              </Text>
+              <Text style={{ flex: 1, fontSize: 13, color: color.text2 }} numberOfLines={1}>
+                {h.apps
+                  .slice(0, 2)
+                  .map((a) => a.name)
+                  .join(', ')}
+              </Text>
+              <Text style={[mono, { fontSize: 13, color: color.ink }]}>
+                {Math.round(h.minutes ?? 0)}
+              </Text>
+            </View>
+          ))}
+          {!main && (
+            <Text style={s.small}>No screen-time records for yesterday. The note will say so.</Text>
+          )}
+        </View>
       )}
-      {!!message && <Banner tone="good">{message}</Banner>}
-      {!!error && <Banner tone="warn">{error}</Banner>}
-      {sample || saved ? (
-        <Button
-          label="Continue"
-          onPress={() => {
-            if (!saved) milestone('first_note_result', 'skipped');
-            onNext();
-          }}
-          testID="onboarding-continue"
-        />
-      ) : (
-        <Button
-          label={busy ? 'Saving…' : 'Save my first note'}
-          onPress={() => void save()}
-          disabled={busy || !data}
-          testID="onboarding-save"
-        />
-      )}
-      {!sample && !saved && (
-        <Button
-          kind="quiet"
-          label="Continue without saving"
-          onPress={() => {
-            milestone('first_note_result', 'skipped');
-            onNext();
-          }}
-          testID="onboarding-skip-save"
-        />
-      )}
-    </View>
+    </Card>
   );
 }
 
@@ -934,16 +687,16 @@ function Mini({ label, value }) {
   );
 }
 
-/** Step 7: the hard paywall. No close button and no "not now": the ways forward are a trial or
- * purchase, Restore, or Back to an earlier step.
- * @param {{note:SavedNote|null,onPro:(offer:Offer|null)=>Promise<void>}} props */
-function Paywall({ note, onPro }) {
-  const st = useSettings();
+/** Step 4: the hard paywall. No close button and no "not now": the ways forward are a trial or
+ * purchase, Restore, or Back to an earlier step. `viewOnly`: this phone can't share its own screen
+ * time, so the pitch is the Mac's.
+ * @param {{viewOnly:boolean,onPro:(offer:Offer|null)=>Promise<void>}} props */
+function Paywall({ viewOnly, onPro }) {
+  const { testID, header } = useContext(StepContext);
   const pro = usePro();
   const plans = usePlans(onPro, 'onboarding');
   const [busy, setBusy] = useState(false);
-  const at = clock(st.schedule.minuteOfDay);
-  // What step 7 offered once the store answered, for the default (yearly) plan: a trial, a plain
+  // What step 4 offered once the store answered, for the default (yearly) plan: a trial, a plain
   // subscription, no plans (store unavailable), or nothing to buy because Pro is already active.
   const yearly = plans.offers?.yearly;
   const offered = pro
@@ -964,143 +717,206 @@ function Paywall({ note, onPro }) {
     reported.current = true;
     milestone('paywall_offer', offered);
   }, [offered]);
-  const body =
-    st.destination.kind === 'endpoint'
-      ? `Yesterday's screen time goes to your endpoint at ${at}, once you set its URL in Export. No tapping.`
-      : `Yesterday's screen time lands in ${notesPlace(st)} at ${at}. No tapping.`;
   return (
-    <View style={{ gap: 18 }}>
-      <PaywallSplit
-        pitch={
-          <>
-            <View style={{ gap: 6 }}>
-              <Text style={{ fontSize: 13, fontWeight: '600', color: color.accentInk }}>
-                screentime.md Pro
-              </Text>
-              <Heading body={body}>A note like that, every morning</Heading>
-            </View>
-            {note && (
-              <Card style={{ gap: 10, paddingVertical: 12, paddingHorizontal: 14 }} padded={false}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Ionicons name="checkmark" size={16} color={color.good} />
-                  <Text style={{ flex: 1, fontSize: 13, fontWeight: '600', color: color.goodInk }}>
-                    Your first note is saved
-                  </Text>
-                  {note.sample && <Badge tone="warn">Sample</Badge>}
-                </View>
-                <Text style={[mono, { fontSize: 12, color: color.text2 }]}>{note.path}</Text>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <Mini label="Observed" value={note.minutes} />
-                  <Mini label="Pickups" value={note.pickups} />
-                  <Mini label="Unknown hours" value={note.unknown} />
-                </View>
-              </Card>
+    <PaywallLayout
+      testID={testID}
+      header={header}
+      pitch={
+        <>
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 13, fontWeight: '600', color: color.accentInk }}>
+              screentime.md Pro
+            </Text>
+            {viewOnly ? (
+              <Heading body={`This ${copy.deviceNoun} can't share its own.`}>
+                {`Your Mac's screen time, on ${Platform.OS === 'android' ? 'your phone' : device}`}
+              </Heading>
+            ) : (
+              <Heading>A note like that, every morning</Heading>
             )}
-            <ProPoints />
-          </>
-        }
-        plans={
-          pro ? (
-            <View style={{ gap: 10 }}>
-              <Banner tone="good">{`Pro is active on this ${copy.storeAccount}.`}</Banner>
+          </View>
+          <ProPoints viewOnly={viewOnly} />
+        </>
+      }
+      plans={
+        pro ? (
+          <Banner tone="good">{`Pro is active on this ${copy.storeAccount}.`}</Banner>
+        ) : (
+          <View style={{ gap: 14 }}>
+            <PlanList
+              offers={plans.offers}
+              loading={plans.loading}
+              plan={plans.plan}
+              onPick={plans.setPlan}
+            />
+            {viewOnly && !sampleMode && (
               <Button
-                label={busy ? 'Finishing…' : 'Finish setup'}
-                disabled={busy}
-                onPress={() => {
-                  setBusy(true);
-                  void onPro(null).finally(() => setBusy(false));
-                }}
-                testID="onboarding-finish"
+                kind="quiet"
+                label="Try demo data"
+                onPress={() => void openDemo()}
+                testID="onboarding-demo"
               />
-            </View>
-          ) : (
-            <>
-              <PlanList
-                offers={plans.offers}
-                loading={plans.loading}
-                plan={plans.plan}
-                onPick={plans.setPlan}
-              />
-              {!!plans.offer?.trial && <TrialTimeline offer={plans.offer} />}
-              <BuyFooter plans={plans} />
-            </>
-          )
-        }
-      />
-    </View>
+            )}
+          </View>
+        )
+      }
+      footer={
+        pro ? (
+          <Button
+            label={busy ? 'Finishing…' : 'Finish setup'}
+            disabled={busy}
+            onPress={() => {
+              setBusy(true);
+              void onPro(null).finally(() => setBusy(false));
+            }}
+            testID="onboarding-finish"
+          />
+        ) : (
+          <BuyFooter plans={plans} />
+        )
+      }
+    />
   );
 }
 
-/** "Dec 5". @param {number} ms */
-const day = (ms) =>
-  new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric' }).toUpperCase();
+/** "Jan 5". @param {number} ms */
+const day = (ms) => new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric' });
+
+const openSync = () => {
+  router.replace('/');
+  router.push('/sync');
+};
 
 /** After the trial or purchase: what happens next, with real dates.
- * @param {{offer:Offer|null,warning:string}} props */
-function Started({ offer, warning }) {
+ * @param {{offer:Offer|null,warning:string,viewOnly:boolean}} props */
+function Started({ offer, warning, viewOnly }) {
   const st = useSettings();
   const ent = entitlement();
-  const cloud = prefs().cloudChosen;
   const now = Date.now();
   const trialEnds =
     ent.trialEndsAt ?? (offer?.trial ? now + trialLengthDays(offer.trialLength) * 86400000 : null);
   const inTrial = trialEnds !== null && trialEnds > now;
-  const next = nextOccurrence(st.schedule, now);
-  const weekly = st.schedule.repeat === 'weekly';
-  const endpoint = st.destination.kind === 'endpoint';
-  const needsUrl = endpoint && !st.destination.endpoint;
+  const next = nextOccurrence(firstSchedule(st), now);
+  const weekly = firstSchedule(st).repeat === 'weekly';
+  const needsUrl = st.destination.kind === 'endpoint' && !st.destination.endpoint;
+  const connected = !!syncState().folderId;
+  const needsMac = viewOnly && !connected;
   const period = (offer?.id ?? ent.plan) === 'weekly' ? 'week' : 'year';
-  /** @type {[string,string,string,string][]} icon, when, title, body */
+  const { reminder, remindMe } = useTrialReminder(inTrial ? trialEnds : null);
+  /** @type {{icon:string,title:string,body:string,action?:React.ReactNode}[]} */
   const rows = [
-    [
-      'document-text-outline',
-      next === null ? 'SOON' : whenLabel(next).toUpperCase(),
-      weekly ? 'First weekly note' : 'First daily note',
-      needsUrl
-        ? "Set your endpoint's URL in Export, then every day is sent there."
-        : endpoint
-          ? 'Yesterday’s screen time is sent to your endpoint.'
-          : `Yesterday's screen time lands in ${notesPlace(st)}.`,
-    ],
+    {
+      icon: 'document-text-outline',
+      title: weekly ? 'First weekly note' : 'First note',
+      body: needsUrl
+        ? "Set your server's URL first"
+        : needsMac
+          ? 'After you connect your Mac'
+          : next === null
+            ? 'Soon'
+            : whenLabel(next),
+    },
   ];
   if (inTrial && trialEnds !== null) {
-    rows.push([
-      'notifications-outline',
-      day(trialEnds - 2 * 86400000),
-      'A reminder',
-      'A notification two days before the trial ends.',
-    ]);
-    rows.push([
-      'time-outline',
-      day(trialEnds),
-      'Trial ends',
-      `${offer?.price ? `${offer.price} for the ${period}` : 'Your plan starts'}, unless you cancel before then.`,
-    ]);
+    if (reminder === 'off')
+      rows.push({
+        icon: 'notifications-outline',
+        title: 'No trial reminder',
+        body: 'Notifications are off',
+      });
+    else if (reminder === 'ask' || reminder === 'scheduled')
+      rows.push({
+        icon: 'notifications-outline',
+        title: 'Trial reminder',
+        body: day(trialReminderAt(trialEnds)),
+        action:
+          reminder === 'ask' ? (
+            <RemindMeButton onPress={remindMe} testID="started-remind" />
+          ) : (
+            <Ionicons
+              name="checkmark"
+              size={18}
+              color={color.good}
+              accessibilityLabel="Reminder set"
+              testID="started-reminder-set"
+            />
+          ),
+      });
+    rows.push({
+      icon: 'time-outline',
+      title: 'Trial ends',
+      body: `${day(trialEnds)}${offer?.price ? `, then ${offer.price} a ${period}` : ''}`,
+    });
   }
-  const see = () => router.replace('/');
+  if (!connected && !needsMac)
+    rows.push({
+      icon: 'laptop-outline',
+      title: 'Your Mac',
+      body: 'See it here too',
+      action: <RowButton label="Connect" onPress={openSync} testID="started-sync" />,
+    });
+  const setup = needsUrl || needsMac;
+  // With large text the reminder button goes under its row's text.
+  const stacked = useLargeText();
   return (
-    <View style={{ gap: 22, paddingTop: 48 }}>
-      <View
-        style={{
-          width: 56,
-          height: 56,
-          borderRadius: 28,
-          backgroundColor: color.goodSoft,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Ionicons name="checkmark" size={28} color={color.good} />
-      </View>
-      <Heading
-        body={`${inTrial ? 'Your trial is on' : 'Pro is active'} and ${weekly ? 'weekly' : 'daily'} notes are scheduled.${needsUrl || cloud ? '' : ' Nothing else to do.'}`}
-      >
-        You're all set
-      </Heading>
-      <Card>
-        {rows.map(([icon, when, title, body], i) => (
-          <View key={title} style={{ flexDirection: 'row', gap: 14 }}>
-            <View style={{ alignItems: 'center', width: 28 }}>
+    <Step
+      footer={
+        <>
+          {needsUrl ? (
+            <Button
+              label="Set up your server"
+              onPress={() => router.replace('/export')}
+              testID="started-endpoint"
+            />
+          ) : needsMac ? (
+            <Button label="Connect your Mac" onPress={openSync} testID="started-mac" />
+          ) : null}
+          <Button
+            kind={setup ? 'quiet' : 'primary'}
+            label="See today"
+            onPress={() => router.replace('/')}
+            testID="started-today"
+          />
+          {ent.plan !== 'lifetime' && (
+            <Button
+              kind="quiet"
+              label="Manage subscription"
+              onPress={() => void manageSubscriptions().catch(() => {})}
+              testID="started-manage"
+            />
+          )}
+        </>
+      }
+    >
+      <View style={{ gap: 22, paddingTop: 48 }}>
+        <View
+          style={{
+            width: 56,
+            height: 56,
+            borderRadius: 28,
+            backgroundColor: color.goodSoft,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Ionicons name="checkmark" size={28} color={color.good} />
+        </View>
+        <Heading>You're all set</Heading>
+        <Card padded={false}>
+          {rows.map(({ icon, title, body, action }, i) => (
+            <View
+              key={icon}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 12,
+                minHeight: 64,
+                paddingHorizontal: 14,
+                paddingVertical: 10,
+                borderTopWidth: i ? 1 : 0,
+                borderTopColor: color.faint,
+              }}
+            >
               <View
                 style={{
                   width: 28,
@@ -1117,55 +933,17 @@ function Started({ offer, warning }) {
                   color={i ? color.text2 : '#fff'}
                 />
               </View>
-              {i < rows.length - 1 && (
-                <View
-                  style={{ width: 2, flex: 1, backgroundColor: color.line, marginVertical: 4 }}
-                />
-              )}
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>{title}</Text>
+                <Text style={{ fontSize: 13, lineHeight: 18, color: color.text2 }}>{body}</Text>
+                {stacked && !!action && <View style={{ alignItems: 'flex-start' }}>{action}</View>}
+              </View>
+              {!stacked && action}
             </View>
-            <View style={{ flex: 1, gap: 2, paddingBottom: i < rows.length - 1 ? 14 : 0 }}>
-              <Text style={{ fontSize: 12, fontWeight: '600', color: color.muted }}>{when}</Text>
-              <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>{title}</Text>
-              <Text style={{ fontSize: 13, lineHeight: 18, color: color.text2 }}>{body}</Text>
-            </View>
-          </View>
-        ))}
-      </Card>
-      {!!warning && <Banner tone="warn">{warning}</Banner>}
-      <View style={{ gap: 6 }}>
-        {cloud ? (
-          <Button
-            label="Set up screentime.md Cloud"
-            onPress={() => {
-              // Cloud was chosen in step 5; start or join it now that Pro is on.
-              updatePrefs({ cloudChosen: false });
-              router.replace('/');
-              router.push('/sync');
-            }}
-            testID="started-cloud"
-          />
-        ) : needsUrl ? (
-          <Button
-            label="Set up your endpoint"
-            onPress={() => router.replace('/export')}
-            testID="started-endpoint"
-          />
-        ) : null}
-        <Button
-          kind={cloud || needsUrl ? 'quiet' : 'primary'}
-          label="See today"
-          onPress={see}
-          testID="started-today"
-        />
-        {ent.plan !== 'lifetime' && (
-          <Button
-            kind="quiet"
-            label="Manage subscription"
-            onPress={() => void manageSubscriptions().catch(() => {})}
-            testID="started-manage"
-          />
-        )}
+          ))}
+        </Card>
+        {!!warning && <Banner tone="warn">{warning}</Banner>}
       </View>
-    </View>
+    </Step>
   );
 }

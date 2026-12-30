@@ -32,6 +32,10 @@ steps:
 
   - echo: Open Export. Expect Android destination names (Folder, In the app)
   - tap: { id: tab-export }
+  - await: { visible: { id: destination-row } }
+  - await: { idle: true }
+  - tap: { id: destination-row }
+  - await: { visible: { id: dest-documents } }
   - await:
       text: { in: { id: dest-files }, contains: Any folder on this phone }
   - await:

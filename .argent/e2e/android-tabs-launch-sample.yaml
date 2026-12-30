@@ -19,10 +19,12 @@ steps:
       timeout: 20000
   - tap: { id: tab-export }
   - await: { idle: true }
-  - scroll-to:
-      target: { id: dest-files }
-  - assert:
-      visible: { id: dest-files }
+  - tap: { id: destination-row }
+  - await: { visible: { id: dest-files } }
+  - await: { idle: true }
+  - tap: { id: destination-done }
+  - await: { visible: { id: export-run } }
+  - await: { idle: true }
   - tap: { id: tab-today }
   - await:
       visible: { id: today-total }

@@ -1,6 +1,6 @@
 # Phone scheduled-export failure path: one day fails, the others still export, and tapping the
 # "export needs attention" notification retries only the failed day.
-# 1. Allow notifications (Scheduled exports → Notify on failure off/on → iOS prompt → Allow).
+# 1. Allow notifications (Scheduled exports → Notify me if it fails off/on → iOS prompt → Allow).
 # 2. Seed a due custom schedule (every 2 days from today at 00:00, 2 days per run, include today)
 #    with automatic retry OFF and a folder where yesterday's note goes, then launch: the catch-up
 #    run writes the day before yesterday and today, fails yesterday ("A folder named … is in the
@@ -25,18 +25,22 @@ version: 2
 requires:
   platform: ios
 steps:
-  - echo: Launch; open Export → Scheduled exports to allow notifications
+  - echo: Launch; open Export → the automation's editor to allow notifications
   - launch: tech.isolated.screentime
-  - await: { visible: { id: tile-yesterday }, timeout: 30000 }
+  - await: { visible: { id: tab-export }, timeout: 30000 }
   - await: { idle: true }
   - tap: { id: tab-export }
-  - await: { visible: { id: schedule-row }, timeout: 10000 }
+  - await: { visible: { id: automation-0 }, timeout: 10000 }
   - await: { idle: true }
-  - tap: { id: schedule-row }
+  - tap: { id: automation-0 }
+  - await: { visible: { id: automation-edit }, timeout: 10000 }
+  - await: { idle: true }
+  - tap: { id: automation-edit }
+  - scroll-to: { target: { id: schedule-notify } }
   - await: { visible: { id: schedule-notify }, timeout: 10000 }
   - await: { idle: true }
 
-  - echo: 'Turn Notify on failure off, then on: expect the iOS notification prompt; allow it'
+  - echo: 'Turn Notify me if it fails off, then on: expect the iOS notification prompt; allow it'
   - tap: { id: schedule-notify }
   - tap: { id: schedule-notify }
   # Raw waits kept: the prompt is a system alert, outside the tree the runner reads.

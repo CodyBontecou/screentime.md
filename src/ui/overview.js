@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { Card, color, mono, s, series, seriesOther, useLayout } from './kit.js';
+import { Card, color, mono, s, series, seriesOther, useLargeText, useLayout } from './kit.js';
 import { formatMinutes, hourLabel } from '../../core/summary.js';
 import { donutArcs, sharePct } from '../../core/overview.js';
 
@@ -74,7 +74,10 @@ export function StatTiles({ tiles }) {
               {/* @ts-ignore Ionicons names are a large union; these are fixed strings. */}
               <Ionicons name={t.icon} size={12} color={t.tint} />
             </View>
-            <Text style={[s.label, { paddingLeft: 0, fontSize: 10 }]} numberOfLines={1}>
+            <Text
+              style={[s.label, { paddingLeft: 0, fontSize: 10, flexShrink: 1 }]}
+              numberOfLines={1}
+            >
               {t.label}
             </Text>
           </View>
@@ -113,6 +116,7 @@ const insightIcons = /** @type {Record<string,string>} */ ({
 /** A sideways-scrolling row of insight chips.
  * @param {{insights:import('../../core/overview.js').Insight[],testID?:string,idPrefix?:string}} props */
 export function InsightStrip({ insights, testID, idPrefix = 'insight-' }) {
+  const { width } = useLayout();
   if (!insights.length) return null;
   return (
     <ScrollView
@@ -141,12 +145,14 @@ export function InsightStrip({ insights, testID, idPrefix = 'insight-' }) {
                 paddingHorizontal: 10,
                 paddingVertical: 8,
                 borderRadius: 12,
+                // Large text wraps inside the screen instead of running past it.
+                maxWidth: width - 40,
               },
             ]}
           >
             {/* @ts-ignore fixed icon names */}
             <Ionicons name={insightIcons[i.icon] ?? 'ellipse-outline'} size={14} color={tint} />
-            <Text style={{ fontSize: 13, color: color.ink }}>{i.text}</Text>
+            <Text style={{ fontSize: 13, color: color.ink, flexShrink: 1 }}>{i.text}</Text>
           </View>
         );
       })}
@@ -310,9 +316,11 @@ export function openApp(app) {
 }
 
 /** App shares as a donut beside its legend (name, time, share). With `apps`, a legend row opens
- * that app's page; otherwise it highlights its slice.
- * @param {{slices:import('../../core/overview.js').Slice[],size?:number,testID?:string,apps?:boolean}} props */
-export function ShareDonut({ slices, size = 112, testID, apps = false }) {
+ * that app's page; otherwise it highlights its slice. `stacked` (or large text) puts the legend below.
+ * @param {{slices:import('../../core/overview.js').Slice[],size?:number,testID?:string,apps?:boolean,stacked?:boolean}} props */
+export function ShareDonut({ slices, size = 112, testID, apps = false, stacked = false }) {
+  const large = useLargeText();
+  const below = stacked || large;
   const [picked, setPicked] = useState(/** @type {string|null} */ (null));
   const stroke = size * 0.2;
   const r = (size - stroke) / 2;
@@ -323,7 +331,10 @@ export function ShareDonut({ slices, size = 112, testID, apps = false }) {
   /** @param {number} a */
   const pt = (a) => `${c + r * Math.sin(a)},${c - r * Math.cos(a)}`;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }} testID={testID}>
+    <View
+      style={{ flexDirection: below ? 'column' : 'row', alignItems: 'center', gap: 16 }}
+      testID={testID}
+    >
       <View
         style={{ width: size, height: size }}
         accessible
@@ -363,12 +374,15 @@ export function ShareDonut({ slices, size = 112, testID, apps = false }) {
           style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center' }}
           pointerEvents="none"
         >
-          <Text style={[mono, { fontSize: 13, fontWeight: '600', color: color.ink }]}>
+          <Text
+            style={[mono, { fontSize: 13, fontWeight: '600', color: color.ink }]}
+            maxFontSizeMultiplier={1.1}
+          >
             {hit ? sharePct(hit.share) : formatMinutes(total)}
           </Text>
         </View>
       </View>
-      <View style={{ flex: 1, gap: 6 }}>
+      <View style={[{ gap: 6 }, below ? { alignSelf: 'stretch' } : { flex: 1 }]}>
         {slices.map((x) => (
           <Pressable
             key={x.name}
