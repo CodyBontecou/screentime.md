@@ -168,6 +168,9 @@ export function AppList({ title, items, aliases, right, showBars = true, opens =
       <View
         style={{
           flexDirection: 'row',
+          flexWrap: 'wrap',
+          columnGap: 8,
+          alignContent: 'center',
           justifyContent: 'space-between',
           alignItems: 'center',
           minHeight: 44,

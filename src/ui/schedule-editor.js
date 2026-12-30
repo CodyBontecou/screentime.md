@@ -1,6 +1,8 @@
-import { Pressable, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Platform, Pressable, Text, View } from 'react-native';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Button, Card, Label, Row, Segmented, Toggle, color, mono } from './kit.js';
+import { Button, Card, Label, Row, Segmented, Toggle, color, mono, useLargeText } from './kit.js';
 import { allowNotifications } from '../../client/notify.js';
 import { clock } from './time.js';
 import {
@@ -9,7 +11,6 @@ import {
   maxLookbackDays,
   refreshLabel,
   refreshOptions,
-  windowLabel,
 } from '../../core/schedule.js';
 import { dateKey } from '../../core/days.js';
 
@@ -20,8 +21,9 @@ const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
  * `schedule-` prefix of the single Scheduled exports screen this replaced.
  * @param {{schedule:import('../../core/settings.js').Schedule,onChange:(patch:Partial<import('../../core/settings.js').Schedule>)=>void}} props */
 export function ScheduleSection({ schedule: sc, onChange: set }) {
-  /** @param {number} delta */
-  const shiftTime = (delta) => set({ minuteOfDay: (sc.minuteOfDay + delta + 1440) % 1440 });
+  const large = useLargeText();
+  // iOS: a wheel under the row. Android: the system's time dialog.
+  const [picking, setPicking] = useState(false);
   const today = dateKey(new Date());
   const anchor = sc.anchor ?? today;
   /** @param {number} delta */
@@ -72,6 +74,7 @@ export function ScheduleSection({ schedule: sc, onChange: set }) {
                   key={d}
                   onPress={() => set({ weekday: i })}
                   accessibilityRole="radio"
+                  accessibilityLabel={d}
                   accessibilityState={{ checked: sc.weekday === i }}
                   style={{
                     flex: 1,
@@ -89,7 +92,7 @@ export function ScheduleSection({ schedule: sc, onChange: set }) {
                       color: sc.weekday === i ? '#fff' : color.text2,
                     }}
                   >
-                    {d}
+                    {large ? d.slice(0, 1) : d}
                   </Text>
                 </Pressable>
               ))}
@@ -131,34 +134,46 @@ export function ScheduleSection({ schedule: sc, onChange: set }) {
                 : 'At'
           }
           right={
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <TimeButton
-                icon="remove"
-                label="Earlier"
-                testID="schedule-earlier"
-                onPress={() => shiftTime(-15)}
-              />
-              <Text
-                style={[
-                  mono,
-                  { fontSize: 14, minWidth: 74, textAlign: 'center', color: color.ink },
-                ]}
-                testID="schedule-time"
-              >
+            <Pressable
+              onPress={() => setPicking((x) => !x)}
+              accessibilityRole="button"
+              accessibilityLabel={`Time, ${clock(sc.minuteOfDay)}`}
+              accessibilityState={{ expanded: picking }}
+              testID="schedule-time"
+              hitSlop={6}
+              style={{
+                minHeight: 34,
+                justifyContent: 'center',
+                paddingHorizontal: 12,
+                borderRadius: 8,
+                backgroundColor: color.accentSoft,
+              }}
+            >
+              <Text style={{ fontSize: 15, fontWeight: '600', color: color.accentInk }}>
                 {clock(sc.minuteOfDay)}
               </Text>
-              <TimeButton
-                icon="add"
-                label="Later"
-                testID="schedule-later"
-                onPress={() => shiftTime(15)}
-              />
-            </View>
+            </Pressable>
           }
         />
+        {picking && (
+          <DateTimePicker
+            mode="time"
+            display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+            themeVariant="light"
+            positiveButton={{ label: 'OK', textColor: color.accentInk }}
+            negativeButton={{ label: 'Cancel', textColor: color.accentInk }}
+            value={new Date(2000, 0, 1, Math.floor(sc.minuteOfDay / 60), sc.minuteOfDay % 60)}
+            onValueChange={(_, d) => {
+              if (Platform.OS !== 'ios') setPicking(false);
+              set({ minuteOfDay: d.getHours() * 60 + d.getMinutes() });
+            }}
+            onDismiss={() => setPicking(false)}
+            style={{ alignSelf: 'center' }}
+            testID="schedule-time-picker"
+          />
+        )}
         <Row
           title="Days per run"
-          hint={`${windowLabel(sc)}.${sc.lookbackDays === null ? ' Matches the schedule.' : ''}`}
           right={
             <Stepper
               value={String(days)}
@@ -176,13 +191,12 @@ export function ScheduleSection({ schedule: sc, onChange: set }) {
           />
         )}
         <Row
-          title="Include today"
-          hint="Also writes today so far; the next run rewrites it once the day is complete."
+          title="Include today so far"
           right={
             <Toggle
               value={sc.includeToday}
               onChange={(v) => set({ includeToday: v })}
-              label="Include today"
+              label="Include today so far"
               testID="schedule-include-today"
             />
           }
@@ -191,13 +205,12 @@ export function ScheduleSection({ schedule: sc, onChange: set }) {
       <Card padded={false}>
         <Row
           first
-          title="Refresh today's note"
-          hint={`Rewrites today ${refreshLabel(sc.refreshMinutes).toLowerCase()} or so, so your vault stays current.`}
+          title={`Update today's note ${refreshLabel(sc.refreshMinutes).toLowerCase()}`}
           right={
             <Toggle
               value={sc.refreshToday}
               onChange={(v) => set({ refreshToday: v })}
-              label="Refresh today's note"
+              label="Update today's note"
               testID="schedule-refresh-today"
             />
           }
@@ -205,7 +218,7 @@ export function ScheduleSection({ schedule: sc, onChange: set }) {
         {sc.refreshToday && (
           <View style={{ paddingHorizontal: 14, paddingBottom: 12 }}>
             <Segmented
-              label="Refresh interval"
+              label="Update interval"
               idPrefix="schedule-refresh"
               value={String(sc.refreshMinutes)}
               onChange={(v) => set({ refreshMinutes: Number(v) })}
@@ -218,7 +231,6 @@ export function ScheduleSection({ schedule: sc, onChange: set }) {
         )}
         <Row
           title="Retry failed days"
-          hint="Re-runs only the days that failed, oldest first, on the next run."
           right={
             <Toggle
               value={sc.retryFailed}
@@ -229,8 +241,7 @@ export function ScheduleSection({ schedule: sc, onChange: set }) {
           }
         />
         <Row
-          title="Notify on failure"
-          hint="A notification when an export needs attention. Tap it to retry the failed days."
+          title="Notify me if it fails"
           right={
             <Toggle
               value={sc.notifyOnFailure}
@@ -238,7 +249,7 @@ export function ScheduleSection({ schedule: sc, onChange: set }) {
                 set({ notifyOnFailure: v });
                 if (v) void allowNotifications();
               }}
-              label="Notify on failure"
+              label="Notify me if it fails"
               testID="schedule-notify"
             />
           }

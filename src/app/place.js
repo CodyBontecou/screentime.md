@@ -94,7 +94,14 @@ export default function PlaceScreen() {
             />
           ))}
         </View>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            columnGap: 8,
+          }}
+        >
           {[0, 6, 12, 18].map((h) => (
             <Text key={h} style={s.small}>
               {hourLabel(h)}

@@ -1,6 +1,6 @@
 import { Pressable, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { color, mono } from './kit.js';
+import { color, mono, useLargeText } from './kit.js';
 import { formatMinutes, hourLabel } from '../../core/summary.js';
 
 /** Minutes per hour. Hours with no records are drawn as a thin grey stub: unknown, not zero.
@@ -44,29 +44,39 @@ export function HourBars({ hours, selected, onSelect, height = 96 }) {
   );
 }
 
-/** @param {{values:{label:string,minutes:number|null}[],highlightLast?:boolean}} props */
-export function DayBars({ values, highlightLast = true }) {
+/** @param {{values:{label:string,minutes:number|null}[],highlightLast?:boolean,height?:number}} props */
+export function DayBars({ values, highlightLast = true, height = 120 }) {
+  const large = useLargeText();
   const max = Math.max(1, ...values.map((v) => v.minutes ?? 0));
   return (
     <View
-      style={{ height: 120, flexDirection: 'row', alignItems: 'flex-end', gap: 10 }}
+      style={{ minHeight: height, flexDirection: 'row', alignItems: 'flex-end', gap: 10 }}
       accessibilityLabel="Daily screen time"
     >
       {values.map((v, i) => (
-        <View key={v.label + i} style={{ flex: 1, alignItems: 'center', gap: 6 }}>
-          <Text style={[mono, { fontSize: 9, color: color.text2 }]} numberOfLines={1}>
-            {v.minutes === null ? '—' : formatMinutes(v.minutes).replace(' ', '')}
-          </Text>
+        <View
+          key={v.label + i}
+          accessible
+          accessibilityLabel={`${v.label}, ${v.minutes === null ? 'no records' : formatMinutes(v.minutes)}`}
+          style={{ flex: 1, alignItems: 'center', gap: 6 }}
+        >
+          {!large && (
+            <Text style={[mono, { fontSize: 9, color: color.text2 }]} numberOfLines={1}>
+              {v.minutes === null ? '—' : formatMinutes(v.minutes).replace(' ', '')}
+            </Text>
+          )}
           <View
             style={{
               width: '100%',
               borderRadius: 4,
-              height: v.minutes === null ? 4 : Math.max(4, (v.minutes / max) * 76),
+              height: v.minutes === null ? 4 : Math.max(4, (v.minutes / max) * (height - 44)),
               backgroundColor: v.minutes === null ? color.unknown : color.accent,
               opacity: v.minutes === null || !highlightLast || i === values.length - 1 ? 1 : 0.55,
             }}
           />
-          <Text style={{ fontSize: 11, color: color.muted }}>{v.label}</Text>
+          <Text style={{ fontSize: 11, color: color.muted }}>
+            {large ? v.label.slice(0, 1) : v.label}
+          </Text>
         </View>
       ))}
     </View>

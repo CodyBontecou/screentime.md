@@ -171,7 +171,14 @@ export function PlaceCard({ title, totals, colors, footer, testID }) {
   const shown = all ? totals : totals.slice(0, 5);
   return (
     <Card style={{ gap: 12 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          columnGap: 8,
+        }}
+      >
         <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>{title}</Text>
         <Text style={[s.small, mono]}>{formatMinutes(sum)}</Text>
       </View>

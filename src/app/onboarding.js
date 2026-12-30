@@ -22,6 +22,7 @@ import {
   color,
   mono,
   s,
+  useLargeText,
 } from '../ui/kit.js';
 import { useSettings } from '../ui/hooks.js';
 import { usePro } from '../ui/hooks.js';
@@ -856,7 +857,7 @@ function Started({ offer, warning, viewOnly }) {
     });
   const setup = needsUrl || needsMac;
   // With large text the reminder button goes under its row's text.
-  const stacked = useWindowDimensions().fontScale > 1.3;
+  const stacked = useLargeText();
   return (
     <Step
       footer={

@@ -100,7 +100,7 @@ export function overviewInsights(input) {
     tone: 'neutral',
     text: day
       ? `${formatMinutes(minutes)} of screen time${input.today ? ' so far today' : ''}`
-      : `${formatMinutes(minutes)} of screen time over ${input.days ?? 0} day${input.days === 1 ? '' : 's'}`,
+      : `${formatMinutes(minutes)} over ${input.days ?? 0} day${input.days === 1 ? '' : 's'}`,
   });
   const before = input.previousMinutes ?? null;
   // An unfinished day is not compared with a whole one.

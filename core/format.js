@@ -109,7 +109,9 @@ export function markdown(note) {
       );
     if (series.unallocated)
       lines.push(
-        `${series.unallocated} records span more than one hour and are counted in the total only.`,
+        series.unallocated === 1
+          ? '1 record spans more than one hour and is counted in the total only.'
+          : `${series.unallocated} records span more than one hour and are counted in the total only.`,
         '',
       );
     if (note.include.apps && series.apps.length) {

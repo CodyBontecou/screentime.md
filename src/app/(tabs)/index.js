@@ -243,7 +243,14 @@ export default function TodayScreen() {
   const hourlyCard = (
     <>
       <Card style={{ gap: 10 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            columnGap: 8,
+          }}
+        >
           <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>Hourly trend</Text>
           <Text style={[s.small, { flexShrink: 1 }]} testID="hour-detail" numberOfLines={1}>
             {hour
@@ -281,14 +288,15 @@ export default function TodayScreen() {
         {showPlaces && pickedPlace && (
           <HourPlaces place={pickedPlace} minMinutes={ps.rules.minMinutes} />
         )}
-        <View style={{ flexDirection: 'row', gap: 14 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 4 }}>
           <Legend tone={color.accent} label="Observed" />
           <Legend tone={color.unknown} label="No records (unknown)" />
         </View>
         {!!view.unallocated && (
           <Text style={s.small}>
-            {view.unallocated} records span more than one hour; they count in the total but not per
-            hour.
+            {view.unallocated === 1
+              ? '1 record spans more than one hour; it counts in the total but not per hour.'
+              : `${view.unallocated} records span more than one hour; they count in the total but not per hour.`}
           </Text>
         )}
       </Card>

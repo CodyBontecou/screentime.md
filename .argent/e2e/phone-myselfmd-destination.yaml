@@ -92,7 +92,7 @@ steps:
             equals: Don’t Allow
   - await:
       visible:
-        text: sends yesterday from This iPhone to myself.md as records
+        text: sends yesterday from this iPhone to myself.md as records
         id: automation-sentence
   - await:
       visible:

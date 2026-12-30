@@ -123,7 +123,14 @@ export default function ProScreen() {
       </View>
       {inTrial && (
         <Card style={{ gap: 10 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              columnGap: 8,
+            }}
+          >
             <Text style={{ fontSize: 13, fontWeight: '600', color: color.ink }}>Trial</Text>
             <Text style={[mono, { fontSize: 13, color: color.text2 }]}>
               day {trialDay} of {length}

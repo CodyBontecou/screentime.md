@@ -1,5 +1,5 @@
 # Automations on the phone: add a second automation from the Export tab (New automation → On this
-# iPhone → editor: name, weekly, Notify on failure off), run it now from its detail, see its runs in History filtered to
+# iPhone → editor: name, weekly, Notify me if it fails off), run it now from its detail, see its runs in History filtered to
 # it, then remove it through the in-app confirmation while the first automation stays.
 # Prerequisites: iOS simulator; Debug build on Metro started with EXPO_PUBLIC_SAMPLE_DATA=1;
 #   onboarding-first-note has passed (simulated trial, the first automation on, to On this iPhone)
@@ -38,8 +38,8 @@ steps:
   # Bring the rest of the card into view first, so the tap is clear of the home-indicator zone.
   - scroll-to: { target: { id: schedule-include-today } }
   - tap: { id: schedule-repeat-weekly }
-  - await: { visible: { text: The previous 7 days } }
-  # Notify on failure off: saving a new automation with it on asks for notification permission,
+  - await: { text: { in: { id: schedule-days }, contains: '7' } }
+  # Notify me if it fails off: saving a new automation with it on asks for notification permission,
   # a system alert outside the app's tree (phone-schedule-failure-retry covers that prompt).
   - scroll-to: { target: { id: automation-save-bottom } }
   - tap: { id: schedule-notify }
