@@ -192,10 +192,11 @@ async function sha256(bytes) {
  * day costs one small request. Stops at the first failure that every day would hit (signed out,
  * storage full) and throws it; a day the server couldn't store just now is retried once.
  * @param {string} profileId @param {string[]} dates @param {string} kind a history entry kind
+ * @param {import('../core/format.js').Include} [include] the automation's Include choices
  * @returns {Promise<{sent:number,unchanged:number,empty:number,partial:boolean}>} */
-export async function sendDays(profileId, dates, kind) {
+export async function sendDays(profileId, dates, kind, include) {
   const c = await credential(profileId);
-  const { days } = await ownDeviceDays(dates);
+  const { days } = await ownDeviceDays(dates, new Date(), include);
   const files = await Promise.all(
     days.map(async (d) => {
       const bytes = new TextEncoder().encode(d.text);

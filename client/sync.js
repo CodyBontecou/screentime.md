@@ -25,6 +25,7 @@ import { dateKey, localDays } from '../core/days.js';
 import {
   deviceId,
   deviceSettingsPath,
+  filterRecords,
   serializeDeviceDay,
   serializeDeviceSettings,
   syncRoot,
@@ -131,14 +132,15 @@ async function ready() {
 }
 
 /** One local day as Screen Time reports it (every device of the account, unmarked).
- * @param {string} date */
-async function readDay(date) {
+ * @param {string} date @param {import('../core/format.js').Include} [include] */
+async function readDay(date, include) {
   const day = localDays(date, 1)[0];
   if (!day) return [];
   const end = new Date(Math.min(Date.parse(day.end), Date.now())).toISOString();
-  const data = await readRange(day.start, end, true);
+  const data = await readRange(day.start, end, include ? include.websites : true);
   assertNoDemo([...data.apps, ...data.websites, ...data.running], 'written to the sync folder');
-  return [...data.apps, ...data.websites, ...data.running];
+  const all = [...data.apps, ...data.websites, ...data.running];
+  return include ? filterRecords(all, include) : all;
 }
 
 export const chooseOwnMessage = `Screen Time reports more than one ${device} on this account. Choose which one this is before it syncs its own time.`;
@@ -183,8 +185,9 @@ function thisDevice(state, perDay) {
  * (core/sync.js serializeDeviceDay): what the myself.md destination uploads (client/myselfmd.js).
  * Days without records are left out, except today. Reads Screen Time one day at a time.
  * @param {string[]} dates YYYY-MM-DD @param {Date} [now]
+ * @param {import('../core/format.js').Include} [include] when given, only what it includes is read and kept
  * @returns {Promise<{device:import('../core/sync.js').DeviceInfo,days:{date:string,partial:boolean,text:string,records:number}[]}>} */
-export async function ownDeviceDays(dates, now = new Date()) {
+export async function ownDeviceDays(dates, now = new Date(), include) {
   if (!(await canReadOwn()))
     throw new Error(`This ${device} has no Screen Time data access, so it has no days to send.`);
   /** @type {{date:string,records:import('../core/record.js').UsageRecord[]}[]} */
@@ -192,7 +195,7 @@ export async function ownDeviceDays(dates, now = new Date()) {
   for (const date of [...new Set(dates)].sort())
     // Screen Time serves one query at a time.
     // oxlint-disable-next-line eslint/no-await-in-loop
-    perDay.push({ date, records: await readDay(date) });
+    perDay.push({ date, records: await readDay(date, include) });
   const mine = markDays(perDay);
   if (mine.ambiguous) throw new Error(chooseOwnMessage);
   const state = syncState();

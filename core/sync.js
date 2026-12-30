@@ -35,6 +35,36 @@ export function deviceDayPath(id, date) {
   return `devices/${id}/${date}.json`;
 }
 
+/** Keep only what the person chose to include: drop website records when websites is off, app,
+ * session and running records when apps is off, and strip pickups/notifications and category
+ * fields when those are off. Used for uploads that must honour Export's Include choices.
+ * @param {import('./record.js').UsageRecord[]} records @param {import('./format.js').Include} include
+ * @returns {import('./record.js').UsageRecord[]} */
+export function filterRecords(records, include) {
+  /** @type {import('./record.js').UsageRecord[]} */
+  const out = [];
+  for (const r of records) {
+    if (r.type === 'websites' ? !include.websites : !include.apps) continue;
+    if (include.pickups && include.categories) {
+      out.push(r);
+      continue;
+    }
+    const native = isObjectValue(r.native) ? { ...r.native } : r.native;
+    if (isObjectValue(native)) {
+      if (!include.pickups) {
+        delete native.pickups;
+        delete native.notifications;
+      }
+      if (!include.categories) delete native.category;
+    }
+    out.push({ ...r, native });
+  }
+  return out;
+}
+
+/** @param {unknown} value @returns {value is Record<string,unknown>} */
+const isObjectValue = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
+
 /** @param {DeviceInfo} device @param {string} date @param {string} timezone
  * @param {import('./record.js').UsageRecord[]} records @param {{partial:boolean,now:Date}} options
  * @returns {string} */
