@@ -254,7 +254,7 @@ async function runMyself(dates, kind, s, options) {
     ...(s.automationId ? { automation: s.name } : {}),
   };
   try {
-    const r = await sendDays(s.automationId ?? 'once', sortedDates, kind);
+    const r = await sendDays(s.automationId ?? 'once', sortedDates, kind, s.include);
     entry.files = r.sent;
     const days = (/** @type {number} */ n) => `${n} ${n === 1 ? 'day' : 'days'}`;
     entry.message = r.sent
