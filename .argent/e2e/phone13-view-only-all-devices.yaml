@@ -22,10 +22,10 @@ steps:
   - await: { idle: true }
   - await: { visible: { text: Showing your other devices } }
   - await: { visible: { id: today-total } }
-  - echo: Categories across the other devices
+  - echo: Top apps across the other devices
   - scroll-to:
-      target: { id: today-categories }
-  - await: { visible: { text: 'Categories, all devices' } }
+      target: { text: 'Top apps, all devices' }
+  - await: { visible: { text: 'Top apps, all devices' } }
   - echo: Export > Sync with your computer. Expect view-only status and the other devices
   - tap: { id: tab-export }
   - await: { visible: { id: sync-row } }

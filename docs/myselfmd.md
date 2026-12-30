@@ -26,8 +26,7 @@ The API is the myself.md `cloud` branch's `docs/cloud/app-api.md`. Code:
   on Android), and "Already use myself.md? Sign in with the same account." opens myself.md's own
   sign-in page with every way in (GitHub, and the reviewer sign-in on staging). Once connected
   the account shows with its storage, and "Also send history from [date]" (about four weeks,
-  what Screen Time keeps) is on the first time. Export once's button reads "Export N days to
-  myself.md".
+  what Screen Time keeps) is on the first time.
 - A new automation gets its id before Save, because the connection belongs to it; Cancel
   disconnects a connection it made. Saving an automation off myself.md disconnects it.
 - **Detail**: "Every day at 06:00, sends yesterday from This iPhone to myself.md as records.", the

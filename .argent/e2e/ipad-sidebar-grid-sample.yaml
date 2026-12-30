@@ -1,5 +1,5 @@
 # iPad sidebar and grid layouts in sample mode (the iPad design): the tab bar becomes a sidebar
-# with a "Next note" card; Today shows all four tiles in one row; Trends puts the distribution
+# with a "Next note" card; Today shows the 7-day average and Yesterday tiles in one row; Trends puts the distribution
 # beside the daily totals; Export shows the Export button beside the settings without scrolling;
 # History opens the chosen run in a detail pane beside the list.
 # Prerequisites: an iPad simulator (pool: "iPad Pro 13-inch (M5)") in landscape; a Debug build
@@ -14,7 +14,7 @@ version: 2
 requires:
   platform: ios
 steps:
-  - echo: Onboarded sample app on an iPad in landscape. Expect Today with all four
+  - echo: Onboarded sample app on an iPad in landscape. Expect Today with its
       tiles and the sidebar (Next note card) instead of the tab bar
   - launch: tech.isolated.screentime
   - await:
@@ -32,7 +32,7 @@ steps:
   - echo: Sidebar → Export. Expect the Export button on screen without scrolling
       (preview column on the right)
   - tap: { id: tab-export }
-  - await: { visible: { id: format-md } }
+  - await: { visible: { id: export-preview } }
   - await: { idle: true }
   - assert:
       visible: { id: export-run }
@@ -53,5 +53,5 @@ steps:
 
   - echo: Sidebar → Today. Expect Today again
   - tap: { id: tab-today }
-  - await: { visible: { id: tile-peak } }
+  - await: { visible: { id: tile-yesterday } }
   - await: { idle: true }

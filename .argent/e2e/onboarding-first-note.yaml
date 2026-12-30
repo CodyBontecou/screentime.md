@@ -89,12 +89,18 @@ steps:
   - await: { visible: { id: history-0 } }
   - await: { idle: true }
   - tap: { id: tab-export }
-  # Setup no longer asks what notes include; Export does.
-  - scroll-to: { target: { id: include-categories } }
+  - await: { visible: { id: export-settings-row } }
+  - await: { idle: true }
+  # Setup doesn't ask what notes include; Export › Settings does.
+  - tap: { id: export-settings-row }
+  - await: { visible: { id: screen-export-settings } }
+  - await: { idle: true }
   - await: { text: { in: { id: include-categories }, contains: 'checkbox, unchecked' } }
   - tap: { id: include-categories }
   - await: { text: { in: { id: include-categories }, contains: 'checkbox, checked' } }
-  - scroll-to: { target: { id: pro-chip }, direction: up }
+  - tap: { id: export-settings-done }
+  - await: { visible: { id: export-run } }
+  - await: { idle: true }
   - await: { visible: { id: pro-chip } }
   - await: { idle: true }
   - tap: { id: pro-chip }

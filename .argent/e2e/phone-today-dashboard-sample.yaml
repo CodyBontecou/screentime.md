@@ -1,5 +1,5 @@
 # Phone Today dashboard (after time.md's home view), fictional sample data: change badge,
-# insights strip and stat tiles; the hourly area trend picks an hour; the app-share donut; the
+# stat tiles; the hourly area trend picks an hour; the
 # Detailed breakdown opens to ranked rows; Trends shows week insights and the week donut.
 #
 # Prerequisites:
@@ -13,7 +13,7 @@ version: 2
 requires:
   platform: ios
 steps:
-  - echo: Launch onboarded sample app; expect Today with change badge, insights and
+  - echo: Launch onboarded sample app; expect Today with change badge and
       stat tiles
   - launch: tech.isolated.screentime
   - await:
@@ -21,9 +21,7 @@ steps:
       timeout: 30000
   - await: { idle: true }
   - assert:
-      visible: { id: insight-total }
-  - assert:
-      visible: { id: tile-peak }
+      visible: { id: tile-average }
 
   - echo: Scroll to the hourly trend; tap 9a; expect the hour detail to name 9a
   - scroll-to:
@@ -33,11 +31,7 @@ steps:
   - await:
       visible: { text: 9a · }
 
-  - echo: Distribution donut, then open the Detailed breakdown; expect ranked rows
-  - scroll-to:
-      target: { id: today-distribution-ring }
-  - assert:
-      visible: { id: today-distribution-ring }
+  - echo: Open the Detailed breakdown; expect ranked rows
   - scroll-to:
       target: { id: today-breakdown }
   - tap:

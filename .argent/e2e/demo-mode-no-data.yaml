@@ -68,13 +68,9 @@ steps:
       timeout: 15000
   - await: { visible: { id: demo-banner } }
 
-  - echo: Export shows Automations and the Export once preview, with writing disabled and explained
+  - echo: Export shows Automations and stays off, explained
   - tap: { id: tab-export }
   - await: { visible: { id: automation-new }, timeout: 15000 }
-  - await: { visible: { text: Export once } }
-  - scroll-to: { target: { id: export-preview } }
-  - await: { visible: { id: export-preview } }
-  - scroll-to: { target: { id: export-demo-note } }
   - await: { visible: { id: export-demo-note } }
   - await: { visible: { id: demo-banner } }
 

@@ -323,20 +323,36 @@ export function Toggle({ value, onChange, label, testID }) {
   );
 }
 
-/** @param {{title:string,hint?:string,right?:React.ReactNode,onPress?:()=>void,first?:boolean,testID?:string}} props */
-export function Row({ title, hint, right, onPress, first, testID }) {
+/** `icon` leads the row; `value` is a short state before the chevron ("On").
+ * `warn` marks the hint as a problem, kept to one line.
+ * @param {{title:string,hint?:string,icon?:string,value?:string,warn?:boolean,right?:React.ReactNode,onPress?:()=>void,first?:boolean,testID?:string}} props */
+export function Row({ title, hint, icon, value, warn, right, onPress, first, testID }) {
   const body = (
     <View style={[s.row, !first && s.rowLine]}>
+      {!!icon && <Ionicons name={/** @type {any} */ (icon)} size={20} color={color.accentInk} />}
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={s.rowTitle}>{title}</Text>
-        {!!hint && <Text style={s.rowHint}>{hint}</Text>}
+        {!!hint && (
+          <Text
+            style={[s.rowHint, warn && { color: color.warn }]}
+            numberOfLines={warn ? 1 : undefined}
+          >
+            {hint}
+          </Text>
+        )}
       </View>
+      {!!value && <Text style={{ fontSize: 14, color: color.muted }}>{value}</Text>}
       {right}
       {onPress && !right && <Ionicons name="chevron-forward" size={16} color={color.muted} />}
     </View>
   );
   return onPress ? (
-    <Pressable onPress={onPress} accessibilityRole="button" testID={testID}>
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={[title, value, hint].filter(Boolean).join(', ')}
+      testID={testID}
+    >
       {body}
     </Pressable>
   ) : (

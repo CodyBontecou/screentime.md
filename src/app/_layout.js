@@ -90,6 +90,8 @@ export default function RootLayout() {
         <Stack.Screen name="automation/new" options={sheet} />
         <Stack.Screen name="automation/edit" />
         <Stack.Screen name="automation/[id]" />
+        <Stack.Screen name="destination" />
+        <Stack.Screen name="export-settings" />
         <Stack.Screen name="pro" />
         <Stack.Screen name="sync" />
         <Stack.Screen name="name-app" options={{ presentation: 'modal' }} />

@@ -66,7 +66,7 @@ steps:
   - tap: { id: started-today }
 
   - echo: Today in landscape
-  - await: { visible: { id: tile-peak } }
+  - await: { visible: { id: tile-yesterday } }
   - await: { idle: true }
   - tap: { id: tab-trends }
 
@@ -76,9 +76,8 @@ steps:
   - tap: { id: tab-export }
 
   - echo: Export in landscape. Export yesterday as Markdown
-  - await: { visible: { id: format-md } }
+  - await: { visible: { id: formats-row } }
   - await: { idle: true }
-  - scroll-to: { target: { id: export-run } }
   - await: { visible: { id: export-run } }
   - tap: { id: export-run }
   - await: { visible: { text: 1 file written to } }
@@ -95,5 +94,5 @@ steps:
   - tap: { id: tab-today }
 
   - echo: Today in portrait
-  - await: { visible: { id: tile-peak } }
+  - await: { visible: { id: tile-yesterday } }
   - await: { idle: true }

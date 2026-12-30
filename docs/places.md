@@ -9,7 +9,7 @@ folder the user picks. Nothing leaves the phone except inside notes the user exp
 
 1. In Whereday, turn on Auto Export: format JSON, data Visits (All works too, but files are larger),
    saved to a folder in Files. Auto Export is part of Whereday's paid plan.
-2. In screentime.md, Export › Places from Whereday › Choose Whereday folder.
+2. In screentime.md, Export › Settings › Places from Whereday › Choose Whereday folder.
 3. The folder is checked (`scanFolder` in `client/places.js`, `folderReport` in `core/places.js`):
 
 | State          | Meaning                                                          | Fix shown                  |

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Image, Platform, Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
@@ -9,45 +9,40 @@ import {
   Card,
   Col,
   Columns,
-  Label,
+  Row,
   Screen,
   Segmented,
   Title,
   color,
   mono,
-  s,
   useLayout,
 } from '../../ui/kit.js';
 import {
+  useAutomationStates,
   useCombined,
   useDays,
   useDemo,
   useEntitlement,
-  usePlaceSettings,
-  usePrefs,
-  useAutomationStates,
   useHistory,
+  usePrefs,
   useSettings,
 } from '../../ui/hooks.js';
-import { ExportOptions } from '../../ui/export-options.js';
-import { automationLine, automationTitle } from '../../ui/automations.js';
-import { SharingSwitch } from '../../ui/milestones.js';
-import { copy } from '../../../client/platform.js';
-import { updatePrefs } from '../../../client/prefs.js';
-import { sampleMode } from '../../../client/env.js';
+import { automationTitle, destinationTitle } from '../../ui/automations.js';
+import { useScopeChoice } from '../../ui/export-options.js';
+import { whenLabel } from '../../ui/time.js';
 import { combinedMarkdown } from '../../../core/combined.js';
-import { addDays, today } from '../../../client/data.js';
-import { historyAutomationId, updateSettings } from '../../../client/store.js';
-import { runExport, ProRequiredError } from '../../../client/exporter.js';
-import { syncState } from '../../../client/sync.js';
 import { markdown } from '../../../core/format.js';
 import { nextOccurrence } from '../../../core/schedule.js';
 import { maxAutomations } from '../../../core/settings.js';
-import { whenLabel } from '../../ui/time.js';
-import { wheredayIcon } from '../../ui/places.js';
+import { addDays, today } from '../../../client/data.js';
+import { runExport, ProRequiredError } from '../../../client/exporter.js';
+import { historyAutomationId } from '../../../client/store.js';
+import { syncState } from '../../../client/sync.js';
+
+const formatNames = { md: 'Markdown', json: 'JSON', csv: 'CSV' };
 
 export default function ExportScreen() {
-  // On a wide iPad the preview has a column of its own, so it shows more of the note.
+  // A wide iPad has room beside the rows, so it also previews yesterday's note.
   const { columns } = useLayout();
   const settings = useSettings();
   const [sync, setSync] = useState(syncState());
@@ -59,15 +54,11 @@ export default function ExportScreen() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(/** @type {{tone:'good'|'warn',text:string}|null} */ (null));
   const yesterday = addDays(today(), -1);
-  const preview = useDays(yesterday, 1);
   const p = usePrefs();
-  const places = usePlaceSettings();
-  // Demo data is previewed here but never written, and never mixed with other devices.
+  // Demo data is never written.
   const demo = useDemo();
-  const canAll = !demo && (sampleMode || !!sync.folderId);
-  const viewOnly = canAll && sync.viewOnly && !sampleMode;
-  const scope = viewOnly ? 'all' : canAll ? p.exportScope : 'phone';
-  const combinedPreview = useCombined(yesterday, 1, scope === 'all');
+  const { canAll, viewOnly } = useScopeChoice();
+  const all = viewOnly || (canAll && p.exportScope === 'all');
   const dates = useMemo(() => {
     const n = range === 'yesterday' ? 1 : range === 'week' ? 7 : customDays;
     return Array.from({ length: n }, (_, i) => addDays(yesterday, -(n - 1 - i)));
@@ -76,6 +67,12 @@ export default function ExportScreen() {
     (f) => settings.formats[f],
   );
   const dest = settings.destination;
+  // Your own endpoint and myself.md take records, not files, so formats don't apply.
+  const files = dest.kind !== 'endpoint' && dest.kind !== 'myselfmd';
+  const noFormat = files && !formatsOn.length;
+  const goals =
+    p.weekly || p.goals.dailyMinutes !== null || Object.keys(p.goals.categories).length > 0;
+
   const entries = useHistory();
   // The newest run of each automation, for its row.
   const lastRuns = useMemo(() => {
@@ -106,31 +103,28 @@ export default function ExportScreen() {
       setBusy(false);
     }
   };
-  const allPreview = combinedPreview.data?.combined[0];
-  const previewNote =
-    scope === 'all' && allPreview
-      ? combinedMarkdown(allPreview, new Date().toISOString())
-      : preview.data
-        ? markdown({
-            date: yesterday,
-            apps: preview.data.apps[0] ?? null,
-            websites: preview.data.websites[0] ?? null,
-            include: settings.include,
-            partial: false,
-            generatedAt: new Date().toISOString(),
-            platform: Platform.OS,
-          })
-        : '';
-  const footer = 'Files are named by date. Exporting a day again follows the file-exists rule.';
-  const cta =
-    dest.kind === 'myselfmd'
-      ? `Export ${dates.length} ${dates.length === 1 ? 'day' : 'days'} to myself.md`
-      : !formatsOn.length && dest.kind !== 'endpoint'
-        ? 'Choose a format'
-        : `Export ${dates.length} ${dates.length === 1 ? 'day' : 'days'}${dest.kind === 'endpoint' ? ' to endpoint' : ` · ${formatsOn.length} ${formatsOn.length === 1 ? 'format' : 'formats'}`}`;
 
   return (
-    <Screen testID="screen-export" grid>
+    <Screen
+      testID="screen-export"
+      grid
+      footer={
+        <View style={{ gap: 10 }}>
+          {result && <Banner tone={result.tone}>{result.text}</Banner>}
+          {demo && (
+            <Banner tone="warn" testID="export-demo-note">
+              Demo data isn't exported.
+            </Banner>
+          )}
+          <Button
+            label={busy ? 'Exporting…' : noFormat ? 'Choose a format' : 'Export'}
+            onPress={() => void run()}
+            disabled={demo || busy || noFormat}
+            testID="export-run"
+          />
+        </View>
+      }
+    >
       <View
         style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}
       >
@@ -147,142 +141,13 @@ export default function ExportScreen() {
 
       <Columns spans={[7, 5]}>
         <Col>
-          <Label>Automations</Label>
-          {settings.automations.length > 0 && (
-            <Card padded={false}>
-              {settings.automations.map((a, i) => (
-                <AutomationRow
-                  key={a.id}
-                  automation={a}
-                  last={lastRuns.get(a.id) ?? null}
-                  first={i === 0}
-                  index={i}
-                />
-              ))}
-            </Card>
-          )}
-          <Button
-            kind="outline"
-            icon="add"
-            label="New automation"
-            onPress={() => router.push(ent.pro ? '/automation/new' : '/paywall?from=schedule')}
-            disabled={settings.automations.length >= maxAutomations}
-            testID="automation-new"
-          />
-          <Text style={s.small}>
-            {ent.pro
-              ? 'Each automation has its own destination, data, format and schedule, and runs on its own.'
-              : 'Automations export on a schedule, each to its own place. A Pro feature.'}
-          </Text>
-
-          <Pressable
-            onPress={() => router.push('/sync')}
-            accessibilityRole="button"
-            testID="sync-row"
-          >
-            <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 10,
-                  backgroundColor: color.accentSoft,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Ionicons name="laptop-outline" size={18} color={color.accentInk} />
-              </View>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
-                  Sync with your computer
-                </Text>
-                <Text style={{ fontSize: 13, color: color.text2 }}>
-                  {sync.folderId
-                    ? `To ${sync.folderName || 'your folder'}`
-                    : `Show this ${copy.deviceNoun} in the desktop app`}
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color={color.muted} />
-            </Card>
-          </Pressable>
-
-          <Pressable
-            onPress={() => router.push('/places')}
-            accessibilityRole="button"
-            testID="places-row"
-          >
-            <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <Image
-                source={wheredayIcon}
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: color.line,
-                }}
-              />
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
-                  Places from Whereday
-                </Text>
-                <Text style={{ fontSize: 13, color: color.text2 }}>
-                  {places.folderId
-                    ? `On · a Place column for each hour`
-                    : 'Add where each hour happened'}
-                </Text>
-              </View>
-              <Text style={{ fontSize: 14, fontWeight: '500', color: color.accent }}>
-                {places.folderId ? 'Settings' : 'Set up'}
-              </Text>
-              <Ionicons name="chevron-forward" size={16} color={color.muted} />
-            </Card>
-          </Pressable>
-
-          <Pressable
-            onPress={() => router.push('/nudges')}
-            accessibilityRole="button"
-            testID="nudges-row"
-          >
-            <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 10,
-                  backgroundColor: color.accentSoft,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Ionicons name="notifications-outline" size={18} color={color.accentInk} />
-              </View>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
-                  Goals & weekly summary
-                </Text>
-                <Text style={{ fontSize: 13, color: color.text2 }}>
-                  {p.weekly ||
-                  p.goals.dailyMinutes !== null ||
-                  Object.keys(p.goals.categories).length
-                    ? 'On'
-                    : 'Gentle nudges, off by default'}
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color={color.muted} />
-            </Card>
-          </Pressable>
-
-          <View style={{ gap: 2, marginTop: 8 }}>
-            <Text style={{ fontSize: 20, fontWeight: '700', color: color.ink }}>Export once</Text>
-            <Text style={s.small}>A one-off export by hand, outside your automations.</Text>
-          </View>
-          <Label>Range</Label>
           <Segmented
             label="Date range"
             value={range}
-            onChange={setRange}
+            onChange={(v) => {
+              setResult(null);
+              setRange(v);
+            }}
             options={[
               { value: 'yesterday', label: 'Yesterday' },
               { value: 'week', label: 'Last 7 days' },
@@ -297,7 +162,9 @@ export default function ExportScreen() {
                 justifyContent: 'space-between',
               }}
             >
-              <Text style={{ fontSize: 15, color: color.ink }}>Last {customDays} days</Text>
+              <Text style={{ fontSize: 15, color: color.ink }}>
+                {customDays === 1 ? 'Last day' : `Last ${customDays} days`}
+              </Text>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <Stepper
                   icon="remove"
@@ -313,61 +180,127 @@ export default function ExportScreen() {
             </Card>
           )}
 
-          <ExportOptions
-            value={{ ...settings, scope: p.exportScope }}
-            onChange={({ scope: chosen, ...patch }) => {
-              if (chosen) updatePrefs({ exportScope: chosen });
-              if (Object.keys(patch).length) updateSettings((x) => ({ ...x, ...patch }));
-            }}
-            locked={!ent.pro}
-            onPaywall={() => router.push('/paywall?from=export')}
-            onError={(text) => setResult({ tone: 'warn', text })}
-            profile={{ id: 'once', name: 'Export once', schedule: 'By hand' }}
-          />
-        </Col>
-        <Col>
-          {!!previewNote && dest.kind !== 'endpoint' && dest.kind !== 'myselfmd' && (
-            <View style={{ backgroundColor: color.ink, borderRadius: 14, padding: 14, gap: 6 }}>
-              <Text
-                style={[mono, { fontSize: 11, color: '#a8a8a8' }]}
-              >{`${dest.subfolder ? `${dest.subfolder}/` : ''}${yesterday}.md`}</Text>
-              <Text
-                style={[mono, { fontSize: 11, lineHeight: 16, color: '#f2f2f2' }]}
-                numberOfLines={columns ? 40 : 12}
-                testID="export-preview"
-              >
-                {previewNote}
-              </Text>
-            </View>
-          )}
+          <Card padded={false}>
+            <Row
+              first
+              icon="folder-outline"
+              title={
+                dest.kind === 'vault' || dest.kind === 'files'
+                  ? dest.folderName || 'Choose a folder'
+                  : destinationTitle(dest)
+              }
+              onPress={() => router.push('/destination')}
+              testID="destination-row"
+            />
+            {files && (
+              <Row
+                icon="document-text-outline"
+                title={formatsOn.map((f) => formatNames[f]).join(', ') || 'Choose a format'}
+                onPress={() => router.push('/export-settings')}
+                testID="formats-row"
+              />
+            )}
+          </Card>
 
-          {result && <Banner tone={result.tone === 'good' ? 'good' : 'warn'}>{result.text}</Banner>}
-          {demo && (
-            <Banner tone="warn" testID="export-demo-note">
-              This preview is built from demo data. Nothing is written to your folder, sent to your
-              endpoint or synced while demo is on.
-            </Banner>
-          )}
-          <Button
-            label={busy ? 'Exporting…' : cta}
-            onPress={() => void run()}
-            disabled={demo || busy || (!formatsOn.length && dest.kind !== 'endpoint')}
-            testID="export-run"
-          />
-          <View testID="export-footer" accessible accessibilityLabel={footer}>
-            <Text style={[s.small, { textAlign: 'center' }]}>{footer}</Text>
-          </View>
-          <Label>Privacy</Label>
-          <SharingSwitch />
-          <Button
-            kind="quiet"
-            label="Privacy policy"
-            onPress={() => router.push('/privacy')}
-            testID="export-privacy"
-          />
+          <Card padded={false}>
+            {settings.automations.map((a, i) => {
+              const last = lastRuns.get(a.id);
+              const failed = a.schedule.enabled && last?.status === 'failed';
+              return (
+                <Row
+                  key={a.id}
+                  first={!i}
+                  icon="time-outline"
+                  title={automationTitle(a)}
+                  hint={
+                    !a.schedule.enabled
+                      ? 'Paused'
+                      : failed
+                        ? `Last run failed: ${last.message}`
+                        : `Next: ${whenLabel(nextOccurrence(a.schedule, Date.now()))}`
+                  }
+                  warn={failed}
+                  onPress={() => router.push(`/automation/${a.id}`)}
+                  testID={`automation-${i}`}
+                />
+              );
+            })}
+            {settings.automations.length < maxAutomations && (
+              <Row
+                first={!settings.automations.length}
+                icon="add"
+                title="New automation"
+                value={ent.pro ? '' : 'Pro'}
+                onPress={() => router.push(ent.pro ? '/automation/new' : '/paywall?from=schedule')}
+                testID="automation-new"
+              />
+            )}
+          </Card>
+
+          <Card padded={false}>
+            <Row
+              first
+              icon="laptop-outline"
+              title="Sync with your Mac"
+              value={sync.folderId ? 'On' : ''}
+              onPress={() => router.push('/sync')}
+              testID="sync-row"
+            />
+            <Row
+              icon="disc-outline"
+              title="Goals"
+              value={goals ? 'On' : ''}
+              onPress={() => router.push('/nudges')}
+              testID="nudges-row"
+            />
+            <Row
+              icon="settings-outline"
+              title="Settings"
+              onPress={() => router.push('/export-settings')}
+              testID="export-settings-row"
+            />
+          </Card>
         </Col>
+        {columns && files && <NotePreview date={yesterday} all={all} />}
       </Columns>
     </Screen>
+  );
+}
+
+/** Yesterday's note as it would be written. @param {{date:string,all:boolean}} props */
+function NotePreview({ date, all }) {
+  const { include, destination: dest } = useSettings();
+  const own = useDays(date, 1);
+  const combined = useCombined(date, 1, all).data?.combined[0];
+  const generatedAt = new Date().toISOString();
+  const note =
+    all && combined
+      ? combinedMarkdown(combined, generatedAt)
+      : own.data
+        ? markdown({
+            date,
+            apps: own.data.apps[0] ?? null,
+            websites: own.data.websites[0] ?? null,
+            include,
+            partial: false,
+            generatedAt,
+            platform: Platform.OS,
+          })
+        : '';
+  if (!note) return null;
+  return (
+    <View style={{ backgroundColor: color.ink, borderRadius: 14, padding: 14, gap: 6 }}>
+      <Text style={[mono, { fontSize: 11, color: '#a8a8a8' }]}>
+        {`${dest.subfolder ? `${dest.subfolder}/` : ''}${date}.md`}
+      </Text>
+      <Text
+        style={[mono, { fontSize: 11, lineHeight: 16, color: '#f2f2f2' }]}
+        numberOfLines={40}
+        testID="export-preview"
+      >
+        {note}
+      </Text>
+    </View>
   );
 }
 
@@ -389,51 +322,6 @@ function Stepper({ icon, label, onPress }) {
       }}
     >
       <Ionicons name={/** @type {any} */ (icon)} size={18} color={color.ink} />
-    </Pressable>
-  );
-}
-
-/** One automation on the Export tab: name, schedule line, its last run; opens its detail.
- * @param {{automation:import('../../../core/settings.js').Automation,last:import('../../../client/store.js').HistoryEntry|null,first:boolean,index:number}} props */
-function AutomationRow({ automation: a, last, first, index }) {
-  const lastLine = !a.schedule.enabled
-    ? 'Paused'
-    : last
-      ? last.status === 'failed'
-        ? `Last run failed: ${last.message}`
-        : `Last run ${whenLabel(last.at)}`
-      : `Next run ${whenLabel(nextOccurrence(a.schedule, Date.now()))}`;
-  return (
-    <Pressable
-      onPress={() => router.push(`/automation/${a.id}`)}
-      accessibilityRole="button"
-      testID={`automation-${index}`}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        paddingHorizontal: 14,
-        paddingVertical: 12,
-        borderTopWidth: first ? 0 : 1,
-        borderTopColor: color.faint,
-      }}
-    >
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ fontSize: 15, fontWeight: '600', color: color.ink }}>
-          {automationTitle(a)}
-        </Text>
-        <Text style={s.small}>{automationLine(a)}</Text>
-        <Text
-          style={[
-            s.small,
-            last?.status === 'failed' && a.schedule.enabled ? { color: color.warn } : null,
-          ]}
-          numberOfLines={1}
-        >
-          {lastLine}
-        </Text>
-      </View>
-      <Ionicons name="chevron-forward" size={16} color={color.muted} />
     </Pressable>
   );
 }
