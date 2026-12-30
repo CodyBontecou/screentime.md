@@ -328,6 +328,10 @@ await assert.rejects(client.files.list(0), /no longer in the sync group/);
   assert.ok(sqlite.prepare('select 1 from groups where id = ?').get(newKeys.group));
   assert.ok(sqlite.prepare('select 1 from groups where id = ?').get(oldKeys.group), 'Cut off');
   await assert.rejects(oldClient.files.list(0), /key was changed/, 'Old key refused at once');
+  // The answer was lost: the client sends the same new key again with the old one, which is
+  // refused (410), and carries on with the new group instead.
+  await oldClient.rotate(newKeys);
+  await cloudClient(fetch, base, newKeys).files.list(0);
   await worker.scheduled({ scheduledTime: Date.now() }, /** @type {any} */ (env));
   assert.equal(
     sqlite.prepare('select count(*) as n from groups').get()?.n,
