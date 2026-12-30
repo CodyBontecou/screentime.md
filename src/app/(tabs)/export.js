@@ -18,22 +18,25 @@ import {
   useLayout,
 } from '../../ui/kit.js';
 import {
+  useAutomationStates,
   useCombined,
   useDays,
   useDemo,
   useEntitlement,
+  useHistory,
   usePrefs,
-  useScheduleState,
   useSettings,
 } from '../../ui/hooks.js';
-import { exportScope } from '../../ui/scope.js';
-import { clock } from '../../ui/time.js';
+import { automationTitle, destinationTitle } from '../../ui/automations.js';
+import { useScopeChoice } from '../../ui/export-options.js';
+import { whenLabel } from '../../ui/time.js';
 import { combinedMarkdown } from '../../../core/combined.js';
 import { markdown } from '../../../core/format.js';
-import { cadenceLabel } from '../../../core/schedule.js';
+import { nextOccurrence } from '../../../core/schedule.js';
+import { maxAutomations } from '../../../core/settings.js';
 import { addDays, today } from '../../../client/data.js';
 import { runExport, ProRequiredError } from '../../../client/exporter.js';
-import { copy } from '../../../client/platform.js';
+import { historyAutomationId } from '../../../client/store.js';
 import { syncState } from '../../../client/sync.js';
 
 const formatNames = { md: 'Markdown', json: 'JSON', csv: 'CSV' };
@@ -45,7 +48,7 @@ export default function ExportScreen() {
   const [sync, setSync] = useState(syncState());
   useFocusEffect(useCallback(() => setSync(syncState()), []));
   const ent = useEntitlement();
-  useScheduleState();
+  useAutomationStates();
   const [range, setRange] = useState(/** @type {'yesterday'|'week'|'custom'} */ ('yesterday'));
   const [customDays, setCustomDays] = useState(3);
   const [busy, setBusy] = useState(false);
@@ -54,7 +57,8 @@ export default function ExportScreen() {
   const p = usePrefs();
   // Demo data is never written.
   const demo = useDemo();
-  const { scope } = exportScope({ sync, demo, chosen: p.exportScope });
+  const { canAll, viewOnly } = useScopeChoice();
+  const all = viewOnly || (canAll && p.exportScope === 'all');
   const dates = useMemo(() => {
     const n = range === 'yesterday' ? 1 : range === 'week' ? 7 : customDays;
     return Array.from({ length: n }, (_, i) => addDays(yesterday, -(n - 1 - i)));
@@ -63,11 +67,23 @@ export default function ExportScreen() {
     (f) => settings.formats[f],
   );
   const dest = settings.destination;
-  const server = dest.kind === 'endpoint';
-  const noFormat = !formatsOn.length && !server;
-  const sc = settings.schedule;
+  // Your own endpoint and myself.md take records, not files, so formats don't apply.
+  const files = dest.kind !== 'endpoint' && dest.kind !== 'myselfmd';
+  const noFormat = files && !formatsOn.length;
   const goals =
     p.weekly || p.goals.dailyMinutes !== null || Object.keys(p.goals.categories).length > 0;
+
+  const entries = useHistory();
+  // The newest run of each automation, for its row.
+  const lastRuns = useMemo(() => {
+    /** @type {Map<string,import('../../../client/store.js').HistoryEntry>} */
+    const m = new Map();
+    for (const e of entries) {
+      const id = historyAutomationId(e);
+      if (id && e.kind !== 'refresh' && !m.has(id)) m.set(id, e);
+    }
+    return m;
+  }, [entries]);
 
   const run = async () => {
     if (demo) return;
@@ -169,16 +185,14 @@ export default function ExportScreen() {
               first
               icon="folder-outline"
               title={
-                server
-                  ? 'Your own server'
-                  : dest.kind === 'documents'
-                    ? copy.onThisPhone
-                    : dest.folderName || 'Choose a folder'
+                dest.kind === 'vault' || dest.kind === 'files'
+                  ? dest.folderName || 'Choose a folder'
+                  : destinationTitle(dest)
               }
               onPress={() => router.push('/destination')}
               testID="destination-row"
             />
-            {!server && (
+            {files && (
               <Row
                 icon="document-text-outline"
                 title={formatsOn.map((f) => formatNames[f]).join(', ') || 'Choose a format'}
@@ -189,19 +203,43 @@ export default function ExportScreen() {
           </Card>
 
           <Card padded={false}>
+            {settings.automations.map((a, i) => {
+              const last = lastRuns.get(a.id);
+              const failed = a.schedule.enabled && last?.status === 'failed';
+              return (
+                <Row
+                  key={a.id}
+                  first={!i}
+                  icon="time-outline"
+                  title={automationTitle(a)}
+                  hint={
+                    !a.schedule.enabled
+                      ? 'Paused'
+                      : failed
+                        ? `Last run failed: ${last.message}`
+                        : `Next: ${whenLabel(nextOccurrence(a.schedule, Date.now()))}`
+                  }
+                  warn={failed}
+                  onPress={() => router.push(`/automation/${a.id}`)}
+                  testID={`automation-${i}`}
+                />
+              );
+            })}
+            {settings.automations.length < maxAutomations && (
+              <Row
+                first={!settings.automations.length}
+                icon="add"
+                title="New automation"
+                value={ent.pro ? '' : 'Pro'}
+                onPress={() => router.push(ent.pro ? '/automation/new' : '/paywall?from=schedule')}
+                testID="automation-new"
+              />
+            )}
+          </Card>
+
+          <Card padded={false}>
             <Row
               first
-              icon="time-outline"
-              title={
-                sc.enabled
-                  ? `${sc.repeat === 'daily' ? 'Daily' : cadenceLabel(sc)} at ${clock(sc.minuteOfDay)}`
-                  : 'Scheduled exports'
-              }
-              value={sc.enabled ? '' : ent.pro ? 'Off' : 'Pro'}
-              onPress={() => router.push(ent.pro ? '/schedule' : '/paywall?from=schedule')}
-              testID="schedule-row"
-            />
-            <Row
               icon="laptop-outline"
               title="Sync with your Mac"
               value={sync.folderId ? 'On' : ''}
@@ -223,7 +261,7 @@ export default function ExportScreen() {
             />
           </Card>
         </Col>
-        {columns && !server && <NotePreview date={yesterday} all={scope === 'all'} />}
+        {columns && files && <NotePreview date={yesterday} all={all} />}
       </Columns>
     </Screen>
   );

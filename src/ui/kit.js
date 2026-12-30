@@ -1,5 +1,14 @@
 import { Children, Fragment } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import {
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
@@ -31,8 +40,9 @@ export const color = {
  * never colour alone. */
 export const series = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'];
 export const seriesOther = '#a8a8a8';
+// Android has no Menlo; its built-in monospace (Droid Sans Mono) ships on every phone.
 export const mono = {
-  fontFamily: 'Menlo',
+  fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
   fontVariant: /** @type {['tabular-nums']} */ (['tabular-nums']),
 };
 
@@ -314,14 +324,22 @@ export function Toggle({ value, onChange, label, testID }) {
 }
 
 /** `icon` leads the row; `value` is a short state before the chevron ("On").
- * @param {{title:string,hint?:string,icon?:string,value?:string,right?:React.ReactNode,onPress?:()=>void,first?:boolean,testID?:string}} props */
-export function Row({ title, hint, icon, value, right, onPress, first, testID }) {
+ * `warn` marks the hint as a problem, kept to one line.
+ * @param {{title:string,hint?:string,icon?:string,value?:string,warn?:boolean,right?:React.ReactNode,onPress?:()=>void,first?:boolean,testID?:string}} props */
+export function Row({ title, hint, icon, value, warn, right, onPress, first, testID }) {
   const body = (
     <View style={[s.row, !first && s.rowLine]}>
       {!!icon && <Ionicons name={/** @type {any} */ (icon)} size={20} color={color.accentInk} />}
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={s.rowTitle}>{title}</Text>
-        {!!hint && <Text style={s.rowHint}>{hint}</Text>}
+        {!!hint && (
+          <Text
+            style={[s.rowHint, warn && { color: color.warn }]}
+            numberOfLines={warn ? 1 : undefined}
+          >
+            {hint}
+          </Text>
+        )}
       </View>
       {!!value && <Text style={{ fontSize: 14, color: color.muted }}>{value}</Text>}
       {right}
@@ -454,6 +472,93 @@ export function Stat({ label, value, tone }) {
   );
 }
 
+/** A text link back (or another top-bar action), e.g. "‹ Export".
+ * @param {{label:string,onPress:()=>void,testID?:string,chevron?:boolean,align?:'left'|'right'}} props */
+export function TopLink({ label, onPress, testID, chevron = false, align = 'left' }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      testID={testID}
+      hitSlop={8}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 2,
+        minHeight: 36,
+        justifyContent: align === 'right' ? 'flex-end' : 'flex-start',
+      }}
+    >
+      {chevron && <Ionicons name="chevron-back" size={18} color={color.accent} />}
+      <Text style={{ color: color.accent, fontSize: 15, fontWeight: '500' }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** An in-app confirmation, drawn the same on iOS and Android (Alert.alert is Material on
+ * Android). `destructive` colours the confirm button as a warning.
+ * @param {{visible:boolean,title:string,body?:string,confirm:string,onConfirm:()=>void,onCancel:()=>void,destructive?:boolean,testID?:string}} props */
+export function ConfirmDialog({
+  visible,
+  title,
+  body,
+  confirm,
+  onConfirm,
+  onCancel,
+  destructive,
+  testID,
+}) {
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: 'rgba(0,0,0,0.35)',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 24,
+        }}
+      >
+        <View
+          accessibilityViewIsModal
+          testID={testID}
+          style={{
+            width: '100%',
+            maxWidth: 360,
+            backgroundColor: color.card,
+            borderRadius: 16,
+            padding: 18,
+            gap: 10,
+          }}
+        >
+          <Text style={{ fontSize: 17, fontWeight: '600', color: color.ink }}>{title}</Text>
+          {!!body && (
+            <Text style={{ fontSize: 14, lineHeight: 20, color: color.text2 }}>{body}</Text>
+          )}
+          <Pressable
+            onPress={onConfirm}
+            accessibilityRole="button"
+            testID={`${testID ?? 'dialog'}-confirm`}
+            style={({ pressed }) => [
+              s.primary,
+              destructive && { backgroundColor: color.warn },
+              pressed && { opacity: 0.7 },
+            ]}
+          >
+            <Text style={s.primaryText}>{confirm}</Text>
+          </Pressable>
+          <Button
+            kind="quiet"
+            label="Cancel"
+            onPress={onCancel}
+            testID={`${testID ?? 'dialog'}-cancel`}
+          />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 export const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.ground },
   content: { padding: 20, paddingTop: 12, gap: 14, paddingBottom: 32 },
@@ -509,10 +614,8 @@ export const s = StyleSheet.create({
   },
   segmentOn: {
     backgroundColor: '#fff',
-    shadowColor: '#000',
-    shadowOpacity: 0.08,
-    shadowRadius: 2,
-    shadowOffset: { width: 0, height: 1 },
+    // boxShadow draws on iOS and Android alike; the shadow* props are iOS-only.
+    boxShadow: '0 1px 2px rgba(0,0,0,0.08)',
   },
   segmentText: { fontSize: 13, fontWeight: '600', color: color.text2 },
   track: { width: 51, height: 31, borderRadius: 999, padding: 2, justifyContent: 'center' },
@@ -521,10 +624,7 @@ export const s = StyleSheet.create({
     height: 27,
     borderRadius: 14,
     backgroundColor: '#fff',
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 2,
-    shadowOffset: { width: 0, height: 1 },
+    boxShadow: '0 1px 2px rgba(0,0,0,0.2)',
   },
   row: {
     flexDirection: 'row',

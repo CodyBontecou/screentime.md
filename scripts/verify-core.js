@@ -16,7 +16,25 @@ import {
   occurrenceDays,
   windowLabel,
 } from '../core/schedule.js';
-import { defaultSettings, parseSettings, safeSubfolder, validEndpoint } from '../core/settings.js';
+import {
+  defaultSchedule,
+  defaultSettings,
+  legacyAutomationId,
+  maxAutomations,
+  parseSchedule,
+  parseSettings,
+  safeSubfolder,
+  validEndpoint,
+} from '../core/settings.js';
+import {
+  daysToRead,
+  dueAutomations,
+  failedCount,
+  firstSchedule,
+  migrateStates,
+  nextRun,
+  startedState,
+} from '../core/automations.js';
 import {
   freeEntitlement,
   graceMs,
@@ -257,7 +275,7 @@ assert.match(
 );
 
 // Schedule: yesterday at the set time, no backfill before enabling, catch-up, retry, refresh.
-const sched = { ...defaultSettings().schedule, enabled: true };
+const sched = { ...defaultSchedule(), enabled: true };
 const at = (/** @type {number} */ d, /** @type {number} */ h, m = 0) =>
   new Date(2026, 2, d, h, m).getTime();
 const st = { ...emptyScheduleState(), enabledAt: at(2, 12), handledThrough: at(2, 12) };
@@ -360,39 +378,35 @@ assert.equal(dueWork(halfHourly, refreshed, at(3, 9, 30)).days.length, 1);
 // Settings parsing and validation.
 assert.deepEqual(parseSettings(null), defaultSettings());
 assert.equal(parseSettings({ devices: 'every', conflict: 'merge' }).devices, 'main');
-assert.equal(parseSettings({ schedule: { minuteOfDay: 9999 } }).schedule.minuteOfDay, 360);
+assert.equal(parseSchedule({ minuteOfDay: 9999 }).minuteOfDay, 360);
 {
   // Settings saved before custom schedules keep working; bad values fall back.
-  const old = parseSettings({ schedule: { enabled: true, repeat: 'weekly', weekday: 3 } }).schedule;
+  const old = parseSchedule({ enabled: true, repeat: 'weekly', weekday: 3 });
   assert.equal(old.lookbackDays, null);
   assert.equal(old.refreshMinutes, 120);
   assert.equal(old.includeToday, false);
-  const bad = parseSettings({
-    schedule: {
-      repeat: 'hourly',
-      every: 0,
-      unit: 'year',
-      anchor: 'soon',
-      lookbackDays: 99,
-      refreshMinutes: 7,
-    },
-  }).schedule;
+  const bad = parseSchedule({
+    repeat: 'hourly',
+    every: 0,
+    unit: 'year',
+    anchor: 'soon',
+    lookbackDays: 99,
+    refreshMinutes: 7,
+  });
   assert.equal(bad.repeat, 'daily');
   assert.equal(bad.every, 2);
   assert.equal(bad.unit, 'day');
   assert.equal(bad.anchor, null);
   assert.equal(bad.lookbackDays, null);
   assert.equal(bad.refreshMinutes, 120);
-  const good = parseSettings({
-    schedule: {
-      repeat: 'custom',
-      every: 4,
-      unit: 'week',
-      anchor: '2026-03-02',
-      lookbackDays: 10,
-      refreshMinutes: 30,
-    },
-  }).schedule;
+  const good = parseSchedule({
+    repeat: 'custom',
+    every: 4,
+    unit: 'week',
+    anchor: '2026-03-02',
+    lookbackDays: 10,
+    refreshMinutes: 30,
+  });
   assert.deepEqual(
     [good.repeat, good.every, good.unit, good.anchor, good.lookbackDays, good.refreshMinutes],
     ['custom', 4, 'week', '2026-03-02', 10, 30],
@@ -1545,4 +1559,343 @@ console.log('core: names, categories, insights ok');
   assert.equal(quiet.combinedMinutes, 0);
   assert.equal(quiet.running[0]?.minutes, 20);
   console.log('core: running time ok');
+}
+
+// Automations: several exports, each with its own schedule and state (core/automations.js).
+{
+  const at = (/** @type {number} */ d, /** @type {number} */ h, m = 0) =>
+    new Date(2026, 2, d, h, m).getTime();
+  // Settings from before automations: an enabled schedule becomes automation 1 with the export
+  // settings it ran with; its state carries over, so the next run is exactly what it was.
+  const legacy = {
+    onboarded: true,
+    formats: { md: true, json: true, csv: false },
+    destination: { kind: 'vault', folderId: 'f1', folderName: 'Vault', subfolder: 'ST' },
+    conflict: 'skip',
+    devices: 'each',
+    schedule: { enabled: true, repeat: 'weekly', weekday: 1, minuteOfDay: 420 },
+  };
+  const migrated = parseSettings(legacy, { scope: 'all' });
+  assert.equal(migrated.automations.length, 1);
+  const a1 = /** @type {import('../core/settings.js').Automation} */ (migrated.automations[0]);
+  assert.equal(a1.id, legacyAutomationId);
+  assert.deepEqual(
+    [a1.scope, a1.devices, a1.conflict, a1.formats, a1.destination.folderId, a1.destination.kind],
+    ['all', 'each', 'skip', legacy.formats, 'f1', 'vault'],
+  );
+  assert.deepEqual(a1.schedule, parseSchedule(legacy.schedule));
+  // Export once keeps the same settings.
+  assert.deepEqual(migrated.formats, legacy.formats);
+  // Saved again, the migration doesn't repeat; a schedule that was off makes no automation.
+  assert.deepEqual(parseSettings(migrated), migrated);
+  assert.deepEqual(parseSettings({ ...legacy, automations: [] }).automations, []);
+  assert.deepEqual(
+    parseSettings({ ...legacy, schedule: { ...legacy.schedule, enabled: false } }).automations,
+    [],
+  );
+  assert.deepEqual(parseSettings({}).automations, []);
+  const oldState = {
+    enabledAt: at(1, 12),
+    handledThrough: at(2, 7),
+    failed: { '2026-02-20': 'x' },
+  };
+  const states = migrateStates(null, oldState);
+  assert.deepEqual(Object.keys(states), [legacyAutomationId]);
+  const before = dueWork(
+    parseSchedule(legacy.schedule),
+    { ...emptyScheduleState(), ...oldState },
+    at(9, 8),
+  );
+  assert.deepEqual(dueAutomations(migrated.automations, states, at(9, 8))[0]?.days, before.days);
+  assert.equal(before.days.length, 8, 'the week since 2 March plus the failed day: no re-export');
+  assert.deepEqual(
+    dueAutomations(
+      migrated.automations,
+      migrateStates(null, { ...oldState, failed: {} }),
+      at(8, 8),
+    ),
+    [],
+    'nothing already handled runs again',
+  );
+  assert.equal(migrateStates({ x: emptyScheduleState() }, oldState).x?.enabledAt, null);
+  assert.deepEqual(migrateStates(null, null), {});
+
+  // Parsing drops bad and duplicate ids, caps the list and validates each part.
+  const many = Array.from({ length: 14 }, (_, i) => ({ id: `a-${i}` }));
+  const parsed = parseSettings({
+    automations: [{ id: 'Bad Id' }, { id: 'a-0', name: 'First' }, ...many],
+  }).automations;
+  assert.equal(parsed.length, maxAutomations);
+  assert.equal(parsed[0]?.name, 'First', 'first of each id wins');
+  const odd = parseSettings({
+    automations: [
+      {
+        id: 'x',
+        name: 7,
+        scope: 'everyone',
+        destination: { kind: 'ftp', subfolder: '../up' },
+        conflict: 'merge',
+        schedule: { minuteOfDay: -1 },
+      },
+    ],
+  }).automations[0];
+  assert.deepEqual(
+    [odd?.name, odd?.scope, odd?.destination.kind, odd?.destination.subfolder, odd?.conflict],
+    ['', 'phone', 'documents', 'up', 'replace'],
+  );
+  assert.equal(odd?.schedule.minuteOfDay, defaultSchedule().minuteOfDay);
+
+  // Two automations run side by side, each on its own schedule and state.
+  const daily = {
+    id: 'daily',
+    schedule: { ...defaultSchedule(), enabled: true, minuteOfDay: 360 },
+  };
+  const weekly = {
+    id: 'weekly',
+    schedule: {
+      ...defaultSchedule(),
+      enabled: true,
+      repeat: /** @type {const} */ ('weekly'),
+      weekday: 1,
+    },
+  };
+  const off = { id: 'off', schedule: defaultSchedule() };
+  const both = { daily: startedState(at(1, 12)), weekly: startedState(at(1, 12)) };
+  const due = dueAutomations([daily, weekly, off], both, at(3, 7));
+  assert.deepEqual(
+    due.map((d) => [d.automation.id, d.days.map((x) => x.date)]),
+    [
+      ['daily', ['2026-03-01', '2026-03-02']],
+      [
+        'weekly',
+        [
+          '2026-02-23',
+          '2026-02-24',
+          '2026-02-25',
+          '2026-02-26',
+          '2026-02-27',
+          '2026-02-28',
+          '2026-03-01',
+        ],
+      ],
+    ],
+  );
+  // One read covers every due automation's days.
+  assert.deepEqual(daysToRead(due), [
+    '2026-02-23',
+    '2026-02-24',
+    '2026-02-25',
+    '2026-02-26',
+    '2026-02-27',
+    '2026-02-28',
+    '2026-03-01',
+    '2026-03-02',
+  ]);
+  // A failure in one doesn't move the other; retry-only runs just one automation's failed days.
+  const failing = { ...both, weekly: { ...both.weekly, failed: { '2026-02-27': 'x' } } };
+  assert.deepEqual(
+    dueAutomations([daily, weekly], failing, at(3, 7), { retryOnly: true }).map((d) => [
+      d.automation.id,
+      d.days.map((x) => x.date),
+    ]),
+    [['weekly', ['2026-02-27']]],
+  );
+  assert.deepEqual(
+    dueAutomations([daily, weekly], failing, at(3, 7), { retryOnly: true, only: 'daily' }),
+    [],
+  );
+  assert.equal(failedCount([daily, weekly], failing), 1);
+  assert.equal(failedCount([daily], failing), 0, "a removed automation's failures no longer count");
+  // Next run: the soonest of those that are on.
+  assert.equal(nextRun([weekly, daily, off], at(3, 7)), at(4, 6));
+  assert.equal(nextRun([off], at(3, 7)), null);
+  assert.equal(firstSchedule({ automations: [] }).enabled, false);
+  assert.equal(firstSchedule({ automations: [weekly] }).repeat, 'weekly');
+  console.log('core: automations ok');
+}
+
+// myself.md destination (core/myselfmd.js): sign-in, connect, manifests and run outcomes.
+{
+  const m = await import('../core/myselfmd.js');
+  const staging = m.myselfServer('https://staging.example.dev/');
+  assert.deepEqual(staging, {
+    origin: 'https://staging.example.dev',
+    issuer: 'https://staging.example.dev/auth/realms/myselfmd',
+    resource: 'https://staging.example.dev/v1',
+  });
+  // "Also send history" starts four weeks back, through yesterday, on the local calendar.
+  assert.equal(m.historyStart(new Date(2026, 2, 29, 10)), '2026-03-01');
+  const prod = m.myselfServer();
+  const q = m.authorizeQuery(prod, {
+    client: m.oauthClients.phone.id,
+    redirect: m.oauthClients.phone.redirect,
+    challenge: 'c',
+    state: 's',
+  });
+  assert.equal(q.scope, 'myselfmd.connect');
+  assert.equal(q.code_challenge_method, 'S256');
+  assert.equal(q.resource, 'https://myself.md/v1');
+  assert.equal(q.kc_idp_hint, undefined);
+  assert.equal(m.codeFromRedirect({ code: 'x', state: 's' }, 's'), 'x');
+  assert.throws(() => m.codeFromRedirect({ code: 'x', state: 'other' }, 's'), /Try again/);
+  assert.throws(() => m.codeFromRedirect({ error: 'access_denied', state: 's' }, 's'), /cancelled/);
+  // Purchases: the store's proof; test purchases only off production.
+  assert.deepEqual(m.myselfPurchase({ store: 'apple', transactionId: '7' }, prod, 'p'), {
+    store: 'app_store',
+    transaction_id: '7',
+  });
+  assert.equal(m.myselfPurchase({ store: 'dev' }, prod, 'p'), null);
+  assert.equal(m.myselfPurchase({ store: 'dev' }, staging, 'p')?.store, 'test');
+  assert.equal(m.myselfPurchase(null, staging, 'p'), null);
+  const body = m.connectionBody({
+    device: { id: 'iphone-ab12cd34', name: ' Sample iPhone ', platform: 'apple' },
+    profile: { id: 'a1b2', name: 'x'.repeat(100), schedule: 'Every day at 07:00' },
+    purchase: { store: 'app_store', transaction_id: '7' },
+  });
+  assert.equal(body.app, 'screentime_md');
+  assert.equal(body.device.name, 'Sample iPhone');
+  assert.equal(body.profile.name.length, 80);
+  assert.throws(() =>
+    m.connectionBody({
+      ...body,
+      device: { ...body.device, id: 'bad id' },
+      purchase: body.purchase,
+    }),
+  );
+  assert.equal(
+    m.credentialOf({ upload_credential: `mup_${'a'.repeat(43)}` }),
+    `mup_${'a'.repeat(43)}`,
+  );
+  assert.equal(m.credentialOf({ upload_credential: 'nope' }), null);
+  // Manifest: complete for past days, partial (finalized, its own day) for today.
+  const sha = 'ab'.repeat(32);
+  const past = m.ingestManifest({
+    date: '2001-03-04',
+    platform: 'apple',
+    byteCount: 10,
+    sha256: sha,
+    partial: false,
+    recordCount: 3,
+  });
+  assert.deepEqual(past.completeness, { type: 'complete' });
+  assert.equal(past.artifact_kind, 'screentime_device_day');
+  assert.equal(past.artifact_schema, 'screentime.md.device-day');
+  assert.equal(past.record_count, 3);
+  const today = m.ingestManifest({
+    ...{ date: '2001-03-05', platform: 'macos', byteCount: 1, sha256: sha },
+    partial: true,
+    recordCount: 0,
+  });
+  assert.deepEqual(today.completeness, {
+    type: 'partial',
+    finalized: true,
+    covered_owner_dates: ['2001-03-05'],
+  });
+  assert.equal('record_count' in today, false, 'record_count is at least 1 when sent');
+  assert.throws(() =>
+    m.ingestManifest({
+      ...{ date: '2001-03-05', platform: 'apple', byteCount: 1, sha256: 'x' },
+      partial: false,
+      recordCount: 0,
+    }),
+  );
+  assert.deepEqual(
+    ['backfill', 'manual', 'first', 'scheduled', 'retry', 'refresh'].map(m.uploadKind),
+    ['backfill', 'manual', 'manual', 'scheduled', 'scheduled', 'scheduled'],
+  );
+  assert.deepEqual(m.knownAnswer({ known: [true, false] }, 2), [true, false]);
+  assert.deepEqual(m.knownAnswer({ known: [true] }, 2), [false, false], 'a short answer sends all');
+  // Failures: the run's text and fix, and whether it stops the run.
+  const signedOut = m.myselfFailure(401, { error: 'unauthorized', reason: 'signed_out' });
+  assert.equal(signedOut.message, 'Not sent: signed out of myself.md.');
+  assert.equal(signedOut.fix.kind, 'signin');
+  assert.equal(m.stopsRun(signedOut), true);
+  const full = m.myselfFailure(403, {
+    error: 'quota_exceeded',
+    reason: 'storage_full',
+    fix_url: 'https://myself.md/cloud/apps',
+  });
+  assert.equal(full.message, 'Not sent: myself.md storage is full.');
+  assert.deepEqual(full.fix, { kind: 'storage', url: 'https://myself.md/cloud/apps' });
+  const consent = m.myselfFailure(403, {
+    error: 'consent_required',
+    reason: 'guardian_consent_required',
+    fix_url: 'https://myself.md/cloud/family',
+  });
+  assert.equal(consent.message, 'Not sent: a parent or guardian needs to approve myself.md.');
+  assert.equal(consent.fix.kind, 'consent');
+  assert.equal(m.myselfFailure(403, { fix_url: 'javascript:alert(1)' }).fix.url, null);
+  assert.equal(m.myselfFailure(401, { reason: 'disconnected' }).fix.kind, 'signin');
+  assert.equal(m.myselfFailure(403, { reason: 'app_plan_inactive' }).fix.kind, 'restore');
+  for (const status of [0, 429, 503]) {
+    assert.equal(m.myselfFailure(status, null).retry, true);
+    assert.equal(m.stopsRun(m.myselfFailure(status, null)), false);
+  }
+  assert.deepEqual(m.receiptResult({ outcome: 'accepted' }), { ok: true });
+  const transient = m.receiptResult({ outcome: 'rejected', rejection: { code: 'transient' } });
+  assert.equal(transient.ok === false && transient.failure.retry, true);
+  const broken = m.receiptResult({ outcome: 'rejected', rejection: { code: 'checksum_invalid' } });
+  assert.equal(broken.ok === false && broken.failure.retry, false);
+  // Older than the plan's history: a failed run with myself.md to open, never retried, and it
+  // stops the run (the days after it are older still).
+  const old = m.myselfFailure(403, {
+    error: 'history_limit',
+    reason: 'history_limit',
+    fix_url: '/cloud/apps',
+  });
+  assert.equal(old.message, 'Not sent: older than the history your myself.md plan keeps.');
+  assert.deepEqual(old.fix, { kind: 'plan', url: 'https://myself.md/cloud/apps' });
+  assert.equal(m.stopsRun(old), true);
+  assert.equal(m.retriesLater(old), false);
+  assert.equal(
+    m.myselfFailure(403, {
+      error: 'history_limit',
+      fix_url: 'https://staging.example.dev/cloud/apps',
+    }).fix.url,
+    'https://staging.example.dev/cloud/apps',
+  );
+  assert.equal(m.retriesLater(m.myselfFailure(401, null)), true);
+  const summary = m.connectionSummary({
+    status: {
+      account: { email: 'a•••@example.com' },
+      storage: { used_bytes: 1.2e9, quota_bytes: 5e9 },
+      backfill: { earliest_date: null },
+    },
+  });
+  assert.equal(summary.email, 'a•••@example.com');
+  assert.equal(m.usedLabel(summary.usedBytes), '1.2 GB used');
+  assert.equal(summary.openUrl, 'https://myself.md/cloud/apps');
+  console.log('core: myself.md ok');
+}
+
+// Late phone use (core/late-use.js): the reference for myself.md's screentime.late_phone_minutes,
+// checked against the shared vectors ingest also runs (docs/late-phone-minutes-vectors.json).
+{
+  const { lateUse, lateUseId, zonedMs } = await import('../core/late-use.js');
+  const { readFile } = await import('node:fs/promises');
+  const { fileURLToPath } = await import('node:url');
+  const { dirname, join } = await import('node:path');
+  const path = join(
+    dirname(fileURLToPath(import.meta.url)),
+    '..',
+    'docs',
+    'late-phone-minutes-vectors.json',
+  );
+  const file = JSON.parse(await readFile(path, 'utf8'));
+  assert.equal(file.measure, lateUseId);
+  assert.ok(file.vectors.length >= 10);
+  for (const v of file.vectors) assert.deepEqual(lateUse(v.evening, v.next), v.want, v.name);
+  /** @param {string} d @param {number} h @param {string} z */
+  const at = (d, h, z) => new Date(zonedMs(d, h, z)).toISOString();
+  assert.equal(at('2026-06-01', 23, 'Europe/Berlin'), '2026-06-01T21:00:00.000Z');
+  assert.equal(
+    at('2026-03-08', 2, 'America/New_York'),
+    '2026-03-08T07:00:00.000Z',
+    'after the gap',
+  );
+  assert.equal(at('2026-11-01', 1, 'America/New_York'), '2026-11-01T05:00:00.000Z', 'first of two');
+  assert.throws(() =>
+    lateUse(file.vectors[0].evening, { ...file.vectors[0].next, date: '2026-03-12' }),
+  );
+  console.log('core: late phone use ok');
 }

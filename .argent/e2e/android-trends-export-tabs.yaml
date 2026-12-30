@@ -35,6 +35,8 @@ steps:
   - await: { visible: { id: destination-row } }
   - await: { idle: true }
   - tap: { id: destination-row }
-  - await: { text: { in: { id: dest-files }, contains: Folder } }
+  - await: { visible: { id: dest-documents } }
+  - await:
+      text: { in: { id: dest-files }, contains: Any folder on this phone }
   - await:
       text: { in: { id: dest-documents }, contains: In the app }

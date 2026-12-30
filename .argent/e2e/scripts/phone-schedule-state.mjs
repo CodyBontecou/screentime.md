@@ -27,3 +27,7 @@ export const day = (offset) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 export const midnight = new Date(new Date().setHours(0, 0, 0, 0)).getTime();
+
+/** The seeded schedule's run state. The seed writes settings from before automations, so the app
+ * migrates that schedule into automation 1 (auto-1), which takes over its state. */
+export const autoState = () => read('automation-states')?.['auto-1'] ?? null;

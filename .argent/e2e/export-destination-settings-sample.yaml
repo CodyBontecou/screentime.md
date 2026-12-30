@@ -1,11 +1,11 @@
-# Export's destination and Settings screens (sample data): choosing your own server hides the
+# Export's destination and Settings screens (sample data): choosing your own endpoint hides the
 # formats row and checks the address; the choice returns to On this iPhone; Settings can't untick
 # everything notes include; Share anonymous counts switches; Privacy policy opens from Settings.
 #
 # Prerequisites: iOS simulator; Debug build of tech.isolated.screentime on Metro started with
 #   EXPO_PUBLIC_SAMPLE_DATA=1; onboarding done with Pro (run onboarding-first-note first), with
 #   notes going to On this iPhone.
-# Side effects (sample database only): the server address is left as "http://example.com" while
+# Side effects (sample database only): the endpoint address is left as "http://example.com" while
 #   the destination ends on On this iPhone; Share anonymous counts and what notes include end as
 #   they started. Nothing is exported or sent.
 # Coordinate exceptions: none.
@@ -13,7 +13,7 @@ version: 3
 requires:
   platform: ios
 steps:
-  - echo: Export. Choose your own server; expect the address and token fields
+  - echo: Export. Choose your own endpoint; expect its address field
   - launch: tech.isolated.screentime
   - await: { visible: { id: today-total }, timeout: 60000 }
   - await: { idle: true }
@@ -25,17 +25,16 @@ steps:
   - await: { idle: true }
   - tap: { id: dest-endpoint }
   - await: { visible: { id: endpoint-url } }
-  - await: { visible: { id: endpoint-token } }
 
   - echo: A plain http address on the internet is refused with the rule
   - type: { into: { id: endpoint-url }, text: 'http://example.com', clear: true }
   - await: { visible: { text: https } }
 
-  - echo: Back on Export, the row names the server and the formats row is gone
+  - echo: Back on Export, the row names the endpoint and the formats row is gone
   - tap: { id: destination-done }
   - await: { visible: { id: export-run } }
   - await: { idle: true }
-  - await: { text: { in: { id: destination-row }, contains: Your own server } }
+  - await: { text: { in: { id: destination-row }, contains: Your own endpoint } }
   - await: { hidden: { id: formats-row } }
 
   - echo: Back to On this device. Expect Markdown again

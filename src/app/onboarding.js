@@ -11,14 +11,25 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Svg, { Rect } from 'react-native-svg';
-import { Badge, Banner, Button, Card, Progress, Screen, color, mono, s } from '../ui/kit.js';
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  Choice,
+  Progress,
+  Screen,
+  color,
+  mono,
+  s,
+} from '../ui/kit.js';
 import { useSettings } from '../ui/hooks.js';
-import { DestinationCard } from '../ui/destination.js';
 import { usePro } from '../ui/hooks.js';
 import { entitlement, settings as currentSettings, updateSettings } from '../../client/store.js';
 import { requestUsageAccess } from '../../client/access.js';
 import { cannotShare } from '../../client/usage.js';
 import { trialReminderAt } from '../../client/notify.js';
+import { pickFolder } from '../../client/folder.js';
 import { loadDays, addDays, sampleDay, today } from '../../client/data.js';
 import { runExport } from '../../client/exporter.js';
 import { manageSubscriptions, restore } from '../../client/purchases.js';
@@ -36,6 +47,7 @@ import { RemindMeButton, RowButton, useTrialReminder } from '../ui/reminder.js';
 import { copy, device } from '../../client/platform.js';
 import { WelcomeSharing } from '../ui/milestones.js';
 import { milestone, milestones } from '../../client/milestones.js';
+import { firstSchedule } from '../../core/automations.js';
 
 /** @typedef {import('../../client/purchases.js').Offer} Offer */
 const steps = 4;
@@ -398,6 +410,63 @@ function Access({ onNext, only, status, onStatus }) {
   );
 }
 
+/** Where notes go: names only, with the picked folder's name once there is one.
+ * @param {{onChange:()=>void}} props */
+function DestinationCard({ onChange }) {
+  const { destination: dest } = useSettings();
+  const [error, setError] = useState('');
+  /** @param {import('../../core/settings.js').DestinationKind} kind */
+  const choose = async (kind) => {
+    setError('');
+    /** @type {Partial<typeof dest>} */
+    let change = { kind };
+    if (kind === 'documents') change = { kind, subfolder: 'Screen Time' };
+    if (kind === 'vault' || kind === 'files')
+      try {
+        const folder = await pickFolder();
+        change = {
+          kind,
+          folderId: folder.id,
+          folderName: folder.name,
+          subfolder: kind === 'vault' ? 'Screen Time' : '',
+        };
+      } catch (e) {
+        if (e instanceof Error && !/cancel/i.test(e.message)) setError(e.message);
+        return;
+      }
+    updateSettings((x) => ({ ...x, destination: { ...x.destination, ...change } }));
+    onChange();
+  };
+  /** @type {[import('../../core/settings.js').DestinationKind,string][]} */
+  const options = [
+    ['vault', 'Obsidian'],
+    ['files', copy.folderShortTitle],
+    ['documents', copy.onThisPhone],
+    ['endpoint', 'Your own server'],
+  ];
+  return (
+    <>
+      <Card padded={false}>
+        {options.map(([kind, title], i) => (
+          <Choice
+            key={kind}
+            first={!i}
+            mark="radio"
+            checked={dest.kind === kind}
+            onPress={() => void choose(kind)}
+            title={title}
+            hint={
+              dest.kind === kind && (kind === 'vault' || kind === 'files') ? dest.folderName : ''
+            }
+            testID={`dest-${kind}`}
+          />
+        ))}
+      </Card>
+      {!!error && <Banner tone="warn">{error}</Banner>}
+    </>
+  );
+}
+
 /** Where notes go, and yesterday as the first one: the free proof before the paywall. Without Screen
  * Time access there is nothing to save, so it doesn't ask where (Export does later); it shows
  * fictional sample data, labelled, instead of an empty card, and saves nothing. When access was
@@ -726,8 +795,8 @@ function Started({ offer, warning, viewOnly }) {
   const trialEnds =
     ent.trialEndsAt ?? (offer?.trial ? now + trialLengthDays(offer.trialLength) * 86400000 : null);
   const inTrial = trialEnds !== null && trialEnds > now;
-  const next = nextOccurrence(st.schedule, now);
-  const weekly = st.schedule.repeat === 'weekly';
+  const next = nextOccurrence(firstSchedule(st), now);
+  const weekly = firstSchedule(st).repeat === 'weekly';
   const needsUrl = st.destination.kind === 'endpoint' && !st.destination.endpoint;
   const connected = !!syncState().folderId;
   const needsMac = viewOnly && !connected;

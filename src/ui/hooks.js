@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
-import { entitlement, history, scheduleState, settings, subscribe } from '../../client/store.js';
+import { automationStates, entitlement, history, settings, subscribe } from '../../client/store.js';
 import { loadDays } from '../../client/data.js';
 import { NoAccessError } from '../../client/usage.js';
 import { canDemo, demoOn, loadDemoDays } from '../../client/demo.js';
@@ -40,9 +40,10 @@ export function useHistory() {
   useStore();
   return history();
 }
-export function useScheduleState() {
+/** Every automation's run state, by id. */
+export function useAutomationStates() {
   useStore();
-  return scheduleState();
+  return automationStates();
 }
 export function usePrefs() {
   useStore();
