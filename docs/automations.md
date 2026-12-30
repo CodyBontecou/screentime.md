@@ -51,8 +51,10 @@ automation. Scheduled History entries from before belong to `auto-1`
 
 ## Phone screens (`src/app/automation/`, `src/ui/`)
 
-- Export tab: the Automations list (name, `06:00 daily · .md · Obsidian vault`, last run), New
-  automation, then Export once with the shared controls (`src/ui/export-options.js`).
+- Export tab: Export once at the top (range, destination, formats; the button is pinned at the bottom),
+  then one row per automation (name and next run, Paused, or why the last run failed) and New automation.
+  Export once's choices are on two screens, `src/app/destination.js` and `src/app/export-settings.js`,
+  with the shared controls (`src/ui/export-options.js`).
 - `automation/new`: "Where should it send?", then `automation/edit?kind=…`.
 - `automation/edit` (`?id=` to edit): name, the export controls, Run automatically and the schedule
   controls (`src/ui/schedule-editor.js`). Nothing is saved until Save. A new automation starts
