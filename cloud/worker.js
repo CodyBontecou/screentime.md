@@ -80,12 +80,15 @@ async function authorize(request, env) {
     request.headers.get('authorization') ?? '',
   );
   if (!m?.[1] || !m[2]) return null;
-  /** @type {{ auth_hash: string, paid_until: number|null, purchase: string }|null} */
+  // A replaced key stops working at once, even while its group's data is still being deleted.
+  /** @type {{ auth_hash: string, paid_until: number|null, purchase: string, replaced: number }|null} */
   const row = await env.DB.prepare(
-    'select auth_hash, paid_until, purchase from groups where id = ?',
+    `select auth_hash, paid_until, purchase,
+       exists (select 1 from moved where id = ?1) as replaced from groups where id = ?1`,
   )
     .bind(m[1])
     .first();
+  if (row?.replaced) return 'moved';
   if (!row) return (await moved(m[1], env)) ? 'moved' : null;
   return same(row.auth_hash, await sha256(m[2]))
     ? { id: m[1], paidUntil: row.paid_until, purchase: row.purchase }
@@ -251,8 +254,15 @@ async function rotateGroup(request, group, env) {
       'insert into moved (id, moved_at) values (?, ?) on conflict (id) do nothing',
     ).bind(group.id, Date.now()),
   ]);
-  await deleteGroup(group.id, env);
-  return json({ ok: true, paidUntil: group.paidUntil }, 201);
+  // The old key is already refused. Deleting its data may stop halfway (or take several steps);
+  // the scheduled purge finishes it.
+  let done = false;
+  try {
+    done = await deleteGroupStep(group.id, env);
+  } catch {
+    // Left for the purge.
+  }
+  return json({ ok: true, paidUntil: group.paidUntil, done }, 201);
 }
 
 /** @param {URL} url @param {string} group @param {Env} env */
@@ -377,10 +387,12 @@ async function deleteGroupStep(group, env, budget = { batches: limits.deleteBatc
       .all();
     if (!results.length) break;
     await env.BLOBS.delete(results.map((r) => `${group}/${r.hid}`));
+    // One bound value however many files: D1 allows only 100 per statement.
     await env.DB.prepare(
-      `update files set deleted = 1 where group_id = ? and hid in (${results.map(() => '?').join(',')})`,
+      `update files set deleted = 1 where group_id = ?1
+         and hid in (select value from json_each(?2))`,
     )
-      .bind(group, ...results.map((r) => r.hid))
+      .bind(group, JSON.stringify(results.map((r) => r.hid)))
       .run();
   }
   await env.DB.batch([
@@ -437,7 +449,9 @@ export async function purge(env, now) {
   await env.DB.prepare('delete from pairings where expires_at < ?').bind(now).run();
   /** @type {{results:{ id: string }[]}} */
   const { results } = await env.DB.prepare(
-    'select id from groups where paid_until is not null and paid_until < ? order by paid_until limit ?',
+    `select id from groups where id in (select id from moved)
+       or (paid_until is not null and paid_until < ?)
+     order by (id in (select id from moved)) desc, paid_until limit ?`,
   )
     .bind(now - limits.retentionMs, limits.purgePerRun)
     .all();
