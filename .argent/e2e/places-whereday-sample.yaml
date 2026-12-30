@@ -1,6 +1,6 @@
 # Places from Whereday, sample data: Export › Settings → Places
 # setup (Whereday icon + Get) → Choose Whereday folder (sample builds connect Documents/Sample Whereday, no picker) →
-# Found 13 days + settings → Today shows the place strip and By place → Trends Time by place →
+# Found 13 days (14 after 9 PM) + settings → Today shows the place strip and By place → Trends Time by place →
 # Office detail → Export › Settings › Places from Whereday → Disconnect → setup screen again.
 # Prerequisites: iOS simulator/iPhone or Android phone/emulator; a build bundled with
 #   EXPO_PUBLIC_SAMPLE_DATA=1 and EXPO_PUBLIC_DEV_PRO=1 (fictional data, Pro on); onboarding
@@ -69,7 +69,8 @@ steps:
   - await:
       visible: { id: places-strip-toggle }
       timeout: 15000
-  - await: { visible: { text: Found 13 days } }
+  # 13 days, or 14 once the sample's 9 PM export of today is due.
+  - await: { visible: { text: Found 1 } }
   - await: { idle: true }
 
   - echo: Done; expect Today with the place strip and the By place card
@@ -96,7 +97,8 @@ steps:
       visible: { id: trends-insight-total }
       timeout: 15000
   - await: { idle: true }
-  - scroll-to: { target: { id: trends-places } }
+  # The row, not the card: the card's own rows cover it, and the scroll can then run past it.
+  - scroll-to: { target: { text: Office, within: { id: trends-places } } }
   - await: { idle: true }
   - tap: { text: Office, within: { id: trends-places } }
   - await:
