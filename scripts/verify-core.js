@@ -1913,7 +1913,8 @@ console.log('core: names, categories, insights ok');
   const all = { apps: true, websites: true, pickups: true, categories: true };
   assert.equal(filterRecords([app, web, run], all).length, 3);
   const noWeb = filterRecords([app, web, run], { ...all, websites: false });
-  assert.ok(!JSON.stringify(noWeb).includes('example.com'));
+  assert.ok(noWeb.every((r) => r.type !== 'websites'));
+  assert.ok(noWeb.every((r) => /** @type {any} */ (r.native).identifier !== 'example.com'));
   assert.equal(noWeb.length, 2);
   const noApps = filterRecords([app, web, run], { ...all, apps: false });
   assert.deepEqual(
