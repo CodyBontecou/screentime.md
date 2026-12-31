@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>How far back does Screen Time go? iPhone, Mac, Android</title>
+    <meta
+      name="description"
+      content="How far back Screen Time and Digital Wellbeing go on iPhone, Mac and Android, where each figure comes from, and how to keep your own record."
+    />
+    <link rel="canonical" href="https://screentime.md/guides/how-far-back-does-screen-time-go/" />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="How far back does Screen Time go? iPhone, Mac, Android" />
+    <meta
+      property="og:description"
+      content="How far back Screen Time and Digital Wellbeing go on iPhone, Mac and Android, where each figure comes from, and how to keep your own record."
+    />
+    <meta
+      property="og:url"
+      content="https://screentime.md/guides/how-far-back-does-screen-time-go/"
+    />
+    <meta property="og:image" content="https://screentime.md/icon-512.png" />
+    <meta property="og:site_name" content="screentime.md" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Article",
+        "headline": "How far back does Screen Time go?",
+        "description": "How far back Screen Time and Digital Wellbeing go on iPhone, Mac and Android, where each figure comes from, and how to keep your own record.",
+        "datePublished": "2026-12-31",
+        "dateModified": "2026-12-31",
+        "inLanguage": "en",
+        "image": "https://screentime.md/icon-512.png",
+        "mainEntityOfPage": "https://screentime.md/guides/how-far-back-does-screen-time-go/",
+        "author": { "@type": "Organization", "name": "Isolated Tech", "url": "https://isolated.tech" },
+        "publisher": { "@type": "Organization", "name": "Isolated Tech", "url": "https://isolated.tech" }
+      }
+    </script>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <nav class="wrap" aria-label="Main">
+        <a class="brand" href="/">
+          <img src="/favicon.svg" alt="" width="32" height="32" />
+          <span>screentime<span class="md">.md</span></span>
+        </a>
+        <div class="nav-links">
+          <a class="pill" href="/#download">Download</a>
+        </div>
+      </nav>
+    </header>
+
+    <main class="wrap prose">
+      <h1>How far back does Screen Time go?</h1>
+      <p class="meta">
+        <a href="/guides/">All guides</a> · Last checked 31 December 2026
+      </p>
+      <p>
+        On an iPhone, expect about four weeks. That figure is what users report: Apple's Screen
+        Time guides give no number. Android's open source code keeps daily totals for about 10
+        days, then only weekly, monthly and yearly totals. To compare months or years, you need to
+        save the numbers yourself. This guide shows how, with no app needed.
+      </p>
+
+      <h2>At a glance: how far back does each device go?</h2>
+      <div class="scroll" tabindex="0" role="region" aria-label="Retention by device">
+        <table>
+          <thead>
+            <tr>
+              <th>Device</th>
+              <th>How far back</th>
+              <th>Where that figure comes from</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>iPhone and iPad</td>
+              <td>About four weeks, some users report less</td>
+              <td>User reports. Apple's Screen Time guides don't give a number.</td>
+            </tr>
+            <tr>
+              <td>Mac</td>
+              <td>Apple gives no figure</td>
+              <td>Apple's Mac guide doesn't state one.</td>
+            </tr>
+            <tr>
+              <td>Android daily totals</td>
+              <td>About 10 days</td>
+              <td>Android source code (<code>UsageStatsDatabase.java</code>, <code>prune()</code>)</td>
+            </tr>
+            <tr>
+              <td>Android weekly, monthly and yearly totals</td>
+              <td>Weekly 4 weeks, monthly 6 months, yearly 2 years</td>
+              <td>Android source code, same file</td>
+            </tr>
+            <tr>
+              <td>Android individual events</td>
+              <td>"A few days"</td>
+              <td>
+                Documented by Google in the
+                <a href="https://developer.android.com/reference/android/app/usage/UsageStatsManager"
+                  >UsageStatsManager reference</a
+                >
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        The Android figures describe the system's usage store in the version of the code we
+        checked. Phone makers can change it. They are not a promise about what the Digital
+        Wellbeing screen shows.
+      </p>
+
+      <h2>How do I see older weeks on an iPhone?</h2>
+      <p>
+        These steps follow
+        <a href="https://support.apple.com/guide/iphone/set-up-screen-time-iphbfa595995/ios"
+          >Apple's guide to Screen Time on iPhone</a
+        >.
+      </p>
+      <ol>
+        <li>Open Settings and tap Screen Time.</li>
+        <li>
+          Tap Daily Average. On older iOS versions, tap "See All App &amp; Website Activity"
+          instead.
+        </li>
+        <li>Choose Week or Day at the top of the chart.</li>
+        <li>
+          Move back through earlier periods. When a week has dropped out of the report, it is no
+          longer listed.
+        </li>
+      </ol>
+      <p>
+        To include your other Apple devices, go to Settings › Screen Time › Manage Screen Time ›
+        Share Across Devices.
+      </p>
+
+      <h2>How do I see older weeks on a Mac?</h2>
+      <p>
+        These steps follow
+        <a href="https://support.apple.com/guide/mac-help/track-app-and-device-usage-mchlf2c0c770/mac"
+          >Apple's guide to tracking app and device usage on Mac</a
+        >.
+      </p>
+      <ol>
+        <li>Open System Settings and click Screen Time. Reports appear only after Screen Time is turned on.</li>
+        <li>Select Day or Week above the chart.</li>
+        <li>Scroll left or right above the chart to see other periods.</li>
+        <li>Use the Device pop-up menu to pick one device, or choose All Devices.</li>
+      </ol>
+
+      <h2>How do I see my history on Android?</h2>
+      <ol>
+        <li>Open Settings and tap Digital Wellbeing. Menu names can vary by phone maker.</li>
+        <li>The chart shows today's use. Tap the chart for more.</li>
+      </ol>
+      <p>
+        <a href="https://support.google.com/android/answer/9346420?hl=en">Google's help page</a>
+        covers screen time, times opened and notifications received. It states no history length
+        and describes no export.
+      </p>
+      <p>
+        Why does detail fade? Android's open source code deletes daily files after 10 days, weekly
+        files after 4 weeks, monthly files after 6 months and yearly files after 2 years
+        (<a
+          href="https://github.com/aosp-mirror/platform_frameworks_base/blob/main/services/usage/java/com/android/server/usage/UsageStatsDatabase.java"
+          >UsageStatsDatabase.java</a
+        >). Older data survives only as coarser totals. Google also documents that individual usage
+        events are "only kept by the system for a few days", and that the newer
+        <code>queryAppUsageDuration</code> method can only query the past 30 days.
+      </p>
+
+      <h2>Can I get older Screen Time back?</h2>
+      <p>
+        Not from the report, once a week has dropped out of it. Check screenshots or notes you
+        already saved. We can't promise that restoring a backup brings old Screen Time data back.
+      </p>
+      <p>
+        Caution: users report that turning Screen Time off clears its history, so don't switch it
+        off to test.
+      </p>
+
+      <h2>Can I export Screen Time data?</h2>
+      <p>
+        The built-in steps above offer no documented export to a file. Apple does document an
+        interface, <a
+          href="https://developer.apple.com/documentation/deviceactivity/deviceactivitydata/activitydata(filteredby:using:)"
+          ><code>activityData(filteredBy:using:)</code></a
+        >, for apps that export activity data. It needs iOS or iPadOS 26.4 or later. Apps from the
+        App Store can use it only on devices located in the EU and signed in with an Apple Account
+        with an EU country or region. Only one app at a time can hold this
+        <a
+          href="https://developer.apple.com/documentation/familycontrols/authorizationstatus/approvedwithdataaccess"
+          >data access</a
+        >
+        on a device. The Apple page we checked states no time-range limit. See
+        <a href="/support/">why the iPhone app is EU only</a>.
+      </p>
+      <p>
+        If you're technical and use a Mac: open source scripts such as ScreenTime2CSV read a local
+        Mac database. We haven't tested them. They rely on files Apple doesn't document for this
+        use, and they may break after an update.
+      </p>
+
+      <h2>How do I keep my own record in five minutes a week?</h2>
+      <ol>
+        <li>Pick one fixed day each week.</li>
+        <li>Open last week's view and note each day's total and top three apps.</li>
+        <li>Take a screenshot as a backup.</li>
+      </ol>
+      <p>Copy this CSV into any spreadsheet or text file. These rows are example data.</p>
+      <pre tabindex="0"><code>date,device,screen_time_minutes,pickups,top_apps,notes
+2026-12-01,iPhone,214,63,Mail;Maps;Notes,example data
+2026-12-02,iPhone,187,55,Safari;Mail;Music,example data
+2026-12-03,iPhone,,,,unknown</code></pre>
+      <p>
+        The last row is a day with no records. Leave the number blank and write <code>unknown</code>
+        in notes. A missing day isn't a zero day, and counting it as zero pulls the average down.
+      </p>
+      <p>
+        Prefer notes? This daily Markdown note suits
+        <a href="/#note">Obsidian</a>. The values are example data.
+      </p>
+      <pre tabindex="0"><code>---
+date: 2026-12-01
+device: iPhone
+screen_time_minutes: 214
+pickups: 63
+---
+
+Top apps: Mail, Maps, Notes (example data)</code></pre>
+      <p>
+        For a yearly average, add up the known days and divide by the number of known days. Then
+        report how many days were known, for example "average 192 minutes over 301 known days".
+      </p>
+
+      <h2>What is screentime.md?</h2>
+      <p>
+        <a href="/">screentime.md</a> is being built to write each day of Screen Time as a
+        Markdown, JSON or CSV file you own. It's coming soon. The iPhone app will be EU only, on
+        iOS 26.4 or later. How the data is handled is in the <a href="/privacy/">privacy policy</a>.
+      </p>
+
+      <h2>Common questions</h2>
+      <h3>Is it only 7 days?</h3>
+      <p>
+        Some answers say 7 days. Users more commonly report about four weeks, and some report less.
+        Apple's guides give no number.
+      </p>
+      <h3>Can I see a whole year?</h3>
+      <p>
+        Not in the iPhone report, going by user reports. On Android, the system code keeps yearly
+        totals for about 2 years, but that is not a promise about the Digital Wellbeing screen.
+        Keeping your own log is the reliable way.
+      </p>
+      <h3>Does Screen Time include my other devices?</h3>
+      <p>
+        On Apple devices it can, if Share Across Devices is on. On a Mac, use the Device pop-up
+        menu to view one device or All Devices.
+      </p>
+
+      <h2>Sources</h2>
+      <p class="meta">Last checked 31 December 2026.</p>
+      <ul>
+        <li>
+          <a href="https://support.apple.com/guide/iphone/set-up-screen-time-iphbfa595995/ios"
+            >Apple, Set up Screen Time for yourself on iPhone</a
+          >
+        </li>
+        <li>
+          <a href="https://support.apple.com/guide/mac-help/track-app-and-device-usage-mchlf2c0c770/mac"
+            >Apple, Track app and device usage on Mac</a
+          >
+        </li>
+        <li>
+          <a
+            href="https://developer.apple.com/documentation/deviceactivity/deviceactivitydata/activitydata(filteredby:using:)"
+            >Apple Developer, activityData(filteredBy:using:)</a
+          >
+        </li>
+        <li>
+          <a
+            href="https://developer.apple.com/documentation/familycontrols/authorizationstatus/approvedwithdataaccess"
+            >Apple Developer, approvedWithDataAccess</a
+          >
+        </li>
+        <li>
+          <a href="https://support.google.com/android/answer/9346420?hl=en"
+            >Google, Digital Wellbeing help</a
+          >
+        </li>
+        <li>
+          <a href="https://developer.android.com/reference/android/app/usage/UsageStatsManager"
+            >Android Developers, UsageStatsManager</a
+          >
+        </li>
+        <li>
+          <a
+            href="https://github.com/aosp-mirror/platform_frameworks_base/blob/main/services/usage/java/com/android/server/usage/UsageStatsDatabase.java"
+            >Android source, UsageStatsDatabase.java</a
+          >
+        </li>
+      </ul>
+      <p><a href="/guides/">Back to all guides</a></p>
+    </main>
+    <footer class="site-footer">
+      <div class="wrap">
+        <span>screentime.md by <a href="https://isolated.tech">Isolated Tech</a></span>
+        <nav aria-label="Footer">
+          <a href="/">Home</a>
+          <a href="/privacy/">Privacy</a>
+          <a href="/terms/">Terms</a>
+          <a href="/support/">Support</a>
+          <a href="/guides/">Guides</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>
