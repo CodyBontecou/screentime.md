@@ -11,7 +11,7 @@ import { aliasRecords, markOwn } from '../core/multi-device.js';
 import { nicknames } from '../core/device-list.js';
 import { deviceChoices } from './device-list.js';
 import { ownModel, whoAmI } from './own.js';
-import { deviceDayFormat } from '../core/sync.js';
+import { deviceDayFormat, filterRecords } from '../core/sync.js';
 import { copy } from './platform.js';
 
 /** All devices for a range of days: this phone read live from Screen Time, the others from the
@@ -32,8 +32,12 @@ export function ownDevice() {
   };
 }
 
-/** @param {string[]} dates ascending, consecutive @param {boolean} [force] @returns {Promise<CombinedLoad>} */
-export async function loadCombined(dates, force = false) {
+/** `include`: an export's Include choices. Websites are not read when off, and records are
+ * filtered before combining; app records stay so device totals hold (core/combined.js applyInclude
+ * hides the lists). Leave it out for on-screen views.
+ * @param {string[]} dates ascending, consecutive @param {boolean} [force]
+ * @param {import('../core/format.js').Include} [include] @returns {Promise<CombinedLoad>} */
+export async function loadCombined(dates, force = false, include) {
   const last = dates.at(-1) ?? '';
   const days = localDays(last, dates.length);
   const first = days[0];
@@ -46,10 +50,13 @@ export async function loadCombined(dates, force = false) {
   // A phone without Screen Time data access still shows the other devices.
   const ownAvailable = await canReadOwn();
   const read = ownAvailable
-    ? await readRange(first.start, end, true)
+    ? await readRange(first.start, end, include ? include.websites : true)
     : { apps: [], websites: [], running: [], warnings: [] };
+  /** @param {import('../core/record.js').UsageRecord[]} records */
+  const keep = (records) =>
+    include ? filterRecords(records, { ...include, apps: true }) : records;
   const mine = [...read.apps, ...read.websites, ...read.running];
-  const own = aliasRecords(markOwn(mine, ownModel, whoAmI(mine).name), names);
+  const own = aliasRecords(markOwn(keep(mine), ownModel, whoAmI(mine).name), names);
   const others = await readOtherDevices(dates, force);
   const slots = localHourSlots(days);
   const mode = prefs().duplicates;
@@ -70,7 +77,7 @@ export async function loadCombined(dates, force = false) {
         },
         ...others.files
           .filter((f) => f.date === day.date && f.device.id !== device.id)
-          .map((f) => ({ ...f, records: aliasRecords(f.records, names) })),
+          .map((f) => ({ ...f, records: aliasRecords(keep(f.records), names) })),
       ],
       mode,
       labels,
