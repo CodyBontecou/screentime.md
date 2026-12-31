@@ -32,8 +32,16 @@
         "inLanguage": "en",
         "image": "https://screentime.md/icon-512.png",
         "mainEntityOfPage": "https://screentime.md/guides/how-far-back-does-screen-time-go/",
-        "author": { "@type": "Organization", "name": "Isolated Tech", "url": "https://isolated.tech" },
-        "publisher": { "@type": "Organization", "name": "Isolated Tech", "url": "https://isolated.tech" }
+        "author": {
+          "@type": "Organization",
+          "name": "Isolated Tech",
+          "url": "https://isolated.tech"
+        },
+        "publisher": {
+          "@type": "Organization",
+          "name": "Isolated Tech",
+          "url": "https://isolated.tech"
+        }
       }
     </script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -62,14 +70,12 @@
 
     <main class="wrap prose">
       <h1>How far back does Screen Time go?</h1>
-      <p class="meta">
-        <a href="/guides/">All guides</a> · Last checked 31 December 2026
-      </p>
+      <p class="meta"><a href="/guides/">All guides</a> · Last checked 31 December 2026</p>
       <p>
-        On an iPhone, expect about four weeks. That figure is what users report: Apple's Screen
-        Time guides give no number. Android's open source code keeps daily totals for about 10
-        days, then only weekly, monthly and yearly totals. To compare months or years, you need to
-        save the numbers yourself. This guide shows how, with no app needed.
+        On an iPhone, expect about four weeks. That figure is what users report: Apple's Screen Time
+        guides give no number. Android's open source code keeps daily totals for about 10 days, then
+        only weekly, monthly and yearly totals. To compare months or years, you need to save the
+        numbers yourself. This guide shows how, with no app needed.
       </p>
 
       <h2>At a glance: how far back does each device go?</h2>
@@ -96,7 +102,9 @@
             <tr>
               <td>Android daily totals</td>
               <td>About 10 days</td>
-              <td>Android source code (<code>UsageStatsDatabase.java</code>, <code>prune()</code>)</td>
+              <td>
+                Android source code (<code>UsageStatsDatabase.java</code>, <code>prune()</code>)
+              </td>
             </tr>
             <tr>
               <td>Android weekly, monthly and yearly totals</td>
@@ -108,7 +116,8 @@
               <td>"A few days"</td>
               <td>
                 Documented by Google in the
-                <a href="https://developer.android.com/reference/android/app/usage/UsageStatsManager"
+                <a
+                  href="https://developer.android.com/reference/android/app/usage/UsageStatsManager"
                   >UsageStatsManager reference</a
                 >
               </td>
@@ -117,9 +126,9 @@
         </table>
       </div>
       <p>
-        The Android figures describe the system's usage store in the version of the code we
-        checked. Phone makers can change it. They are not a promise about what the Digital
-        Wellbeing screen shows.
+        The Android figures describe the system's usage store in the version of the code we checked.
+        Phone makers can change it. They are not a promise about what the Digital Wellbeing screen
+        shows.
       </p>
 
       <h2>How do I see older weeks on an iPhone?</h2>
@@ -149,12 +158,16 @@
       <h2>How do I see older weeks on a Mac?</h2>
       <p>
         These steps follow
-        <a href="https://support.apple.com/guide/mac-help/track-app-and-device-usage-mchlf2c0c770/mac"
+        <a
+          href="https://support.apple.com/guide/mac-help/track-app-and-device-usage-mchlf2c0c770/mac"
           >Apple's guide to tracking app and device usage on Mac</a
         >.
       </p>
       <ol>
-        <li>Open System Settings and click Screen Time. Reports appear only after Screen Time is turned on.</li>
+        <li>
+          Open System Settings and click Screen Time. Reports appear only after Screen Time is
+          turned on.
+        </li>
         <li>Select Day or Week above the chart.</li>
         <li>Scroll left or right above the chart to see other periods.</li>
         <li>Use the Device pop-up menu to pick one device, or choose All Devices.</li>
@@ -167,13 +180,12 @@
       </ol>
       <p>
         <a href="https://support.google.com/android/answer/9346420?hl=en">Google's help page</a>
-        covers screen time, times opened and notifications received. It states no history length
-        and describes no export.
+        covers screen time, times opened and notifications received. It states no history length and
+        describes no export.
       </p>
       <p>
         Why does detail fade? Android's open source code deletes daily files after 10 days, weekly
-        files after 4 weeks, monthly files after 6 months and yearly files after 2 years
-        (<a
+        files after 4 weeks, monthly files after 6 months and yearly files after 2 years (<a
           href="https://github.com/aosp-mirror/platform_frameworks_base/blob/main/services/usage/java/com/android/server/usage/UsageStatsDatabase.java"
           >UsageStatsDatabase.java</a
         >). Older data survives only as coarser totals. Google also documents that individual usage
@@ -194,7 +206,8 @@
       <h2>Can I export Screen Time data?</h2>
       <p>
         The built-in steps above offer no documented export to a file. Apple does document an
-        interface, <a
+        interface,
+        <a
           href="https://developer.apple.com/documentation/deviceactivity/deviceactivitydata/activitydata(filteredby:using:)"
           ><code>activityData(filteredBy:using:)</code></a
         >, for apps that export activity data. It needs iOS or iPadOS 26.4 or later. Apps from the
@@ -247,9 +260,9 @@ Top apps: Mail, Maps, Notes (example data)</code></pre>
 
       <h2>What is screentime.md?</h2>
       <p>
-        <a href="/">screentime.md</a> is being built to write each day of Screen Time as a
-        Markdown, JSON or CSV file you own. It's coming soon. The iPhone app will be EU only, on
-        iOS 26.4 or later. How the data is handled is in the <a href="/privacy/">privacy policy</a>.
+        <a href="/">screentime.md</a> is being built to write each day of Screen Time as a Markdown,
+        JSON or CSV file you own. It's coming soon. The iPhone app will be EU only, on iOS 26.4 or
+        later. How the data is handled is in the <a href="/privacy/">privacy policy</a>.
       </p>
 
       <h2>Common questions</h2>
@@ -266,8 +279,8 @@ Top apps: Mail, Maps, Notes (example data)</code></pre>
       </p>
       <h3>Does Screen Time include my other devices?</h3>
       <p>
-        On Apple devices it can, if Share Across Devices is on. On a Mac, use the Device pop-up
-        menu to view one device or All Devices.
+        On Apple devices it can, if Share Across Devices is on. On a Mac, use the Device pop-up menu
+        to view one device or All Devices.
       </p>
 
       <h2>Sources</h2>
@@ -279,7 +292,8 @@ Top apps: Mail, Maps, Notes (example data)</code></pre>
           >
         </li>
         <li>
-          <a href="https://support.apple.com/guide/mac-help/track-app-and-device-usage-mchlf2c0c770/mac"
+          <a
+            href="https://support.apple.com/guide/mac-help/track-app-and-device-usage-mchlf2c0c770/mac"
             >Apple, Track app and device usage on Mac</a
           >
         </li>
