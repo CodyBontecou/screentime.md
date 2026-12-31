@@ -269,8 +269,55 @@ const granularityLabel = (/** @type {string} */ g) =>
 /** @param {string} v */
 const yamlString = (v) => JSON.stringify(v);
 
-/** One Markdown note for all devices. @param {CombinedDay} c @param {string} generatedAt */
-export function combinedMarkdown(c, generatedAt) {
+/** The combined day as the person's Include choices allow: websites, app/running lists,
+ * pickups and notifications, and categories (cross-device and per app) are left out when off.
+ * Device minutes and the combined total stay, so a device with its apps hidden is not shown as
+ * idle. Without `include`, nothing is removed.
+ * @param {CombinedDay} c @param {import('./format.js').Include} [include] @returns {CombinedDay} */
+export function applyInclude(c, include) {
+  if (!include) return c;
+  /** Remove the fields Include has turned off; the keys go, not just the values.
+   * @template {{category?:string,pickups?:number|null,notifications?:number|null}} T @param {T} a */
+  const plain = (a) => {
+    const { category, pickups, notifications, ...rest } = a;
+    return {
+      ...rest,
+      ...(include.categories && category !== undefined ? { category } : {}),
+      ...(include.pickups && pickups !== undefined ? { pickups, notifications } : {}),
+    };
+  };
+  /** @param {import('./summary.js').SeriesSummary|null} s @param {boolean} keep */
+  const series = (s, keep) => {
+    if (!s) return s;
+    const { pickups, notifications, categories, ...rest } = s;
+    return /** @type {import('./summary.js').SeriesSummary} */ ({
+      ...rest,
+      ...(include.pickups ? { pickups, notifications } : {}),
+      ...(include.categories ? { categories } : {}),
+      apps: keep ? s.apps.map(plain) : [],
+      hours: keep ? s.hours.map((h) => ({ ...h, apps: h.apps.map(plain) })) : [],
+    });
+  };
+  return {
+    ...c,
+    devices: c.devices.map((d) => ({
+      ...d,
+      apps: series(d.apps, include.apps),
+      running: series(d.running, include.apps),
+      sites: include.websites ? series(d.sites, true) : null,
+      siteSessions: include.websites ? d.siteSessions : [],
+    })),
+    apps: include.apps ? c.apps : [],
+    running: include.apps ? c.running : [],
+    sites: include.websites ? c.sites : [],
+    categories: include.categories ? c.categories : [],
+  };
+}
+
+/** One Markdown note for all devices. @param {CombinedDay} c @param {string} generatedAt
+ * @param {import('./format.js').Include} [include] */
+export function combinedMarkdown(c, generatedAt, include) {
+  c = applyInclude(c, include);
   const lines = [
     '---',
     `date: ${c.date}`,
@@ -317,8 +364,9 @@ export function combinedMarkdown(c, generatedAt) {
   return lines.join('\n').replace(/\n+$/, '\n');
 }
 
-/** @param {CombinedDay} c @param {string} generatedAt */
-export function combinedJson(c, generatedAt) {
+/** @param {CombinedDay} c @param {string} generatedAt @param {import('./format.js').Include} [include] */
+export function combinedJson(c, generatedAt, include) {
+  c = applyInclude(c, include);
   return JSON.stringify(
     {
       format: 'screentime.md.combined-day.v1',
@@ -335,11 +383,13 @@ export function combinedJson(c, generatedAt) {
         minutes: d.minutes,
         apps: d.apps?.apps ?? [],
         hours: d.apps?.hours ?? [],
-        websites: d.sites?.apps ?? [],
+        ...(include && !include.websites ? {} : { websites: d.sites?.apps ?? [] }),
         // Open while the device was in use, focused or not; never part of `minutes`.
         running: d.running?.apps ?? [],
       })),
-      categories: c.categories.map((x) => ({ name: x.name, minutes: x.minutes })),
+      ...(include && !include.categories
+        ? {}
+        : { categories: c.categories.map((x) => ({ name: x.name, minutes: x.minutes })) }),
       duplicates: c.duplicates,
     },
     null,
@@ -347,8 +397,10 @@ export function combinedJson(c, generatedAt) {
   );
 }
 
-/** Rows: date,device,hour,identifier,name,minutes. @param {CombinedDay} c */
-export function combinedCsv(c) {
+/** Rows: date,device,hour,identifier,name,minutes. @param {CombinedDay} c
+ * @param {import('./format.js').Include} [include] */
+export function combinedCsv(c, include) {
+  c = applyInclude(c, include);
   /** @param {string|number} v */
   const q = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
   const rows = [['date', 'device', 'kind', 'hour', 'identifier', 'name', 'minutes']];

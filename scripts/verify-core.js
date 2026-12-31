@@ -1561,6 +1561,73 @@ console.log('core: names, categories, insights ok');
   console.log('core: running time ok');
 }
 
+// All-devices exports honour the Include choices (core/combined.js applyInclude).
+{
+  const { combineDay, combinedJson, combinedMarkdown, combinedCsv } =
+    await import('../core/combined.js');
+  const { filterRecords } = await import('../core/sync.js');
+  const day = /** @type {import('../core/days.js').Day} */ (localDays('2026-11-25', 1)[0]);
+  const at = Date.parse(day.start) + 9 * 3600000;
+  const M = 60000;
+  const mk = (/** @type {any} */ type, /** @type {string} */ id, /** @type {any} */ extra) =>
+    record(type, 'desktop-app', {
+      identifier: id,
+      displayName: id,
+      startMs: at,
+      endMs: at + 30 * M,
+      durationMs: 30 * M,
+      granularity: type === 'running' ? 'running-session' : 'foreground-session',
+      ...extra,
+    });
+  const device = (/** @type {string} */ id, /** @type {'macos'|'ios'} */ platform) => ({
+    format: /** @type {'screentime.md.device-day.v1'} */ ('screentime.md.device-day.v1'),
+    device: {
+      id,
+      name: id,
+      platform,
+      kind: /** @type {'computer'|'phone'} */ (platform === 'ios' ? 'phone' : 'computer'),
+    },
+    date: day.date,
+    timezone: 'UTC',
+    updatedAt: '',
+    partial: false,
+    records: [
+      mk('sessions', `AppOf${id}`, { category: 'Zebracat', pickups: 7, notifications: 9 }),
+      mk('websites', `secret-${id}.example`, {}),
+      mk('running', `RunOf${id}`, {}),
+    ],
+  });
+  const off = { apps: true, websites: false, pickups: false, categories: false };
+  const files = [device('mac-1', 'macos'), device('phone-1', 'ios')].map((f) => ({
+    ...f,
+    records: filterRecords(f.records, off),
+  }));
+  const c = combineDay(day, localHourSlots([day]), files, 'both');
+  const outputs = [
+    combinedJson(c, 'now', off),
+    combinedMarkdown(c, 'now', off),
+    combinedCsv(c, off),
+  ];
+  for (const out of outputs) {
+    assert.ok(!/secret-|example/.test(out), 'no website domains');
+    assert.ok(!/Zebracat/i.test(out), 'no category');
+    assert.ok(!/pickups/i.test(out), 'no pickups');
+    assert.ok(!/notifications/i.test(out), 'no notifications');
+    assert.ok(/AppOfmac-1/.test(out), 'apps stay');
+  }
+  assert.ok(!/categor/i.test(outputs[0] ?? ''), 'no categories section');
+  // The serializers alone strip even unfiltered records.
+  const raw = combineDay(day, localHourSlots([day]), [device('mac-1', 'macos')], 'both');
+  for (const out of [
+    combinedJson(raw, 'now', off),
+    combinedMarkdown(raw, 'now', off),
+    combinedCsv(raw, off),
+  ])
+    assert.ok(!/secret-|Zebracat|pickups/i.test(out));
+  assert.ok(/secret-/.test(combinedJson(raw, 'now')), 'no include means unchanged');
+  console.log('core: combined export include ok');
+}
+
 // Automations: several exports, each with its own schedule and state (core/automations.js).
 {
   const at = (/** @type {number} */ d, /** @type {number} */ h, m = 0) =>

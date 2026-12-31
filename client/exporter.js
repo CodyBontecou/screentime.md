@@ -173,11 +173,12 @@ export function automationJob(a) {
  * @param {string} destinationLabel @param {HistoryEntry} entry */
 async function exportCombined(dates, s, formats, isEndpoint, destinationLabel, entry) {
   // Days need not be consecutive (retries); read each run of the range once.
-  const { combined } = await loadCombined(consecutive(dates), true);
+  const { combined } = await loadCombined(consecutive(dates), true, s.include);
   const wanted = combined.filter((c) => dates.includes(c.date));
   const generatedAt = new Date().toISOString();
   if (isEndpoint) {
-    for (const c of wanted) await postDay(s.destination.endpoint, combinedJson(c, generatedAt));
+    for (const c of wanted)
+      await postDay(s.destination.endpoint, combinedJson(c, generatedAt, s.include));
     entry.files = wanted.length;
     entry.message = `Sent ${wanted.length} ${wanted.length === 1 ? 'day' : 'days'} for all devices to ${destinationLabel}.`;
   } else {
@@ -188,10 +189,10 @@ async function exportCombined(dates, s, formats, isEndpoint, destinationLabel, e
         mime: f === 'md' ? 'text/markdown' : f === 'json' ? 'application/json' : 'text/csv',
         content:
           f === 'md'
-            ? combinedMarkdown(c, generatedAt)
+            ? combinedMarkdown(c, generatedAt, s.include)
             : f === 'json'
-              ? `${combinedJson(c, generatedAt)}\n`
-              : combinedCsv(c),
+              ? `${combinedJson(c, generatedAt, s.include)}\n`
+              : combinedCsv(c, s.include),
       })),
     );
     const result = await writeFiles(
