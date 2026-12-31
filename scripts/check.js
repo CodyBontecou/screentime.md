@@ -9,6 +9,7 @@ const tasks = [
   ['tsc', ['-p', 'website/jsconfig.json']],
   ['tsc', ['-p', 'cloud/jsconfig.json']],
   ['node', ['scripts/verify-core.js']],
+  ['node', ['scripts/verify-export.js']],
   ['node', ['scripts/verify-cloud.js']],
   ['node', ['scripts/verify-purchases.js']],
   ['node', ['scripts/verify-demo.js']],
