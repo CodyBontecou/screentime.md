@@ -116,3 +116,42 @@ await runExport([date], 'manual', { job: job(vault, { md: true, json: true, csv:
 assert.equal(state.written.length, 3);
 for (const f of state.written) clean(f.content);
 console.log('exporter: all-devices export honours Include ok');
+
+// Phone-only exports honour the Include choices too, in every format.
+/** @param {any} destination @param {any} formats @param {any} inc */
+const phoneJob = (destination, formats, inc) => ({
+  ...job(destination, formats),
+  scope: /** @type {const} */ ('phone'),
+  include: inc,
+});
+/** @param {string} out @param {boolean} apps */
+const phoneClean = (out, apps) => {
+  assert.ok(!/Zebracat|pickups|notifications/i.test(out), 'no category, pickups or notifications');
+  assert.ok(!/secret-|\.example/.test(out), 'no website domains');
+  assert.equal(/App-own/.test(out), apps, 'app names follow Include > Apps');
+  assert.ok(!/App-mac|Run-/.test(out), 'phone scope only');
+};
+for (const inc of [
+  { apps: false, websites: false, pickups: false, categories: false },
+  { apps: true, websites: false, pickups: false, categories: false },
+]) {
+  state.posted.length = 0;
+  state.written.length = 0;
+  await runExport([date], 'manual', {
+    job: phoneJob(endpoint, { md: false, json: true, csv: false }, inc),
+  });
+  assert.equal(state.posted.length, 1);
+  for (const body of state.posted) {
+    phoneClean(body, inc.apps);
+    const s = JSON.parse(body).apps[0];
+    assert.equal(s.minutes, 30, 'day minutes unchanged');
+    assert.equal(s.hours.find((/** @type {any} */ h) => h.hour === 9).minutes, 30, 'hour minutes');
+    if (!inc.apps) assert.ok(s.hours.every((/** @type {any} */ h) => h.apps.length === 0));
+  }
+  await runExport([date], 'manual', {
+    job: phoneJob(vault, { md: true, json: true, csv: true }, inc),
+  });
+  assert.equal(state.written.length, 3);
+  for (const f of state.written) phoneClean(f.content, inc.apps);
+}
+console.log('exporter: phone-only export honours Include ok');

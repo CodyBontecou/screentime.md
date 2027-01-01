@@ -49,8 +49,45 @@ const cell = (value) => value.replace(/\|/g, '\\|').replace(/\n/g, ' ');
 /** @param {string} value */
 const yamlString = (value) => JSON.stringify(value);
 
+/** The note as the person's Include choices allow, applied once before any serializer runs:
+ * with Apps off the app series keep hour and day minutes but no app lists (website entries stay);
+ * with Categories off `category` and the series categories go; with Pickups off `pickups` and
+ * `notifications` go from every entry and from the series. The keys go, not just the values.
+ * @param {DayNote} note @returns {DayNote} */
+export function applyNoteInclude(note) {
+  const { include } = note;
+  /** @template {{category?:string,pickups?:number|null,notifications?:number|null}} T @param {T} a */
+  const plain = (a) => {
+    const { category, pickups, notifications, ...rest } = a;
+    return {
+      ...rest,
+      ...(include.categories && category !== undefined ? { category } : {}),
+      ...(include.pickups && pickups !== undefined ? { pickups, notifications } : {}),
+    };
+  };
+  /** @param {import('./summary.js').DaySummary|null} d @param {boolean} keep */
+  const day = (d, keep) => {
+    if (!d) return d;
+    return {
+      ...d,
+      series: d.series.map((s) => {
+        const { pickups, notifications, categories, ...rest } = s;
+        return /** @type {import('./summary.js').SeriesSummary} */ ({
+          ...rest,
+          ...(include.pickups ? { pickups, notifications } : {}),
+          ...(include.categories ? { categories } : {}),
+          apps: keep ? s.apps.map(plain) : [],
+          hours: s.hours.map((h) => ({ ...h, apps: keep ? h.apps.map(plain) : [] })),
+        });
+      }),
+    };
+  };
+  return { ...note, apps: day(note.apps, include.apps), websites: day(note.websites, true) };
+}
+
 /** @param {DayNote} note */
 export function markdown(note) {
+  note = applyNoteInclude(note);
   const main = note.apps?.series[0];
   const places = note.places?.formats.md ? note.places : null;
   /** @param {number} hour */
@@ -70,6 +107,7 @@ export function markdown(note) {
   lines.push('source: screentime.md', `generated: ${note.generatedAt}`, '---', '');
   lines.push(`# ${dateTitle(note.date)}`, '');
   if (note.partial) lines.push('> Partial day — this note is refreshed until the day ends.', '');
+  const topApps = note.include.apps;
   const apps = note.apps?.series ?? [];
   if (!apps.length) lines.push('No screen-time records for this day.', '');
   for (const series of apps) {
@@ -83,17 +121,21 @@ export function markdown(note) {
     const hours = series.hours.filter((h) => h.minutes !== null);
     if (hours.length) {
       lines.push(
-        places ? '| Hour | Place | Minutes | Top apps |' : '| Hour | Minutes | Top apps |',
-        places ? '| --- | --- | ---: | --- |' : '| --- | ---: | --- |',
+        `| Hour |${places ? ' Place |' : ''} Minutes |${topApps ? ' Top apps |' : ''}`,
+        `| --- |${places ? ' --- |' : ''} ---: |${topApps ? ' --- |' : ''}`,
       );
       for (const h of hours)
         lines.push(
-          `| ${hourLabel(h.hour)} |${places ? ` ${cell(placeOf(h.hour))} |` : ''} ${mins(h.minutes ?? 0)} | ${cell(
-            h.apps
-              .slice(0, 3)
-              .map((a) => `${a.name} ${mins(a.minutes)}`)
-              .join(', '),
-          )} |`,
+          `| ${hourLabel(h.hour)} |${places ? ` ${cell(placeOf(h.hour))} |` : ''} ${mins(h.minutes ?? 0)} |${
+            topApps
+              ? ` ${cell(
+                  h.apps
+                    .slice(0, 3)
+                    .map((a) => `${a.name} ${mins(a.minutes)}`)
+                    .join(', '),
+                )} |`
+              : ''
+          }`,
         );
       lines.push('');
     }
@@ -153,6 +195,7 @@ export function markdown(note) {
 /** Stable, versioned JSON. Unknown hours are null, never zero.
  * @param {DayNote} note */
 export function json(note) {
+  note = applyNoteInclude(note);
   const places = note.places?.formats.json ? note.places : null;
   /** @param {number} hour */
   const place = (hour) => {
@@ -204,6 +247,7 @@ export function json(note) {
 /** One row per app per allocated hour. Hour-spanning records appear with an empty hour.
  * @param {DayNote} note */
 export function csv(note) {
+  note = applyNoteInclude(note);
   /** @param {string|number|null} v */
   const q = (v) => {
     if (v === null) return '';
@@ -228,12 +272,12 @@ export function csv(note) {
             String(h.hour),
             a.identifier,
             a.name,
-            a.category,
+            a.category ?? null,
             String(a.minutes),
             ...(places ? [placeOf(h.hour)] : []),
           ]);
   };
-  add('app', note.apps);
+  if (note.include.apps) add('app', note.apps);
   if (note.include.websites) add('website', note.websites);
   return `${rows.map((r) => r.map(q).join(',')).join('\n')}\n`;
 }
